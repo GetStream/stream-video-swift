@@ -126,7 +126,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         showsLeaveCallButton: Bool = false,
         recordings: [CallRecording]? = nil,
         streamPaused: Bool = false,
-        hlsPlayerStore: HLSPlayerStore = .shared,
+        hlsPlayerStore: HLSPlayerStore = InjectedValues[\.hlsPlayerStore],
         enableHLSPlayback: Bool = false,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
