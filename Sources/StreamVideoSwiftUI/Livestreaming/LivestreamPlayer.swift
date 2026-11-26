@@ -107,6 +107,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - joinPolicy: The policy dictating how users join the livestream. Defaults to `.auto`.
     ///   - showsLeaveCallButton: Whether to show a button to leave the call. Defaults to `false`.
     ///   - isPictureInPictureEnabled: Whether the player can start Picture in
+    ///     Picture. Defaults to `true`. An outer `.enablePictureInPicture` is
+    ///     not needed.
     ///     Picture. Defaults to `true`.
     ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
     ///     it joins. The backend may then send the viewer to HLS. Defaults to
@@ -236,7 +238,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         .onAppear {
             if
                 isPictureInPictureEnabled,
-                pictureInPictureAdapter.call?.cId != call.cId {
+                pictureInPictureAdapter.call == nil {
                 pictureInPictureAdapter.call = call
                 setsPictureInPictureCall = true
             }
