@@ -20,8 +20,9 @@ final class HLSPlayerView: UIView {
     @Injected(\.applicationStateAdapter) private var applicationStateAdapter
 
     private var playerLayer: AVPlayerLayer {
-        // Safe: UIKit creates `layer` from `layerClass`, so it is always an
-        // `AVPlayerLayer`. Apple documents this pattern for AVPlayerLayer.
+        // Safe: UIKit reads `layerClass` once, when it creates the view, and
+        // builds `layer` from it, so `layer` is always an `AVPlayerLayer`.
+        // https://developer.apple.com/documentation/uikit/uiview/layerclass
         // swiftlint:disable:next force_cast
         layer as! AVPlayerLayer
     }
