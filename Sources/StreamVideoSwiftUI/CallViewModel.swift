@@ -559,11 +559,15 @@ open class CallViewModel: ObservableObject {
     ///  - customData: Optional custom payload to associate with the call on creation.
     ///  - encryption: Optional encryption settings applied on get-or-create
     ///   (`auto-on` to require framed AES-GCM E2EE).
+    ///  - enableHlsPlayback: Whether the viewer opts in to HLS playback. The
+    ///   backend may then send the viewer to HLS instead of WebRTC. The
+    ///   default is `false`.
     public func joinCall(
         callType: String,
         callId: String,
         customData: [String: RawJSON]? = nil,
-        encryption: EncryptionSettingsRequest? = nil
+        encryption: EncryptionSettingsRequest? = nil,
+        enableHlsPlayback: Bool = false
     ) {
         setCallingState(.joining)
         enterCall(
@@ -571,7 +575,8 @@ open class CallViewModel: ObservableObject {
             callId: callId,
             members: [],
             customData: customData,
-            encryption: encryption
+            encryption: encryption,
+            enableHlsPlayback: enableHlsPlayback
         )
     }
     
@@ -974,6 +979,7 @@ open class CallViewModel: ObservableObject {
         customData: [String: RawJSON]? = nil,
         policy: WebRTCJoinPolicy = .default,
         encryption: EncryptionSettingsRequest? = nil,
+        enableHlsPlayback: Bool = false,
         resumesRingingOnFailure: Bool = false
     ) {
         if enteringCallTask != nil || callingState == .inCall {
@@ -1018,6 +1024,7 @@ open class CallViewModel: ObservableObject {
                     ring: ring,
                     callSettings: settings,
                     policy: policy,
+                    enableHlsPlayback: enableHlsPlayback,
                     joinInterceptor: callJoinInterceptor
                 )
                 try Task.checkCancellation()

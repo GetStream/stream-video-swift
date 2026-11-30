@@ -11,6 +11,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
     /// - Parameters:
     ///   - context: The context for the connecting stage.
     ///   - ring: A Boolean indicating whether to ring the other participants.
+    ///   - enableHlsPlayback: Whether the first join opts in to HLS playback.
     /// - Returns: A `ConnectingStage` instance representing the connecting
     ///   state of the WebRTC coordinator.
     /// - Important: Rejoining transitions ignore ringing side effects.
@@ -20,14 +21,16 @@ extension WebRTCCoordinator.StateMachine.Stage {
         create: Bool,
         options: CreateCallOptions?,
         ring: Bool,
-        notify: Bool
+        notify: Bool,
+        enableHlsPlayback: Bool = false
     ) -> WebRTCCoordinator.StateMachine.Stage {
         ConnectingStage(
             context,
             create: create,
             options: options,
             ring: ring,
-            notify: notify
+            notify: notify,
+            enableHlsPlayback: enableHlsPlayback
         )
     }
 }
@@ -43,6 +46,9 @@ extension WebRTCCoordinator.StateMachine.Stage {
         /// Indicates whether to ring the other participants.
         let ring: Bool
         let notify: Bool
+        /// Whether the first join opts in to HLS playback. A rejoin never
+        /// does.
+        let enableHlsPlayback: Bool
 
         private let disposableBag = DisposableBag()
 
@@ -55,12 +61,14 @@ extension WebRTCCoordinator.StateMachine.Stage {
             create: Bool,
             options: CreateCallOptions?,
             ring: Bool,
-            notify: Bool
+            notify: Bool,
+            enableHlsPlayback: Bool = false
         ) {
             self.create = create
             self.options = options
             self.ring = ring
             self.notify = notify
+            self.enableHlsPlayback = enableHlsPlayback
             super.init(id: .connecting, context: context)
         }
 
@@ -90,7 +98,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
                     notify: notify,
                     options: options,
                     updateSession: false,
-                    declaresPlaybackCapabilities: true,
+                    declaresPlaybackCapabilities: enableHlsPlayback,
                     onErrorDisconnect: false
                 )
                 return self
@@ -130,8 +138,9 @@ extension WebRTCCoordinator.StateMachine.Stage {
         ///   - updateSession: A Boolean indicating whether to update the
         ///     existing session.
         ///   - declaresPlaybackCapabilities: A Boolean indicating whether the
-        ///     join request declares HLS playback support. Only the first
-        ///     join does, so a rejoin never switches the playback mode.
+        ///     join request declares HLS playback support. Only a first join
+        ///     that opted in does, so a rejoin never switches the playback
+        ///     mode.
         ///   - onErrorDisconnect: If `true`, failures move to the disconnected
         ///     stage instead of error stage.
         private func execute(

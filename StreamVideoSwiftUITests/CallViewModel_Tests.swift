@@ -1229,6 +1229,25 @@ final class CallViewModel_Tests: XCTestCase, @unchecked Sendable {
         await assertCallingState(.inCall)
     }
 
+    func test_joinCall_withHlsPlaybackEnabled_forwardsTheOptIn() async throws {
+        await prepare()
+        mockCall.resetRecords(for: .join)
+        mockCall.recordedEnableHlsPlayback = []
+
+        subject.joinCall(callType: callType, callId: callId, enableHlsPlayback: true)
+
+        await fulfilmentInMainActor { self.mockCall.recordedEnableHlsPlayback == [true] }
+    }
+
+    func test_joinCall_byDefault_doesNotOptInToHlsPlayback() async throws {
+        await prepare()
+        mockCall.recordedEnableHlsPlayback = []
+
+        subject.joinCall(callType: callType, callId: callId)
+
+        await fulfilmentInMainActor { self.mockCall.recordedEnableHlsPlayback == [false] }
+    }
+
     func test_startCall_forwardsHighScalePublisherHint() async throws {
         await prepare()
         mockCall.resetRecords(for: .join)

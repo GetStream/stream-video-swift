@@ -35,6 +35,8 @@ extension Call.StateMachine {
                 var source: JoinSource
                 var deliverySubject: CurrentValueSubject<JoinCallResponse?, Error>
                 var policy: WebRTCJoinPolicy = .default
+                /// Whether the first join opts in to HLS playback.
+                var enableHlsPlayback = false
                 /// Optional hook that runs after local join state has been
                 /// updated and before the joined transition is finalized.
                 var joinInterceptor: CallJoinIntercepting?

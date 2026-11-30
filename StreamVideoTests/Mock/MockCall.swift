@@ -89,6 +89,8 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
     @Atomic var stubbedFunctionInput: [FunctionKey: [FunctionInputKey]] = FunctionKey.allCases
         .reduce(into: [FunctionKey: [FunctionInputKey]]()) { $0[$1] = [] }
     @Atomic var recordedJoinInterceptors: [CallJoinIntercepting?] = []
+    /// The `enableHlsPlayback` value of each join.
+    @Atomic var recordedEnableHlsPlayback: [Bool] = []
     /// When set, `join` throws this error instead of returning the stubbed
     /// response, allowing tests to drive join-failure paths.
     var stubbedJoinError: Error?
@@ -293,9 +295,11 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
         notify: Bool = false,
         callSettings: CallSettings? = nil,
         policy: WebRTCJoinPolicy = .default,
+        enableHlsPlayback: Bool = false,
         joinInterceptor: CallJoinIntercepting? = nil
     ) async throws -> JoinCallResponse {
         defer { onJoinFinished?() }
+        recordedEnableHlsPlayback.append(enableHlsPlayback)
         stubbedFunctionInput[.join]?.append(
             .join(
                 create: create,
@@ -337,6 +341,7 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
                 notify: notify,
                 callSettings: callSettings,
                 policy: policy,
+                enableHlsPlayback: enableHlsPlayback,
                 joinInterceptor: joinInterceptor
             )
         }

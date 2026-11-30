@@ -116,6 +116,51 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         }
     }
 
+    func test_execute_enableHlsPlayback_wasPassedToCallController() async throws {
+        let context = Call.StateMachine.Stage.Context(
+            call: call,
+            input: .join(
+                .init(
+                    create: true,
+                    callSettings: nil,
+                    options: nil,
+                    ring: false,
+                    notify: false,
+                    source: .inApp,
+                    deliverySubject: .init(nil),
+                    enableHlsPlayback: true,
+                    retryPolicy: .init(maxRetries: 0, delay: { _ in 0 })
+                )
+            )
+        )
+
+        try await assertJoining(context, expectedTransition: .error) {
+            XCTAssertEqual(self.callController.recordedEnableHlsPlayback, [true])
+        }
+    }
+
+    func test_execute_byDefault_doesNotEnableHlsPlayback() async throws {
+        let context = Call.StateMachine.Stage.Context(
+            call: call,
+            input: .join(
+                .init(
+                    create: true,
+                    callSettings: nil,
+                    options: nil,
+                    ring: false,
+                    notify: false,
+                    source: .inApp,
+                    deliverySubject: .init(nil),
+                    retryPolicy: .init(maxRetries: 0, delay: { _ in 0 })
+                )
+            )
+        )
+
+        try await assertJoining(context, expectedTransition: .error) {
+            XCTAssertEqual(self.callController.recordedEnableHlsPlayback, [false])
+        }
+    }
+
     func test_execute_withoutRetries_joinPolicyWasPassedToCallController() async throws {
         let context = Call.StateMachine.Stage.Context(
             call: call,
