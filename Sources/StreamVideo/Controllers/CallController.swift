@@ -144,6 +144,7 @@ class CallController: @unchecked Sendable {
     ///   - source: Describes the source from which the join action was triggered.
     ///            Use this to indicate if the call was joined from in-app UI or
     ///            via CallKit.
+    ///   - enableHlsPlayback: Whether the first join opts in to HLS playback.
     ///   - coordinatorJoinAttemptCount: Zero-based retry index of the
     ///     coordinator join attempt.
     /// - Returns: A newly created `JoinCallResponse`.
@@ -157,6 +158,7 @@ class CallController: @unchecked Sendable {
         notify: Bool = false,
         source: JoinSource,
         policy: WebRTCJoinPolicy = .default,
+        enableHlsPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
         /// Each join attempt creates a fresh `PassthroughSubject` so
@@ -193,6 +195,7 @@ class CallController: @unchecked Sendable {
             ringJoinSource: await ringJoinSource(),
             joinResponseHandler: joinCallResponseSubject,
             policy: policy,
+            enableHlsPlayback: enableHlsPlayback,
             coordinatorJoinAttemptCount: coordinatorJoinAttemptCount
         )
 

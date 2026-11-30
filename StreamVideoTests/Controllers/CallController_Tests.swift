@@ -544,6 +544,18 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(request.e2ee, true)
     }
 
+    func test_joinCall_withHlsPlaybackEnabled_declaresHlsInTheJoinRequest() async throws {
+        let request = try await fullJoinRequest(enableHlsPlayback: true)
+
+        XCTAssertEqual(request.playbackCapabilities, ["hls"])
+    }
+
+    func test_joinCall_byDefault_doesNotDeclareHlsInTheJoinRequest() async throws {
+        let request = try await fullJoinRequest(enableHlsPlayback: false)
+
+        XCTAssertNil(request.playbackCapabilities)
+    }
+
     // MARK: - playbackType reset
 
     @MainActor
@@ -587,7 +599,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         let grant = JoinCallResponse.dummyHLSGrant()
         let (subject, stack) = makeHLSJoinSubject(response: grant)
 
-        let response = try await subject.joinCall(callSettings: nil, source: .inApp)
+        let response = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
 
         XCTAssertEqual(response, grant)
         XCTAssertEqual(stack.coordinator.stateMachine.currentStage.id, .hlsPlayback)
@@ -596,7 +608,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_joinCall_hlsGrant_doesNotConnectToSFUOrStartMedia() async throws {
         let (subject, stack) = makeHLSJoinSubject(response: .dummyHLSGrant())
 
-        _ = try await subject.joinCall(callSettings: nil, source: .inApp)
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
 
         let stateAdapter = stack.coordinator.stateAdapter
         let sfuAdapter = await stateAdapter.sfuAdapter
@@ -619,7 +631,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             .dispatch(.setActiveSessionIdentifier("other-call"))
             .result()
         let (subject, stack) = makeHLSJoinSubject(response: .dummyHLSGrant())
-        _ = try await subject.joinCall(callSettings: nil, source: .inApp)
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
 
         stack.coordinator.leave(reason: nil)
         await fulfillment { stack.coordinator.stateMachine.currentStage.id == .idle }
@@ -635,14 +647,14 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
         let call = Call.dummy(callController: subject)
 
-        _ = try await subject.joinCall(callSettings: nil, source: .inApp)
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
 
         await fulfilmentInMainActor {
             !call.state.callSettings.audioOn && !call.state.callSettings.videoOn
         }
     }
 
-    func test_joinCall_afterAFailedFirstAttempt_declaresPlaybackCapabilitiesAgain() async throws {
+    func test_joinCall_withHlsPlaybackEnabled_afterAFailedFirstAttempt_declaresPlaybackCapabilitiesAgain() async throws {
         let stack = mockWebRTCCoordinatorFactory.mockCoordinatorStack
         let authenticator = stack.webRTCAuthenticator
         authenticator.stub(
@@ -653,7 +665,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         for _ in 0..<2 {
             stack.coordinator.stateMachine.currentStage.context.authenticator = authenticator
-            _ = try? await subject.joinCall(callSettings: nil, source: .inApp)
+            _ = try? await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
             await fulfillment { stack.coordinator.stateMachine.currentStage.id == .idle }
         }
 
@@ -1956,6 +1968,54 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     // MARK: - Private helpers
+
+    /// Joins through the controller, up to the join request, and returns
+    /// the request that reached the API.
+    private func fullJoinRequest(enableHlsPlayback: Bool) async throws -> JoinCallRequest {
+        let defaultAPI = MockDefaultAPIEndpoints()
+        let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
+            videoConfig: Self.videoConfig
+        )
+        let subject = CallController(
+            defaultAPI: defaultAPI,
+            user: user,
+            callId: callId,
+            callType: callType,
+            apiKey: apiKey,
+            videoConfig: Self.videoConfig,
+            initialCallSettings: initialCallSettings,
+            cachedLocation: cachedLocation,
+            webRTCCoordinatorFactory: webRTCCoordinatorFactory
+        )
+        defaultAPI.stub(for: .joinCall, with: JoinCallResponse.dummy())
+        let stack = webRTCCoordinatorFactory.mockCoordinatorStack
+        stack.coordinator.stateMachine.currentStage.context.authenticator =
+            CallAuthenticationBackedWebRTCAuthenticator(sfuAdapter: stack.sfuStack.adapter)
+
+        let joinTask = Task {
+            try await subject.joinCall(
+                create: true,
+                callSettings: nil,
+                options: nil,
+                ring: false,
+                notify: false,
+                source: .inApp,
+                enableHlsPlayback: enableHlsPlayback
+            )
+        }
+        await fulfillment { defaultAPI.timesCalled(.joinCall) == 1 }
+        await fulfillment { stack.coordinator.stateMachine.currentStage.id == .joining }
+        stack.sfuStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        stack.joinResponse([])
+        _ = try await joinTask.value
+
+        return try XCTUnwrap(
+            defaultAPI.recordedInputPayload(
+                (String, String, JoinCallRequest).self,
+                for: .joinCall
+            )?.first?.2
+        )
+    }
 
     /// Sends a join request through the coordinator's authentication closure
     /// and returns the request that reached the API.

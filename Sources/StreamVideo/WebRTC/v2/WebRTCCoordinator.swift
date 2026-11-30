@@ -127,6 +127,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     ///   - ringJoinSource: Acceptance source for the caller's outgoing ring.
     ///   - joinResponseHandler: A subject that receives the join completion
     ///     result once the flow finishes.
+    ///   - enableHlsPlayback: Whether the first join opts in to HLS playback.
     ///   - coordinatorJoinAttemptCount: Zero-based retry index of the
     ///     coordinator join attempt.
     func connect(
@@ -139,6 +140,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         ringJoinSource: ClientEventJoinSource? = nil,
         joinResponseHandler: PassthroughSubject<JoinCallResponse, Error>,
         policy: WebRTCJoinPolicy = .default,
+        enableHlsPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws {
         // We update the initial CallSettings so that we have a reference
@@ -158,7 +160,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
                 create: create,
                 options: options,
                 ring: ring,
-                notify: notify
+                notify: notify,
+                enableHlsPlayback: enableHlsPlayback
             )
         )
     }

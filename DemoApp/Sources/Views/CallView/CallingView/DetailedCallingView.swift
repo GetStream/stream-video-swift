@@ -156,7 +156,8 @@ struct DetailedCallingView<Factory: ViewFactory>: View {
                         viewModel.joinCall(
                             callType: callType,
                             callId: text,
-                            encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest
+                            encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
+                            enableHlsPlayback: callType == .livestream
                         )
                     } else {
                         if callFlow == .lobby {
