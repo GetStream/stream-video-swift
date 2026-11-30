@@ -19,12 +19,8 @@ final class HLSPlayerView: UIView {
 
     @Injected(\.applicationStateAdapter) private var applicationStateAdapter
 
-    private var playerLayer: AVPlayerLayer {
-        // Safe: UIKit reads `layerClass` once, when it creates the view, and
-        // builds `layer` from it, so `layer` is always an `AVPlayerLayer`.
-        // https://developer.apple.com/documentation/uikit/uiview/layerclass
-        // swiftlint:disable:next force_cast
-        layer as! AVPlayerLayer
+    private var playerLayer: AVPlayerLayer? {
+        layer as? AVPlayerLayer
     }
 
     /// The player the view shows when the app is not in the background.
@@ -41,8 +37,8 @@ final class HLSPlayerView: UIView {
     }
 
     var videoGravity: AVLayerVideoGravity {
-        get { playerLayer.videoGravity }
-        set { playerLayer.videoGravity = newValue }
+        get { playerLayer?.videoGravity ?? .resizeAspect }
+        set { playerLayer?.videoGravity = newValue }
     }
 
     override init(frame: CGRect) {
@@ -69,6 +65,6 @@ final class HLSPlayerView: UIView {
     }
 
     private func updateLayerPlayer() {
-        playerLayer.player = isInBackground ? nil : requestedPlayer
+        playerLayer?.player = isInBackground ? nil : requestedPlayer
     }
 }
