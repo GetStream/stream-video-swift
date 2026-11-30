@@ -36,6 +36,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     /// Indicates whether a button to leave the livestream is shown.
     var showsLeaveCallButton: Bool
+
+    /// Whether the player opts in to HLS playback when it joins.
+    var enableHLSPlayback: Bool
     
     /// A callback triggered when the fullscreen state changes.
     var onFullScreenStateChange: ((Bool) -> Void)?
@@ -78,6 +81,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - showParticipantCount: Whether to show the count of participants. Defaults to `true`.
     ///   - joinPolicy: The policy dictating how users join the livestream. Defaults to `.auto`.
     ///   - showsLeaveCallButton: Whether to show a button to leave the call. Defaults to `false`.
+    ///   - enableHLSPlayback: Whether the player opts in to HLS playback when it joins.
+    ///     The backend may then send the viewer to HLS. Defaults to `false`.
     ///   - onFullScreenStateChange: A callback for fullscreen state changes.
     public init(
         viewFactory: Factory = DefaultViewFactory.shared,
@@ -87,9 +92,11 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         showParticipantCount: Bool = true,
         joinPolicy: JoinPolicy = .auto,
         showsLeaveCallButton: Bool = false,
+        enableHLSPlayback: Bool = false,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
+        self.enableHLSPlayback = enableHLSPlayback
         let call = InjectedValues[\.streamVideo].call(callType: type, callId: id)
         self.call = call
         livestreamState = LivestreamState(call: call)
@@ -113,9 +120,11 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         joinPolicy: JoinPolicy = .auto,
         showsLeaveCallButton: Bool = false,
         recordings: [CallRecording]? = nil,
+        enableHLSPlayback: Bool = false,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
+        self.enableHLSPlayback = enableHLSPlayback
         self.call = call
         self.countdown = countdown
         self.livestreamState = livestreamState ?? LivestreamState(call: call)
@@ -402,7 +411,10 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         Task(disposableBag: disposableBag) {
             do {
                 livestreamState = .joining
-                try await call.join(callSettings: CallSettings(audioOn: false, videoOn: false))
+                try await call.join(
+                    callSettings: CallSettings(audioOn: false, videoOn: false),
+                    enableHlsPlayback: enableHLSPlayback
+                )
                 livestreamState = call.state.backstage ? .backstage : .live
             } catch {
                 livestreamState = .error
