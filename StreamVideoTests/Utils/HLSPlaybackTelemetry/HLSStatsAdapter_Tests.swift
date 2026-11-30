@@ -28,25 +28,36 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     // MARK: - start
 
-    func test_start_beforeThePlayerPlays_sendsNothing() async {
+    func test_start_withoutAnyPlay_sendsStarted() async {
         await makeSubject()
 
+        await subject.startReporting()
+
+        await fulfillment { self.api.hlsStatsReports.map(\.type) == [.started] }
+        XCTAssertNil(api.hlsStatsReports.first?.events)
+    }
+
+    func test_start_twice_sendsStartedOnce() async {
+        await makeSubject()
+
+        await subject.startReporting()
         await subject.startReporting()
         await wait(for: 0.2)
 
-        XCTAssertTrue(api.hlsStatsReports.isEmpty)
+        XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started])
     }
 
-    func test_firstPlaying_sendsStartedOnce() async {
+    func test_playing_afterStarted_doesNotSendAnotherStarted() async {
         await makeSubject()
         await subject.startReporting()
+        await fulfillment { self.api.hlsStatsReports.count == 1 }
 
         player.simulate(.playing)
         player.simulate(.paused)
         player.simulate(.playing)
+        await wait(for: 0.2)
 
-        await fulfillment { self.api.hlsStatsReports.count == 1 }
-        XCTAssertEqual(api.hlsStatsReports.first?.type, .started)
+        XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started])
     }
 
     func test_playerAlreadyPlaying_whenReportingStarts_sendsStarted() async {
@@ -69,13 +80,15 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.api.hlsStatsReports.filter { $0.type == .stats }.count >= 2 }
     }
 
-    func test_interval_beforeTheFirstPlay_sendsNoStats() async {
+    func test_interval_beforeTheFirstPlay_sendsStatsWithoutFirstFrame() async {
         await makeSubject(interval: 0.05)
         await subject.startReporting()
 
-        await wait(for: 0.4)
+        await fulfillment { self.api.hlsStatsReports.contains { $0.type == .stats } }
 
-        XCTAssertTrue(api.hlsStatsReports.isEmpty)
+        XCTAssertFalse(
+            api.hlsStatsReports.contains { $0.events?.contains { $0.type == "first_frame" } == true }
+        )
     }
 
     func test_stop_cancelsTheInterval() async {
@@ -108,8 +121,9 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
     func test_stop_afterPlaying_sendsEndedWithTheFinalStats() async {
         await makeSubject()
         await subject.startReporting()
-        player.simulate(.playing)
         await fulfillment { self.api.hlsStatsReports.count == 1 }
+        player.simulate(.playing)
+        await wait(for: 0.1)
 
         await subject.stopReporting()
 
@@ -120,25 +134,51 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(api.hlsStatsReports.last?.events?.map(\.type), ["first_frame"])
     }
 
-    func test_stop_beforeTheFirstPlay_sendsNothing() async {
+    func test_stop_beforeTheFirstPlay_withoutAnError_sendsStartedThenEndedWithLeft() async {
         await makeSubject()
         await subject.startReporting()
 
         await subject.stopReporting()
+
+        await fulfillment { self.api.hlsStatsReports.count == 2 }
+        XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
+        XCTAssertEqual(api.hlsStatsReports.last?.endReason, .left)
+        XCTAssertNil(api.hlsStatsReports.last?.errorCode)
+        XCTAssertNil(api.hlsStatsReports.last?.events)
+    }
+
+    func test_stop_beforeStart_sendsNothing() async {
+        await makeSubject()
+
+        await subject.stopReporting()
+        await subject.startReporting()
         await wait(for: 0.2)
 
         XCTAssertTrue(api.hlsStatsReports.isEmpty)
     }
 
-    func test_play_afterStop_sendsNothing() async {
+    func test_stop_whileStarting_neverSendsEndedAheadOfStarted() async {
+        await makeSubject()
+
+        async let starting: Void = subject.startReporting()
+        async let stopping: Void = subject.stopReporting()
+        _ = await (starting, stopping)
+        await wait(for: 0.3)
+
+        let types = api.hlsStatsReports.map(\.type)
+        XCTAssertTrue(types == [] || types == [.started, .ended])
+    }
+
+    func test_play_afterStop_sendsNothingMore() async {
         await makeSubject()
         await subject.startReporting()
         await subject.stopReporting()
+        await fulfillment { self.api.hlsStatsReports.count == 2 }
 
         player.simulate(.playing)
         await wait(for: 0.2)
 
-        XCTAssertTrue(api.hlsStatsReports.isEmpty)
+        XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
     }
 
     func test_stop_doesNotWaitForTheNetwork() async {

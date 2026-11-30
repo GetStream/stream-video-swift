@@ -6,20 +6,21 @@ import AVFoundation
 import Combine
 import Foundation
 
-/// Reports HLS playback to the coordinator: `started` on the first play,
-/// `stats` on an interval, and `ended` on stop. A viewer that never plays
-/// sends nothing, unless the stream failed for good.
+/// Reports HLS playback to the coordinator: `started` when the player is
+/// attached, `stats` on an interval, and `ended` on stop. A stop before
+/// ``startReporting()`` sends nothing.
+///
+/// The `first_frame` event marks the first real play. A viewer that never
+/// plays still sends `started` and `ended`, without that event.
 ///
 /// A stream fails for good when the player gives up loading it, or when the
-/// player stops after it failed before it ever played. Then the adapter sends
-/// `started` if needed, and `ended` with `end_reason` `error` and the
-/// `error_code`. It sends no `stats` after that. Any other stop sends
-/// `ended` with `end_reason` `left`, even after an error that the stream
-/// recovered from.
+/// player stops after it failed before it ever played. Then `ended` has
+/// `end_reason` `error` and the `error_code`. Any other stop sends `ended`
+/// with `end_reason` `left`, even after an error that the stream recovered
+/// from.
 ///
-/// A snapshot hands its events to the reporter on the collector's serial
-/// queue, so a later stop cannot send `ended` ahead of them. `queue` guards
-/// the start and stop flags and the timer, which different threads reach.
+/// `queue` guards the flags and the timer, which different threads reach.
+/// It also keeps `ended` behind `started`.
 final class HLSStatsAdapter: @unchecked Sendable {
     private let collector: HLSStatsCollector
     private let reporter: HLSStatsReporter
@@ -27,6 +28,7 @@ final class HLSStatsAdapter: @unchecked Sendable {
     private let disposableBag = DisposableBag()
     private let queue = UnfairQueue()
     private var didStart = false
+    private var didPlay = false
     private var didStop = false
     private var deliveryCancellable: AnyCancellable?
 
@@ -57,17 +59,18 @@ final class HLSStatsAdapter: @unchecked Sendable {
             retryPolicy: retryPolicy,
             currentDate: currentDate
         )
-        collector.onFirstPlay = { [weak self] in self?.reportPlaybackStarted() }
+        collector.onFirstPlay = { [weak self] in self?.markPlayed() }
     }
 
     // MARK: - Reporting
 
-    /// Starts watching the player. The call waits for the observers only. No
-    /// report goes out before the player plays.
+    /// Starts watching the player, then sends `started` and starts the
+    /// interval. The call waits for the observers only, not for the network.
     ///
-    /// A call after ``stopReporting()`` does nothing.
+    /// A second call, or a call after ``stopReporting()``, sends nothing.
     func startReporting() async {
         await collector.startObservingPlayer()
+        reportPlaybackStarted()
     }
 
     /// Sends the current snapshot when reporting is still active.
@@ -90,8 +93,7 @@ final class HLSStatsAdapter: @unchecked Sendable {
     }
 
     /// Stops the interval, then sends `ended` with the final snapshot and the
-    /// pending events when `started` was sent. It also sends `started` and
-    /// `ended` for a stream that failed for good, as described above.
+    /// pending events, when `started` was sent.
     ///
     /// - Parameter gaveUp: Whether the player gave up loading the stream.
     ///   Without a recorded error, the code is `load_timeout`.
@@ -103,13 +105,8 @@ final class HLSStatsAdapter: @unchecked Sendable {
         guard let didStart = markStopped() else { return }
 
         let sample = await collector.stop()
-        guard let sample else { return }
-        let failedForGood = gaveUp || (!didStart && sample.errorCode != nil)
-        if !didStart {
-            // A viewer that never played and did not fail sends nothing.
-            guard failedForGood else { return }
-            reporter.reportPlaybackStarted()
-        }
+        guard didStart, let sample else { return }
+        let failedForGood = gaveUp || (!hasPlayed && sample.errorCode != nil)
         reporter.reportPlaybackEnded(
             stats: sample.stats,
             events: sample.events,
@@ -135,9 +132,17 @@ final class HLSStatsAdapter: @unchecked Sendable {
         queue.sync { didStop }
     }
 
-    /// Runs on the collector's queue when the player first plays. The report
-    /// is queued before `queue` is released, so a stop cannot queue `ended`
-    /// ahead of `started`.
+    private var hasPlayed: Bool {
+        queue.sync { didPlay }
+    }
+
+    /// Runs on the collector's queue when the player first plays.
+    private func markPlayed() {
+        queue.sync { didPlay = true }
+    }
+
+    /// The report is queued before `queue` is released, so a stop cannot
+    /// queue `ended` ahead of `started`.
     private func reportPlaybackStarted() {
         queue.sync {
             guard !didStop, !didStart else { return }

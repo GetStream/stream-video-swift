@@ -277,13 +277,10 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     // MARK: - stats
 
-    func test_player_withStatsAndAPlayingPlayer_sendsStarted() async throws {
+    func test_player_withStats_sendsStartedWithoutAPlay() async throws {
         makeStatsCall()
 
         _ = subject.player(for: call)
-        let player = try XCTUnwrap(made.players.first)
-        XCTAssertEqual(sentReports().count, 0)
-        player.simulate(.playing)
 
         await fulfillment { self.sentReports().count == 1 }
         let report = try XCTUnwrap(sentReports().first)
@@ -313,7 +310,10 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         _ = subject.player(for: call)
         made.players[1].simulate(.playing)
 
-        await fulfillment { self.sentReports().filter { $0.type == .started }.count == 2 }
+        await fulfillment {
+            self.sentReports().filter { $0.type == .started }.count == 2
+                && self.sentReports().filter { $0.type == .ended }.count == 1
+        }
         let sessions = Set(sentReports().filter { $0.type == .started }.map(\.userSessionId))
         XCTAssertEqual(sessions.count, 2)
         XCTAssertEqual(sentReports().filter { $0.type == .ended }.count, 1)
