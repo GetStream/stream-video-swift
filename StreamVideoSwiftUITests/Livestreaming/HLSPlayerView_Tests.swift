@@ -146,10 +146,11 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
     // MARK: - Private Helpers
 
     private func activatePictureInPicture(
-        of layer: AVPlayerLayer,
+        of layer: AVPlayerLayer?,
         cId: String? = nil,
         in store: PictureInPictureStore
     ) {
+        guard let layer else { return XCTFail("The view has no player layer.") }
         store.dispatch(.setCall(call))
         store.dispatch(.setPlayerLayer(layer, cId: cId ?? call.cId))
         store.dispatch(.setActive(true))
@@ -159,7 +160,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// The store sends a change to the subscribers in order, and each one
     /// hops to the main queue. This delivery then comes after the view's.
     private func activatePictureInPictureAndWaitForTheView(
-        of layer: AVPlayerLayer,
+        of layer: AVPlayerLayer?,
         cId: String? = nil,
         in store: PictureInPictureStore
     ) async {
