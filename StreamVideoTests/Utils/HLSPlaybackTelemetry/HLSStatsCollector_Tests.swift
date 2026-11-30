@@ -335,6 +335,91 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(sample.events.isEmpty)
     }
 
+    // MARK: - measured bitrate
+
+    func test_bitrate_isTheAverageOfTheEventsWeightedByWatchedTime() async throws {
+        player.stubbedItem = item
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 3_000_000, watched: 10),
+            .make(bitrate: 3_441_000, averageVideoBitrate: 1_000_000, watched: 30)
+        ]
+        await subject.startObservingPlayer()
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.bitrateKbps, 1500)
+    }
+
+    func test_bitrate_skipsEventsWithoutAMeasurementOrWatchedTime() async throws {
+        player.stubbedItem = item
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: -1, watched: 10),
+            .make(bitrate: 3_441_000, averageVideoBitrate: 2_000_000, watched: 0),
+            .make(bitrate: 3_441_000, averageVideoBitrate: 1_000_000, watched: 10)
+        ]
+        await subject.startObservingPlayer()
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.bitrateKbps, 1000)
+    }
+
+    func test_bitrate_withoutAnyQualifyingEvent_isZero() async throws {
+        player.stubbedItem = item
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: -1, watched: 10)
+        ]
+        await subject.startObservingPlayer()
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.bitrateKbps, 0)
+    }
+
+    func test_secondSnapshotWithOnlyAnotherMeasuredAverage_reportsNoQualityChange() async throws {
+        player.stubbedItem = item
+        item.size = CGSize(width: 1280, height: 720)
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 3_000_000, watched: 10)
+        ]
+        await subject.startObservingPlayer()
+        _ = try await snapshot()
+
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 3_200_000, watched: 20)
+        ]
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.bitrateKbps, 3200)
+        XCTAssertTrue(sample.events.isEmpty)
+    }
+
+    func test_secondSnapshotWithAnotherRendition_reportsTheDeclaredBitrate() async throws {
+        player.stubbedItem = item
+        item.size = CGSize(width: 1280, height: 720)
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 3_000_000, watched: 10)
+        ]
+        await subject.startObservingPlayer()
+        _ = try await snapshot()
+
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 3_000_000, watched: 10),
+            .make(bitrate: 900_000, averageVideoBitrate: 800_000, watched: 10)
+        ]
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.events.map(\.type), ["quality_change"])
+        XCTAssertEqual(
+            sample.events.first?.data,
+            [
+                "bitrate_kbps": .number(900),
+                "width": .number(1280),
+                "height": .number(720)
+            ]
+        )
+    }
+
     func test_stop_afterASnapshot_findsTheEventsAlreadyDelivered() async {
         await subject.startObservingPlayer()
         await simulate(.playing)
