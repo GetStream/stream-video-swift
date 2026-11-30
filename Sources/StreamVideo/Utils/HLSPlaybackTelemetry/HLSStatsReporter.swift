@@ -141,7 +141,7 @@ final class HLSStatsReporter: @unchecked Sendable {
         queue.sync { Array(bufferedEvents.prefix(maxEventsPerReport)) }
     }
 
-    // ponytail: an overflow while a report is in flight shifts the buffer, so
+    // An overflow while a report is in flight shifts the buffer, so
     // the ack can drop newer events. Only possible at the 1,000 cap, where
     // events are being dropped anyway.
     private func acknowledgeEvents(_ sent: Int) {
