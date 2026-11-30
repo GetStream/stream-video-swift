@@ -16,6 +16,9 @@ import Foundation
 /// and the presentation size. They hold the queue while they read, so the
 /// stall counters cannot change in between.
 ///
+/// `bitrate_kbps` of the stats is the measured average bitrate of the video
+/// that played, weighted by the watched time of each access log event.
+///
 /// A stall opens when playback that was running waits to play again, for
 /// any reason except that there is no item to play. The initial load and a
 /// pause are not stalls.
@@ -80,13 +83,13 @@ final class HLSStatsCollector: @unchecked Sendable {
     ) async {
         try? await playbackQueue.addSynchronousTaskOperation { [weak self] in
             guard let self, !didStop else { return }
-            let stats = await readPlaybackStats(
+            let (stats, renditionKbps) = await readPlaybackStats(
                 stallCount: stallCount,
                 stallDurationMs: stallDurationMs,
                 maxStallMs: maxStallMs
             )
-            recordQualityChangeIfNeeded(stats)
-            lastBitrate = stats.bitrateKbps
+            recordQualityChangeIfNeeded(stats, renditionKbps: renditionKbps)
+            lastBitrate = renditionKbps
             lastWidth = stats.width
             lastHeight = stats.height
             reportedQuality = true
@@ -111,7 +114,7 @@ final class HLSStatsCollector: @unchecked Sendable {
             failureCancellable = nil
             observations.removeAll()
             endStallIfOneIsOpen(at: currentDate())
-            let stats = await readPlaybackStats(
+            let (stats, _) = await readPlaybackStats(
                 stallCount: stallCount,
                 stallDurationMs: stallDurationMs,
                 maxStallMs: maxStallMs
@@ -242,20 +245,27 @@ final class HLSStatsCollector: @unchecked Sendable {
         )
     }
 
-    /// Records `quality_change` when a later snapshot differs in bitrate or
-    /// size.
+    /// Records `quality_change` when a later snapshot differs in rendition
+    /// bitrate or size.
+    ///
+    /// It compares the bitrate that the playlist declares for the rendition,
+    /// not the measured average in the stats. The average moves on every
+    /// read, so it would fire the event on every interval.
     ///
     /// The first snapshot only stores the baseline. It does not emit an event.
-    private func recordQualityChangeIfNeeded(_ sample: HLSPlaybackStats) {
+    private func recordQualityChangeIfNeeded(
+        _ sample: HLSPlaybackStats,
+        renditionKbps: Int
+    ) {
         guard reportedQuality else { return }
-        let changed = sample.bitrateKbps != lastBitrate
+        let changed = renditionKbps != lastBitrate
             || sample.width != lastWidth
             || sample.height != lastHeight
         guard changed else { return }
         appendEvent(
             type: "quality_change",
             data: [
-                "bitrate_kbps": .number(Double(sample.bitrateKbps)),
+                "bitrate_kbps": .number(Double(renditionKbps)),
                 "width": .number(Double(sample.width)),
                 "height": .number(Double(sample.height))
             ],
@@ -284,6 +294,10 @@ final class HLSStatsCollector: @unchecked Sendable {
 
     /// Reads the player item on the main actor.
     ///
+    /// The stats carry the measured average bitrate of the played video,
+    /// weighted by the watched time. The rendition bitrate that the playlist
+    /// declares comes next to them, for `quality_change`.
+    ///
     /// The stall counters are passed in. They belong to the serial queue, and
     /// this hop must not read them again from the main actor.
     @MainActor
@@ -291,12 +305,24 @@ final class HLSStatsCollector: @unchecked Sendable {
         stallCount: Int,
         stallDurationMs: Int,
         maxStallMs: Int
-    ) -> HLSPlaybackStats {
+    ) -> (stats: HLSPlaybackStats, renditionKbps: Int) {
         let item = player.currentItem
         let logEvents = item?.accessLog()?.events ?? []
         let watched = logEvents.reduce(0.0) { $0 + $1.durationWatched }
         let dropped = logEvents.reduce(0) { $0 + $1.numberOfDroppedVideoFrames }
-        let bitrate = Int((logEvents.last?.indicatedBitrate ?? 0) / 1000)
+        let renditionKbps = max(Int((logEvents.last?.indicatedBitrate ?? 0) / 1000), 0)
+        // Events without a measurement (-1) or without watched time do not
+        // count.
+        let measured = logEvents.filter {
+            $0.averageVideoBitrate >= 0 && $0.durationWatched > 0
+        }
+        let measuredTime = measured.reduce(0.0) { $0 + $1.durationWatched }
+        let weightedBits = measured.reduce(0.0) {
+            $0 + $1.averageVideoBitrate * $1.durationWatched
+        }
+        let averageKbps = measuredTime > 0
+            ? Int((weightedBits / measuredTime / 1000).rounded())
+            : 0
         let current = item?.currentTime().seconds ?? 0
         let loadedEnd = item?.loadedTimeRanges
             .map { $0.timeRangeValue.end.seconds }
@@ -308,8 +334,8 @@ final class HLSStatsCollector: @unchecked Sendable {
             .max()
         let size = item?.presentationSize ?? .zero
         let safeCurrent = current.isFinite ? current : 0
-        return HLSPlaybackStats(
-            bitrateKbps: max(bitrate, 0),
+        let stats = HLSPlaybackStats(
+            bitrateKbps: averageKbps,
             bufferLengthMs: milliseconds((loadedEnd ?? safeCurrent) - safeCurrent),
             droppedFrames: dropped,
             height: Int(size.height.rounded()),
@@ -320,6 +346,7 @@ final class HLSStatsCollector: @unchecked Sendable {
             watchDurationMs: milliseconds(watched),
             width: Int(size.width.rounded())
         )
+        return (stats, renditionKbps)
     }
 
     private func milliseconds(_ seconds: TimeInterval) -> Int {

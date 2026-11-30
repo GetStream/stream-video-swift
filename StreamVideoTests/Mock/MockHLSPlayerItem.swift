@@ -13,6 +13,8 @@ final class MockHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
     nonisolated(unsafe) var size: CGSize = .zero
     /// The indicated bitrate in bits per second. Zero has no access log.
     nonisolated(unsafe) var bitrate: Double = 0
+    /// The access log events. They replace the one that `bitrate` makes.
+    nonisolated(unsafe) var accessLogEvents: [MockHLSAccessLogEvent] = []
     private nonisolated(unsafe) var stubbedStatus: AVPlayerItem.Status = .unknown
     private nonisolated(unsafe) var stubbedError: Error?
 
@@ -25,6 +27,9 @@ final class MockHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
     override nonisolated var presentationSize: CGSize { size }
 
     override nonisolated func accessLog() -> AVPlayerItemAccessLog? {
+        if !accessLogEvents.isEmpty {
+            return MockHLSAccessLog.make(events: accessLogEvents)
+        }
         guard bitrate > 0 else { return nil }
         return MockHLSAccessLog.make(events: [MockHLSAccessLogEvent.make(bitrate: bitrate)])
     }
