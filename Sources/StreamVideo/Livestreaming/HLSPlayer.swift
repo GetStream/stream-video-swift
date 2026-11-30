@@ -6,6 +6,10 @@ import AVFoundation
 import Combine
 import Foundation
 
+// `@unchecked Sendable`: Xcode 27 infers it from AVPlayer. An older SDK may
+// not, and the call controller hands the player across actors.
+// Not `final` and not `open`: the test doubles subclass it in the module.
+
 /// The `AVPlayer` of an HLS call. ``Call/hlsPlayer()`` returns it.
 ///
 /// It behaves like `AVPlayer`, and it keeps a live stream at the live edge. A
@@ -30,9 +34,6 @@ import Foundation
 /// `playImmediately(atRate:)` does not seek.
 ///
 /// - Important: This API is in beta, like ``PlaybackType``.
-// Xcode 27 infers it from AVPlayer. An older SDK may not, and the call
-// controller hands the player across actors.
-// Not `final` and not `open`: the test doubles subclass it in the module.
 public class HLSPlayer: AVPlayer, @unchecked Sendable {
 
     /// Whether the player stays at the live edge.
@@ -154,7 +155,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                     reloadDelay = initialReloadDelay
                     reloadCount = 0
                 case .unknown where currentItem != nil:
-                    // ponytail: a fixed load timeout; a slow network can hit
+                    // A fixed load timeout; a slow network can hit
                     // it too, and then loads the same URL again.
                     scheduleReload(after: loadTimeout)
                 default:
@@ -176,7 +177,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             }
             return
         }
-        // ponytail: ten attempts per ready state, about a minute with the
+        // Ten attempts per ready state, about a minute with the
         // backoff. A longer outage needs a new player, which the SDK creates
         // when the host comes back with a new playlist.
         reload = Task { @MainActor [weak self] in
@@ -308,7 +309,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                 in: range,
                 recommendedOffset: item.recommendedTimeOffsetFromLive
             ) else { return false }
-        // ponytail: the recommended offset is the tolerance, or 6 s without
+        // The recommended offset is the tolerance, or 6 s without
         // one. A tuned value needs the target duration of the playlist.
         let offset = item.recommendedTimeOffsetFromLive
         let tolerance = offset.isNumeric ? offset.seconds : 6
