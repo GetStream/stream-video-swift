@@ -8,9 +8,15 @@ import Foundation
 
 /// The `AVPlayer` of an HLS call. ``Call/hlsPlayer()`` returns it.
 ///
-/// It behaves like `AVPlayer`, and it can resume a live stream from the live
-/// edge. A paused live stream falls behind, and its window can slide past the
-/// paused position. Call `play()` on the main thread, like on `AVPlayer`.
+/// It behaves like `AVPlayer`, and it keeps a live stream at the live edge. A
+/// paused live stream falls behind, and its window can slide past the paused
+/// position. A stalled stream falls behind too. Call `play()` on the main
+/// thread, like on `AVPlayer`.
+///
+/// While ``resumeFromLive`` is `true` and you did not pause the player, the
+/// player seeks to the live edge when it is behind: when `play()` starts a
+/// stopped player, when playback recovers from a stall, and when the app
+/// returns to the foreground. A small drift does not cause a seek.
 ///
 /// The SDK resumes the player after the system paused it, for example when
 /// the app returns to the foreground. It never resumes a player that you
@@ -20,8 +26,8 @@ import Foundation
 /// with the audio output of the call, resumes after a system pause, and stops
 /// when the call leaves HLS. A player that you create with an inherited
 /// initializer is not managed. The live-edge seek belongs to `play()` and
-/// ``playFromLiveEdge()``. Setting `rate` or calling `playImmediately(atRate:)`
-/// does not seek.
+/// ``playFromLiveEdge()``, and to the cases above. Setting `rate` or calling
+/// `playImmediately(atRate:)` does not seek.
 ///
 /// - Important: This API is in beta, like ``PlaybackType``.
 // Xcode 27 infers it from AVPlayer. An older SDK may not, and the call
@@ -29,12 +35,14 @@ import Foundation
 // Not `final` and not `open`: the test doubles subclass it in the module.
 public class HLSPlayer: AVPlayer, @unchecked Sendable {
 
-    /// Whether `play()` restarts near the live edge.
+    /// Whether the player stays at the live edge.
     ///
     /// When `true`, `play()` on a stopped player first seeks to the
-    /// recommended offset from the live edge, inside the seekable range. When
-    /// `false`, `play()` continues where the stream stopped, like `AVPlayer`.
-    /// The default is `true`.
+    /// recommended offset from the live edge, inside the seekable range. The
+    /// player also seeks there after a stall, and when the app returns to the
+    /// foreground, if it is behind by more than that offset. A paused player
+    /// never seeks on its own. When `false`, the player continues where the
+    /// stream stopped, like `AVPlayer`. The default is `true`.
     public var resumeFromLive: Bool = true
 
     @Injected(\.applicationStateAdapter) private var applicationStateAdapter
@@ -65,6 +73,10 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// Called once when the player gives up loading the stream.
     var onGiveUp: (() -> Void)?
     private var reloadCount = 0
+    /// Whether the player stalled and has not recovered. See
+    /// ``observeStalls()``.
+    private var didStall = false
+    private var lastTimeControlStatus: AVPlayer.TimeControlStatus?
 
     /// Loads a failed stream again. See ``observeFailures()``.
     private var reload: Task<Void, Never>?
@@ -104,6 +116,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             observeUserPauses(),
             observeSystemPauses(),
             observeFailures(),
+            observeStalls(),
             audioOutputOn
                 .removeDuplicates()
                 .sink { [weak self] in self?.isMuted = !$0 }
@@ -182,6 +195,29 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
         }
     }
 
+    /// A stalled stream resumes where it stalled, and the live edge moved on.
+    /// Seek to the live edge when playback recovers. The first play is not a
+    /// recovery.
+    private func observeStalls() -> AnyCancellable {
+        publisher(for: \.timeControlStatus)
+            // The status changes on any thread.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in
+                guard let self else { return }
+                defer { lastTimeControlStatus = status }
+                switch status {
+                case .waitingToPlayAtSpecifiedRate:
+                    if lastTimeControlStatus == .playing { didStall = true }
+                case .playing:
+                    guard didStall else { return }
+                    didStall = false
+                    seekToLiveEdgeIfBehind()
+                default:
+                    didStall = false
+                }
+            }
+    }
+
     /// Something other than the SDK can pause or play the player, for
     /// example the app or the Picture-in-Picture window. Treat it as the
     /// user's, so a later system resume does not undo it. The system's own
@@ -241,9 +277,42 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             .sink { [weak self] in
                 // Read on the main thread, right before it acts, so a pause
                 // that arrives in between is not undone.
-                guard let self, !isPausedByUser, rate == 0 else { return }
-                play()
+                guard let self, !isPausedByUser else { return }
+                if rate == 0 {
+                    play()
+                } else {
+                    // The system did not pause it, but time passed.
+                    seekToLiveEdgeIfBehind()
+                }
             }
+    }
+
+    /// Seeks to the live edge when the player is behind it. Does nothing for
+    /// a paused player, or when ``resumeFromLive`` is `false`.
+    ///
+    /// The seek lands on the target, so the next check finds the player
+    /// there and does not seek again.
+    private func seekToLiveEdgeIfBehind() {
+        guard resumeFromLive, !isPausedByUser, isBehindLiveEdge else { return }
+        seekToLiveEdge()
+    }
+
+    /// Whether the current time is behind the live edge target by more than
+    /// the recommended offset. Then the stream is more than twice the offset
+    /// behind its edge, so the normal offset and small drift never count.
+    private var isBehindLiveEdge: Bool {
+        guard
+            let item = currentItem,
+            let range = item.seekableTimeRanges.last?.timeRangeValue,
+            let target = liveEdgeTarget(
+                in: range,
+                recommendedOffset: item.recommendedTimeOffsetFromLive
+            ) else { return false }
+        // ponytail: the recommended offset is the tolerance, or 6 s without
+        // one. A tuned value needs the target duration of the playlist.
+        let offset = item.recommendedTimeOffsetFromLive
+        let tolerance = offset.isNumeric ? offset.seconds : 6
+        return target.seconds - currentTime().seconds > tolerance
     }
 
     /// Seeks to the live edge. Does nothing when the item has no usable

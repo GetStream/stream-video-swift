@@ -125,6 +125,133 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.rate, 1)
     }
 
+    // MARK: - stay at the live edge
+
+    func test_stallRecovery_behindTheLiveEdge_seeksToTheLiveEdge() async {
+        let subject = makeLivePlayer()
+        subject.simulate(.playing)
+        await wait(for: 0.1)
+        let seeks = subject.seekTimes.count
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        subject.stubbedCurrentTime = seconds(20)
+        subject.simulate(.playing)
+
+        await fulfillment("The player did not seek.") { subject.seekTimes.count == seeks + 1 }
+        XCTAssertEqual(subject.seekTimes.last?.seconds, 94)
+    }
+
+    func test_stallRecovery_nearTheLiveEdge_doesNotSeek() async {
+        let subject = makeLivePlayer()
+        subject.simulate(.playing)
+        await wait(for: 0.1)
+        let seeks = subject.seekTimes.count
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        subject.stubbedCurrentTime = seconds(90)
+        subject.simulate(.playing)
+
+        await wait(for: 0.3)
+        XCTAssertEqual(subject.seekTimes.count, seeks)
+    }
+
+    func test_firstPlay_behindTheLiveEdge_doesNotSeekAgain() async {
+        let subject = makeLivePlayer()
+        let seeks = subject.seekTimes.count
+        subject.stubbedCurrentTime = seconds(20)
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        subject.simulate(.playing)
+
+        await wait(for: 0.3)
+        XCTAssertEqual(subject.seekTimes.count, seeks)
+    }
+
+    func test_stallRecovery_afterTheSeek_doesNotSeekAgain() async {
+        let subject = makeLivePlayer()
+        subject.simulate(.playing)
+        await wait(for: 0.1)
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        subject.stubbedCurrentTime = seconds(20)
+        subject.simulate(.playing)
+        await fulfillment("The player did not seek.") { subject.seekTimes.count == 2 }
+
+        // The seek stalls the player, and it lands at the target.
+        subject.stubbedCurrentTime = seconds(94)
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        subject.simulate(.playing)
+
+        await wait(for: 0.3)
+        XCTAssertEqual(subject.seekTimes.count, 2)
+    }
+
+    func test_stallRecovery_playerPausedByUser_doesNotSeek() async {
+        let subject = makeLivePlayer()
+        subject.simulate(.playing)
+        await wait(for: 0.1)
+        subject.pause()
+        let seeks = subject.seekTimes.count
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        subject.stubbedCurrentTime = seconds(20)
+        subject.simulate(.playing)
+
+        await wait(for: 0.3)
+        XCTAssertEqual(subject.seekTimes.count, seeks)
+    }
+
+    func test_stallRecovery_resumeFromLiveDisabled_doesNotSeek() async {
+        let subject = makeLivePlayer()
+        subject.simulate(.playing)
+        await wait(for: 0.1)
+        subject.resumeFromLive = false
+        let seeks = subject.seekTimes.count
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        subject.stubbedCurrentTime = seconds(20)
+        subject.simulate(.playing)
+
+        await wait(for: 0.3)
+        XCTAssertEqual(subject.seekTimes.count, seeks)
+    }
+
+    func test_appBecomesActive_playingBehindTheLiveEdge_seeksToTheLiveEdge() async {
+        let subject = makeLivePlayer()
+        let seeks = subject.seekTimes.count
+        subject.stubbedCurrentTime = seconds(20)
+
+        mockAppState.stubbedState = .background
+        mockAppState.stubbedState = .foreground
+
+        await fulfillment("The player did not seek.") { subject.seekTimes.count == seeks + 1 }
+        XCTAssertEqual(subject.seekTimes.last?.seconds, 94)
+    }
+
+    func test_appBecomesActive_playingNearTheLiveEdge_doesNotSeek() async {
+        let subject = makeLivePlayer()
+        let seeks = subject.seekTimes.count
+        subject.stubbedCurrentTime = seconds(92)
+
+        mockAppState.stubbedState = .background
+        mockAppState.stubbedState = .foreground
+
+        await wait(for: 0.3)
+        XCTAssertEqual(subject.seekTimes.count, seeks)
+    }
+
+    func test_appBecomesActive_resumeFromLiveDisabled_playingBehind_doesNotSeek() async {
+        let subject = makeLivePlayer()
+        subject.resumeFromLive = false
+        let seeks = subject.seekTimes.count
+        subject.stubbedCurrentTime = seconds(20)
+
+        mockAppState.stubbedState = .background
+        mockAppState.stubbedState = .foreground
+
+        await wait(for: 0.3)
+        XCTAssertEqual(subject.seekTimes.count, seeks)
+    }
+
     // MARK: - resume after the system pauses the player
 
     func test_appBecomesActive_playerNotPausedByUser_resumes() async {
@@ -481,6 +608,20 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     private func seconds(_ value: Double) -> CMTime {
         CMTime(seconds: value, preferredTimescale: 600)
+    }
+
+    /// A player that plays a live stream, 94 s into a window of 10 to 100 s.
+    /// The live edge target is 94 s, with the recommended offset of 6 s.
+    private func makeLivePlayer() -> SeekRecordingHLSPlayer {
+        mockAppState.makeShared()
+        let subject = makeSubject(
+            ranges: [CMTimeRange(start: seconds(10), duration: seconds(90))],
+            offset: seconds(6)
+        )
+        subject.play()
+        subject.stubbedCurrentTime = seconds(94)
+        subject.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        return subject
     }
 
     private func makeSubject(
