@@ -88,14 +88,16 @@ If measurement cannot run, report size impact as unverified.
 
 ## New Swift code
 
-Follow these rules for every new type and for every edit that adds one.
+Follow these rules for all new Swift code.
 
 - Put one type in each file. A protocol, a class, and an enum are separate types.
+  A nested type stays in the file of its parent.
 - Prefer a `final class` for every new type. Use a `struct` only when a `struct`
   is required, for example a SwiftUI `View`.
 - Do not use `@_spi`.
 - Do not add a free function or a static method.
-  Keep a static property that an existing pattern requires, such as `InjectionKey.currentValue`.
+  Keep a static member that a protocol or an existing pattern requires, such as
+  `InjectionKey.currentValue` or `==` of `Equatable`.
 - Put each initializer in the type's file. Do not add it in an extension.
 - Reuse the nearest existing type and pipeline before adding a new one.
 - Do not mark a type `@MainActor` unless the type itself must stay on the main actor.
