@@ -15,6 +15,7 @@ final class MockHLSAccessLogEvent: AVPlayerItemAccessLogEvent, @unchecked Sendab
     nonisolated(unsafe) var bitrate: Double = 0
     nonisolated(unsafe) var averageBitrate: Double = -1
     nonisolated(unsafe) var watched: TimeInterval = 0
+    nonisolated(unsafe) var dropped = 0
 
     override nonisolated var indicatedBitrate: Double { bitrate }
 
@@ -24,12 +25,13 @@ final class MockHLSAccessLogEvent: AVPlayerItemAccessLogEvent, @unchecked Sendab
     /// that the runtime allocation does not set up.
     override nonisolated var durationWatched: TimeInterval { watched }
 
-    override nonisolated var numberOfDroppedVideoFrames: Int { 0 }
+    override nonisolated var numberOfDroppedVideoFrames: Int { dropped }
 
     static func make(
         bitrate: Double,
         averageVideoBitrate: Double = -1,
-        watched: TimeInterval = 0
+        watched: TimeInterval = 0,
+        dropped: Int = 0
     ) -> MockHLSAccessLogEvent {
         let event = unsafeDowncast(
             class_createInstance(MockHLSAccessLogEvent.self, 0)! as AnyObject,
@@ -38,6 +40,7 @@ final class MockHLSAccessLogEvent: AVPlayerItemAccessLogEvent, @unchecked Sendab
         event.bitrate = bitrate
         event.averageBitrate = averageVideoBitrate
         event.watched = watched
+        event.dropped = dropped
         return event
     }
 }

@@ -18,7 +18,8 @@ import Foundation
 /// player stops after it failed before it ever played. Then `ended` has
 /// `end_reason` `error` and the `error_code`. Any other stop sends `ended`
 /// with `end_reason` `left`, even after an error that the stream recovered
-/// from.
+/// from. A stream that recovers after the player gave up has no stats,
+/// because the adapter stopped.
 ///
 /// `queue` guards the flags and the timer, which different threads reach.
 /// It also keeps `ended` behind `started`.
@@ -29,7 +30,6 @@ final class HLSStatsAdapter: @unchecked Sendable {
     private let disposableBag = DisposableBag()
     private let queue = UnfairQueue()
     private var didStart = false
-    private var didPlay = false
     private var didStop = false
     private var deliveryCancellable: AnyCancellable?
 
@@ -60,7 +60,6 @@ final class HLSStatsAdapter: @unchecked Sendable {
             retryPolicy: retryPolicy,
             currentDate: currentDate
         )
-        collector.onFirstPlay = { [weak self] in self?.markPlayed() }
     }
 
     // MARK: - Reporting
@@ -80,11 +79,12 @@ final class HLSStatsAdapter: @unchecked Sendable {
     /// reads the player on the main actor.
     ///
     /// A snapshot is skipped before the first play, and while an earlier
-    /// report is still on its way. A refused stats token ends the interval.
+    /// report is still on its way. A refused stats token stops the reporting,
+    /// and the collector stops with it.
     func publishCurrentSnapshot() async {
-        guard !isStopped, hasPlayed else { return }
+        guard !isStopped else { return }
         guard !reporter.isRejected else {
-            cancelDelivery()
+            await stopReporting()
             return
         }
         guard !reporter.isBusy else { return }
@@ -112,7 +112,7 @@ final class HLSStatsAdapter: @unchecked Sendable {
         if let errorCode { collector.recordFailure(code: errorCode) }
         let sample = await collector.stop()
         guard didStart, let sample else { return }
-        let failedForGood = gaveUp || (!hasPlayed && sample.errorCode != nil)
+        let failedForGood = gaveUp || (!sample.didPlay && sample.errorCode != nil)
         reporter.reportPlaybackEnded(
             stats: sample.stats,
             events: sample.events,
@@ -138,15 +138,6 @@ final class HLSStatsAdapter: @unchecked Sendable {
         queue.sync { didStop }
     }
 
-    private var hasPlayed: Bool {
-        queue.sync { didPlay }
-    }
-
-    /// Runs on the collector's queue when the player first plays.
-    private func markPlayed() {
-        queue.sync { didPlay = true }
-    }
-
     /// The report is queued before `queue` is released, so a stop cannot
     /// queue `ended` ahead of `started`.
     private func reportPlaybackStarted() {
@@ -154,19 +145,11 @@ final class HLSStatsAdapter: @unchecked Sendable {
             guard !didStop, !didStart else { return }
             didStart = true
             reporter.reportPlaybackStarted()
-            guard interval > 0 else { return }
             deliveryCancellable = DefaultTimer
                 .publish(every: interval)
                 .sinkTask(storeIn: disposableBag) { [weak self] _ in
                     await self?.publishCurrentSnapshot()
                 }
-        }
-    }
-
-    private func cancelDelivery() {
-        queue.sync {
-            deliveryCancellable?.cancel()
-            deliveryCancellable = nil
         }
     }
 }

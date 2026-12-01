@@ -12,15 +12,13 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
     private lazy var clock: HLSManualClock! = .init()
     private lazy var player: MockHLSPlayer! = .init()
     private var item: MockHLSPlayerItem!
-    @Atomic private var firstPlayCount = 0
+    private var didSimulatePlay = false
     private lazy var subject: HLSStatsCollector! = {
         let clock = clock!
-        let collector = HLSStatsCollector(
+        return HLSStatsCollector(
             player: player,
             currentDate: { clock.date }
         )
-        collector.onFirstPlay = { [weak self] in self?._firstPlayCount.mutate { $0 += 1 } }
-        return collector
     }()
 
     override func setUp() async throws {
@@ -42,31 +40,43 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
 
     // MARK: - first play
 
-    func test_playing_afterPausedAndPlayingAgain_callsOnFirstPlayOnce() async {
+    func test_playing_afterPausedAndPlayingAgain_recordsTheFirstFrameOnce() async throws {
         await subject.startObservingPlayer()
 
         await simulate(.playing)
         await simulate(.paused)
         await simulate(.playing)
+        let sample = try await snapshot()
 
-        XCTAssertEqual(firstPlayCount, 1)
+        XCTAssertEqual(sample.events.filter { $0.type == "first_frame" }.count, 1)
     }
 
-    func test_playing_alreadyPlayingWhenObservationStarts_callsOnFirstPlay() async {
+    func test_playing_alreadyPlayingWhenObservationStarts_recordsTheFirstFrame() async throws {
         await simulate(.playing)
 
         await subject.startObservingPlayer()
         await drainQueue()
+        let sample = try await snapshot()
 
-        XCTAssertEqual(firstPlayCount, 1)
+        XCTAssertEqual(sample.events.filter { $0.type == "first_frame" }.count, 1)
     }
 
-    func test_waiting_beforeTheFirstPlay_doesNotCallOnFirstPlay() async {
+    func test_waiting_beforeTheFirstPlay_isNotAPlay() async throws {
         await subject.startObservingPlayer()
 
         await simulate(.waitingToPlayAtSpecifiedRate, reason: .toMinimizeStalls)
+        let result = try await stopped()
 
-        XCTAssertEqual(firstPlayCount, 0)
+        XCTAssertFalse(result.didPlay)
+    }
+
+    func test_snapshot_beforeTheFirstPlay_deliversNothing() async {
+        await subject.startObservingPlayer()
+        let sample = Sample()
+
+        await subject.snapshot { stats, events in sample.value = (stats, events) }
+
+        XCTAssertNil(sample.value)
     }
 
     // MARK: - stalls
@@ -492,6 +502,65 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
 
     // MARK: - measured bitrate
 
+    // MARK: - totals
+
+    func test_totals_afterTheItemIsReplaced_includeTheItemBefore() async throws {
+        player.stubbedItem = item
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 2_000_000, watched: 10, dropped: 5)
+        ]
+        await subject.startObservingPlayer()
+        await simulate(.playing)
+        clock.advance(by: 30)
+        let reloaded = await MainActor.run {
+            MockHLSPlayerItem(url: URL(string: "https://example.com/live.m3u8")!)
+        }
+        reloaded.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 1_000_000, watched: 10, dropped: 2)
+        ]
+        player.replaceCurrentItem(with: reloaded)
+        await drainQueue()
+        clock.advance(by: 10)
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.droppedFrames, 7)
+        XCTAssertEqual(sample.stats.bitrateKbps, 1500)
+        XCTAssertEqual(sample.stats.watchDurationMs, 40000)
+    }
+
+    func test_totals_withNegativeValues_countAsZero() async throws {
+        player.stubbedItem = item
+        item.accessLogEvents = [
+            .make(bitrate: 3_441_000, averageVideoBitrate: 1_000_000, watched: 10, dropped: -3)
+        ]
+        await subject.startObservingPlayer()
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.droppedFrames, 0)
+    }
+
+    func test_snapshot_duringAStall_countsTheOpenStallWithoutClosingIt() async throws {
+        await subject.startObservingPlayer()
+        await simulate(.playing)
+        clock.advance(by: 4)
+        await simulate(.waitingToPlayAtSpecifiedRate, reason: .toMinimizeStalls)
+        clock.advance(by: 5)
+
+        let open = try await snapshot()
+        clock.advance(by: 2)
+        await simulate(.playing)
+        let closed = try await snapshot()
+
+        XCTAssertEqual(open.stats.stallCount, 1)
+        XCTAssertEqual(open.stats.stallDurationMs, 5000)
+        XCTAssertEqual(open.stats.maxStallDurationMs, 5000)
+        XCTAssertFalse(open.events.contains { $0.type == "stall_end" })
+        XCTAssertEqual(closed.stats.stallDurationMs, 7000)
+        XCTAssertEqual(closed.events.last?.data, ["duration_ms": .number(7000)])
+    }
+
     func test_bitrate_isTheAverageOfTheEventsWeightedByWatchedTime() async throws {
         player.stubbedItem = item
         item.accessLogEvents = [
@@ -611,11 +680,14 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         _ status: AVPlayer.TimeControlStatus,
         reason: AVPlayer.WaitingReason? = nil
     ) async {
+        if status == .playing { didSimulatePlay = true }
         player.simulate(status, reason: reason)
         await drainQueue()
     }
 
+    /// A snapshot needs a first play. The test plays first, unless it did.
     private func snapshot() async throws -> (stats: HLSPlaybackStats, events: [HLSPlayerEvent]) {
+        if !didSimulatePlay { await simulate(.playing) }
         let sample = Sample()
         await subject.snapshot { stats, events in sample.value = (stats, events) }
         return try XCTUnwrap(sample.value)
@@ -624,7 +696,8 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
     private func stopped() async throws -> (
         stats: HLSPlaybackStats,
         events: [HLSPlayerEvent],
-        errorCode: String?
+        errorCode: String?,
+        didPlay: Bool
     ) {
         let result = await subject.stop()
         return try XCTUnwrap(result)
