@@ -278,7 +278,7 @@ final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
 
     func test_reason_ofNetworkCodes_isNetwork() {
         for code in [
-            "TIMEOUT", "IO_UNSPECIFIED", "IO_NETWORK_CONNECTION_FAILED",
+            "IO_UNSPECIFIED", "IO_NETWORK_CONNECTION_FAILED",
             "IO_NETWORK_CONNECTION_TIMEOUT", "LOAD_TIMEOUT"
         ] {
             XCTAssertEqual(HLSPlaybackError(code: code).reason, .network, code)
@@ -287,10 +287,8 @@ final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
 
     func test_reason_ofSourceCodes_isSource() {
         for code in [
-            "IO_INVALID_HTTP_CONTENT_TYPE", "IO_BAD_HTTP_STATUS", "IO_FILE_NOT_FOUND",
-            "IO_NO_PERMISSION", "IO_CLEARTEXT_NOT_PERMITTED", "IO_READ_POSITION_OUT_OF_RANGE",
-            "PARSING_CONTAINER_MALFORMED", "PARSING_MANIFEST_MALFORMED",
-            "PARSING_CONTAINER_UNSUPPORTED", "PARSING_MANIFEST_UNSUPPORTED"
+            "IO_BAD_HTTP_STATUS", "IO_FILE_NOT_FOUND",
+            "PARSING_CONTAINER_MALFORMED", "PARSING_MANIFEST_MALFORMED"
         ] {
             XCTAssertEqual(HLSPlaybackError(code: code).reason, .source, code)
         }
@@ -298,16 +296,15 @@ final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
 
     func test_reason_ofDecoderCodes_isDecoder() {
         for code in [
-            "DECODER_INIT_FAILED", "DECODER_QUERY_FAILED", "DECODING_FAILED",
-            "DECODING_FORMAT_EXCEEDS_CAPABILITIES", "DECODING_FORMAT_UNSUPPORTED",
-            "AUDIO_TRACK_INIT_FAILED", "AUDIO_TRACK_WRITE_FAILED"
+            "DECODING_FAILED", "DECODING_FORMAT_EXCEEDS_CAPABILITIES",
+            "DECODING_FORMAT_UNSUPPORTED"
         ] {
             XCTAssertEqual(HLSPlaybackError(code: code).reason, .decoder, code)
         }
     }
 
     func test_reason_ofAnyOtherCode_isOther() {
-        for code in ["UNSPECIFIED", "BEHIND_LIVE_WINDOW", "AUDIO_TRACK_OFFLOAD_INIT_FAILED", "x"] {
+        for code in ["UNSPECIFIED", "x"] {
             XCTAssertEqual(HLSPlaybackError(code: code).reason, .other, code)
         }
     }

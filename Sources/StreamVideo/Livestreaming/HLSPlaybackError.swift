@@ -91,7 +91,6 @@ public final class HLSPlaybackError: Equatable, Sendable {
     public static func == (lhs: HLSPlaybackError, rhs: HLSPlaybackError) -> Bool {
         lhs.code == rhs.code
             && lhs.nativeCode == rhs.nativeCode
-            && lhs.reason == rhs.reason
             && lhs.isFatal == rhs.isFatal
     }
 }

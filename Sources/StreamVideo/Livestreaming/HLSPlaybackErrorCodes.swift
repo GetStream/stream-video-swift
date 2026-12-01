@@ -87,22 +87,18 @@ final class HLSPlaybackErrorCodes {
     }
 
     /// The kind of failure of a readable code. It mirrors the mapping of the
-    /// Android SDK. `LOAD_TIMEOUT` is our own code for a stream that did not
-    /// load.
+    /// Android SDK, for the names that iOS produces. `LOAD_TIMEOUT` is our
+    /// own code for a stream that did not load.
     func reason(for code: String) -> HLSPlaybackError.Reason {
         switch code {
-        case "TIMEOUT", "IO_UNSPECIFIED", "IO_NETWORK_CONNECTION_FAILED",
-             "IO_NETWORK_CONNECTION_TIMEOUT", "LOAD_TIMEOUT":
+        case "IO_UNSPECIFIED", "IO_NETWORK_CONNECTION_FAILED",
+             "IO_NETWORK_CONNECTION_TIMEOUT", Self.loadTimeout:
             return .network
-        case "IO_INVALID_HTTP_CONTENT_TYPE", "IO_BAD_HTTP_STATUS", "IO_FILE_NOT_FOUND",
-             "IO_NO_PERMISSION", "IO_CLEARTEXT_NOT_PERMITTED",
-             "IO_READ_POSITION_OUT_OF_RANGE", "PARSING_CONTAINER_MALFORMED",
-             "PARSING_MANIFEST_MALFORMED", "PARSING_CONTAINER_UNSUPPORTED",
-             "PARSING_MANIFEST_UNSUPPORTED":
+        case "IO_BAD_HTTP_STATUS", "IO_FILE_NOT_FOUND",
+             "PARSING_CONTAINER_MALFORMED", "PARSING_MANIFEST_MALFORMED":
             return .source
-        case "DECODER_INIT_FAILED", "DECODER_QUERY_FAILED", "DECODING_FAILED",
-             "DECODING_FORMAT_EXCEEDS_CAPABILITIES", "DECODING_FORMAT_UNSUPPORTED",
-             "AUDIO_TRACK_INIT_FAILED", "AUDIO_TRACK_WRITE_FAILED":
+        case "DECODING_FAILED", "DECODING_FORMAT_EXCEEDS_CAPABILITIES",
+             "DECODING_FORMAT_UNSUPPORTED":
             return .decoder
         default:
             return .other
