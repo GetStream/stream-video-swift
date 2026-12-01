@@ -765,7 +765,12 @@ public class CallState: ObservableObject {
 
     private func didUpdate(_ egress: EgressResponse?) {
         broadcasting = egress?.broadcasting ?? false
-        followHLSPlaylist(egress?.hls?.playlistUrl)
+        // A starting broadcast has empty playlists until its first segment,
+        // and an empty variant playlist fails the stream at once. Like web,
+        // follow the egress URL only while the egress is running.
+        if egress?.hls?.status == "running" {
+            followHLSPlaylist(egress?.hls?.playlistUrl)
+        }
         let runningStatus = "running"
         rawRecordingStatus = egress?.rawRecording?.status == runningStatus
         individualRecordingStatus = egress?.individualRecording?.status == runningStatus
