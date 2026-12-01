@@ -335,6 +335,39 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(sample.events.isEmpty)
     }
 
+    // MARK: - live latency
+
+    func test_liveLatency_withAProgramDate_isTheClockMinusTheDate() async throws {
+        player.stubbedItem = item
+        item.programDate = clock.date.addingTimeInterval(-12.5)
+        item.ranges = [CMTimeRange(start: .zero, duration: CMTime(seconds: 100, preferredTimescale: 600))]
+        await subject.startObservingPlayer()
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.liveLatencyMs, 12500)
+    }
+
+    func test_liveLatency_withoutAProgramDate_isTheSeekableEndMinusTheCurrentTime() async throws {
+        player.stubbedItem = item
+        item.ranges = [CMTimeRange(start: .zero, duration: CMTime(seconds: 100, preferredTimescale: 600))]
+        await subject.startObservingPlayer()
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.liveLatencyMs, 100_000)
+    }
+
+    func test_liveLatency_withAProgramDateInTheFuture_isZero() async throws {
+        player.stubbedItem = item
+        item.programDate = clock.date.addingTimeInterval(30)
+        await subject.startObservingPlayer()
+
+        let sample = try await snapshot()
+
+        XCTAssertEqual(sample.stats.liveLatencyMs, 0)
+    }
+
     // MARK: - measured bitrate
 
     func test_bitrate_isTheAverageOfTheEventsWeightedByWatchedTime() async throws {

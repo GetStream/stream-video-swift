@@ -334,12 +334,17 @@ final class HLSStatsCollector: @unchecked Sendable {
             .max()
         let size = item?.presentationSize ?? .zero
         let safeCurrent = current.isFinite ? current : 0
+        // `#EXT-X-PROGRAM-DATE-TIME` gives the date of the playhead. It
+        // compares with the device clock, so a skewed clock gives a wrong
+        // latency. Without the tag, the seekable end is the live edge.
+        let latency = item?.currentDate().map { currentDate().timeIntervalSince($0) }
+            ?? (liveEnd ?? safeCurrent) - safeCurrent
         let stats = HLSPlaybackStats(
             bitrateKbps: averageKbps,
             bufferLengthMs: milliseconds((loadedEnd ?? safeCurrent) - safeCurrent),
             droppedFrames: dropped,
             height: Int(size.height.rounded()),
-            liveLatencyMs: milliseconds((liveEnd ?? safeCurrent) - safeCurrent),
+            liveLatencyMs: milliseconds(latency),
             maxStallDurationMs: maxStallMs,
             stallCount: stallCount,
             stallDurationMs: stallDurationMs,

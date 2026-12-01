@@ -6,11 +6,13 @@ import AVFoundation
 import Foundation
 
 /// Reports the seekable range, live offset, bitrate, load status, and failure
-/// it is given.
+/// it is given. `programDate` is what `currentDate()` returns.
 final class MockHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
     nonisolated(unsafe) var ranges: [CMTimeRange] = []
     nonisolated(unsafe) var liveOffset: CMTime = .invalid
     nonisolated(unsafe) var size: CGSize = .zero
+    /// The date of the playhead, as `#EXT-X-PROGRAM-DATE-TIME` gives it.
+    nonisolated(unsafe) var programDate: Date?
     /// The indicated bitrate in bits per second. Zero has no access log.
     nonisolated(unsafe) var bitrate: Double = 0
     /// The access log events. They replace the one that `bitrate` makes.
@@ -25,6 +27,8 @@ final class MockHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
     override nonisolated var recommendedTimeOffsetFromLive: CMTime { liveOffset }
 
     override nonisolated var presentationSize: CGSize { size }
+
+    override nonisolated func currentDate() -> Date? { programDate }
 
     override nonisolated func accessLog() -> AVPlayerItemAccessLog? {
         if !accessLogEvents.isEmpty {
