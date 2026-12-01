@@ -658,9 +658,14 @@ final class MockDefaultAPIEndpoints: DefaultAPIEndpoints, Mockable, @unchecked S
         id: String,
         reportHLSStatsRequest: ReportHLSStatsRequest
     ) async throws -> ReportHLSStatsResponse {
-        stubbedFunctionInput[.reportHLSStats]?.append(
-            .reportHLSStats(type: type, id: id, request: reportHLSStatsRequest)
-        )
+        // Two reporters can call at once. Reading and writing the property
+        // are two atomic steps, and one call could replace the record of the
+        // other.
+        _stubbedFunctionInput.mutate {
+            $0[.reportHLSStats]?.append(
+                .reportHLSStats(type: type, id: id, request: reportHLSStatsRequest)
+            )
+        }
         try await reportHLSStatsHandler?()
         var statusCode: Int?
         _hlsStatsStatusCodes.mutate {
