@@ -17,7 +17,10 @@ import Foundation
 /// stall counters cannot change in between.
 ///
 /// `bitrate_kbps` of the stats is the measured average bitrate of the video
-/// that played, weighted by the watched time of each access log event.
+/// that played, weighted by the watched time of each access log event. The
+/// access log belongs to an item, and a reload replaces the item, so the
+/// totals of an item move to running totals when the item is replaced. The
+/// watch time is the wall-clock time that the player spent playing.
 ///
 /// A stall opens when playback that was running waits to play again, for
 /// any reason except that there is no item to play. The initial load and a
@@ -41,18 +44,17 @@ final class HLSStatsCollector: @unchecked Sendable {
     private var stallCount = 0
     private var stallDurationMs: Int = 0
     private var maxStallMs: Int = 0
+    private var watchedMs: Int = 0
+    private var playingSince: Date?
+    private var bankedDropped = 0
+    private var bankedMeasuredTime = 0.0
+    private var bankedWeightedBits = 0.0
     private var events: [HLSPlayerEvent] = []
     /// The last error that no recovery cleared. Our own codes have no native
     /// code.
     private var lastFailure: (code: String, nativeCode: String?)?
-    private var reportedQuality = false
-    private var lastBitrate = 0
-    private var lastWidth = 0
-    private var lastHeight = 0
-
-    /// Called on the serial queue the first time the player plays. Set it
-    /// before ``startObservingPlayer()``.
-    var onFirstPlay: (@Sendable () -> Void)?
+    /// The quality of the last snapshot. The first snapshot stores it.
+    private var lastQuality: (bitrate: Int, width: Int, height: Int)?
 
     init(
         player: AVPlayer,
@@ -76,7 +78,7 @@ final class HLSStatsCollector: @unchecked Sendable {
     }
 
     /// Reads the player and passes the snapshot with the pending events to
-    /// `deliver`. Does nothing after ``stop()``.
+    /// `deliver`. Does nothing before the first play, and after ``stop()``.
     ///
     /// `deliver` runs on the serial queue, before ``stop()`` can start. A
     /// caller that handed the drained events over later could lose them
@@ -85,31 +87,27 @@ final class HLSStatsCollector: @unchecked Sendable {
         deliver: @escaping @Sendable (HLSPlaybackStats, [HLSPlayerEvent]) -> Void
     ) async {
         try? await playbackQueue.addSynchronousTaskOperation { [weak self] in
-            guard let self, !didStop else { return }
+            guard let self, !didStop, sawFirstPlay else { return }
             let (stats, renditionKbps) = await readPlaybackStats(
-                stallCount: stallCount,
-                stallDurationMs: stallDurationMs,
-                maxStallMs: maxStallMs
+                counters: counters(at: currentDate())
             )
             recordQualityChangeIfNeeded(stats, renditionKbps: renditionKbps)
-            lastBitrate = renditionKbps
-            lastWidth = stats.width
-            lastHeight = stats.height
-            reportedQuality = true
+            lastQuality = (renditionKbps, stats.width, stats.height)
             deliver(stats, drainEvents())
         }
     }
 
     /// Stops observation, closes an open stall, and returns the final
-    /// snapshot with the pending events and the playback error code that no
-    /// later recovery cleared.
+    /// snapshot with the pending events, the playback error code that no
+    /// later recovery cleared, and whether the player ever played.
     ///
     /// The final read of the player is done when this returns, so the caller
     /// can clear the player after it. A second call returns nil.
     func stop() async -> (
         stats: HLSPlaybackStats,
         events: [HLSPlayerEvent],
-        errorCode: String?
+        errorCode: String?,
+        didPlay: Bool
     )? {
         try? await playbackQueue.addSynchronousTaskOperation { [weak self] in
             guard let self, !didStop else { return nil }
@@ -117,13 +115,10 @@ final class HLSStatsCollector: @unchecked Sendable {
             failureCancellable = nil
             errorLogCancellable = nil
             observations.removeAll()
-            endStallIfOneIsOpen(at: currentDate())
-            let (stats, _) = await readPlaybackStats(
-                stallCount: stallCount,
-                stallDurationMs: stallDurationMs,
-                maxStallMs: maxStallMs
-            )
-            return (stats, drainEvents(), lastFailure?.code)
+            let now = currentDate()
+            endStallIfOneIsOpen(at: now)
+            let (stats, _) = await readPlaybackStats(counters: counters(at: now))
+            return (stats, drainEvents(), lastFailure?.code, sawFirstPlay)
         }
     }
 
@@ -138,6 +133,14 @@ final class HLSStatsCollector: @unchecked Sendable {
                 let status = player.timeControlStatus
                 let reason = player.reasonForWaitingToPlay
                 self?.enqueue { $0.applyTimeControl(status: status, waitingReason: reason, at: $1) }
+            }
+        )
+        // A reload replaces the item, and the access log goes with it.
+        observations.append(
+            player.observe(\.currentItem, options: [.old]) { [weak self] _, change in
+                guard let self, let replaced = change.oldValue ?? nil else { return }
+                let totals = logTotals(of: replaced)
+                enqueue { collector, _ in collector.bank(totals) }
             }
         )
         // A stream that cannot load or play fails on the item, not on the
@@ -233,11 +236,12 @@ final class HLSStatsCollector: @unchecked Sendable {
             // Playing means the stream recovered from an earlier error.
             lastFailure = nil
             endStallIfOneIsOpen(at: date)
+            playingSince = playingSince ?? date
             guard !sawFirstPlay else { return }
             sawFirstPlay = true
             appendEvent(type: "first_frame", at: date)
-            onFirstPlay?()
         case .waitingToPlayAtSpecifiedRate:
+            stopWatching(at: date)
             // Only playback that was running can stall, as on Android. The
             // initial load waits to play too, and it is not a stall. No item
             // to play is not a stall either, whatever the player was doing.
@@ -250,6 +254,7 @@ final class HLSStatsCollector: @unchecked Sendable {
             stallCount += 1
             appendEvent(type: "stall_start", at: date)
         case .paused:
+            stopWatching(at: date)
             endStallIfOneIsOpen(at: date)
         @unknown default:
             break
@@ -263,6 +268,13 @@ final class HLSStatsCollector: @unchecked Sendable {
         var data: [String: RawJSON] = ["code": .string(code)]
         if let nativeCode { data["native_code"] = .string(nativeCode) }
         appendEvent(type: "error", data: data, at: date)
+    }
+
+    /// Adds the playing time up to `date` to the watch time.
+    private func stopWatching(at date: Date) {
+        guard let playingSince else { return }
+        watchedMs += milliseconds(date.timeIntervalSince(playingSince))
+        self.playingSince = nil
     }
 
     private func endStallIfOneIsOpen(at date: Date) {
@@ -291,10 +303,10 @@ final class HLSStatsCollector: @unchecked Sendable {
         _ sample: HLSPlaybackStats,
         renditionKbps: Int
     ) {
-        guard reportedQuality else { return }
-        let changed = renditionKbps != lastBitrate
-            || sample.width != lastWidth
-            || sample.height != lastHeight
+        guard let lastQuality else { return }
+        let changed = renditionKbps != lastQuality.bitrate
+            || sample.width != lastQuality.width
+            || sample.height != lastQuality.height
         guard changed else { return }
         appendEvent(
             type: "quality_change",
@@ -326,34 +338,79 @@ final class HLSStatsCollector: @unchecked Sendable {
         return events
     }
 
+    /// The totals of the item that the player replaced.
+    private func bank(_ totals: (dropped: Int, measuredTime: Double, weightedBits: Double)) {
+        bankedDropped += totals.dropped
+        bankedMeasuredTime += totals.measuredTime
+        bankedWeightedBits += totals.weightedBits
+    }
+
+    /// What an access log has counted. A measurement of -1, no watched time,
+    /// and negative counts do not count.
+    private func logTotals(
+        of item: AVPlayerItem?
+    ) -> (dropped: Int, measuredTime: Double, weightedBits: Double) {
+        let events = item?.accessLog()?.events ?? []
+        let measured = events.filter { $0.averageVideoBitrate >= 0 && $0.durationWatched > 0 }
+        return (
+            events.reduce(0) { $0 + max($1.numberOfDroppedVideoFrames, 0) },
+            measured.reduce(0.0) { $0 + $1.durationWatched },
+            measured.reduce(0.0) { $0 + $1.averageVideoBitrate * $1.durationWatched }
+        )
+    }
+
+    /// The counters of the serial queue at `date`. The time of an open stall
+    /// and of the current play counts, without closing them.
+    private func counters(at date: Date) -> (
+        stallCount: Int,
+        stallDurationMs: Int,
+        maxStallMs: Int,
+        watchedMs: Int,
+        dropped: Int,
+        measuredTime: Double,
+        weightedBits: Double
+    ) {
+        let openStallMs = stallBegan.map { milliseconds(date.timeIntervalSince($0)) } ?? 0
+        let openWatchMs = playingSince.map { milliseconds(date.timeIntervalSince($0)) } ?? 0
+        return (
+            stallCount,
+            stallDurationMs + openStallMs,
+            max(maxStallMs, openStallMs),
+            watchedMs + openWatchMs,
+            bankedDropped,
+            bankedMeasuredTime,
+            bankedWeightedBits
+        )
+    }
+
     /// Reads the player item on the main actor.
     ///
     /// The stats carry the measured average bitrate of the played video,
     /// weighted by the watched time. The rendition bitrate that the playlist
     /// declares comes next to them, for `quality_change`.
     ///
-    /// The stall counters are passed in. They belong to the serial queue, and
-    /// this hop must not read them again from the main actor.
+    /// The counters are passed in. They belong to the serial queue, and this
+    /// hop must not read them again from the main actor.
     @MainActor
     private func readPlaybackStats(
-        stallCount: Int,
-        stallDurationMs: Int,
-        maxStallMs: Int
+        counters: (
+            stallCount: Int,
+            stallDurationMs: Int,
+            maxStallMs: Int,
+            watchedMs: Int,
+            dropped: Int,
+            measuredTime: Double,
+            weightedBits: Double
+        )
     ) -> (stats: HLSPlaybackStats, renditionKbps: Int) {
         let item = player.currentItem
-        let logEvents = item?.accessLog()?.events ?? []
-        let watched = logEvents.reduce(0.0) { $0 + $1.durationWatched }
-        let dropped = logEvents.reduce(0) { $0 + $1.numberOfDroppedVideoFrames }
-        let renditionKbps = max(Int((logEvents.last?.indicatedBitrate ?? 0) / 1000), 0)
-        // Events without a measurement (-1) or without watched time do not
-        // count.
-        let measured = logEvents.filter {
-            $0.averageVideoBitrate >= 0 && $0.durationWatched > 0
-        }
-        let measuredTime = measured.reduce(0.0) { $0 + $1.durationWatched }
-        let weightedBits = measured.reduce(0.0) {
-            $0 + $1.averageVideoBitrate * $1.durationWatched
-        }
+        let renditionKbps = max(
+            Int((item?.accessLog()?.events.last?.indicatedBitrate ?? 0) / 1000),
+            0
+        )
+        let totals = logTotals(of: item)
+        let measuredTime = counters.measuredTime + totals.measuredTime
+        let weightedBits = counters.weightedBits + totals.weightedBits
         let averageKbps = measuredTime > 0
             ? Int((weightedBits / measuredTime / 1000).rounded())
             : 0
@@ -376,13 +433,13 @@ final class HLSStatsCollector: @unchecked Sendable {
         let stats = HLSPlaybackStats(
             bitrateKbps: averageKbps,
             bufferLengthMs: milliseconds((loadedEnd ?? safeCurrent) - safeCurrent),
-            droppedFrames: dropped,
+            droppedFrames: counters.dropped + totals.dropped,
             height: Int(size.height.rounded()),
             liveLatencyMs: milliseconds(latency),
-            maxStallDurationMs: maxStallMs,
-            stallCount: stallCount,
-            stallDurationMs: stallDurationMs,
-            watchDurationMs: milliseconds(watched),
+            maxStallDurationMs: counters.maxStallMs,
+            stallCount: counters.stallCount,
+            stallDurationMs: counters.stallDurationMs,
+            watchDurationMs: counters.watchedMs,
             width: Int(size.width.rounded())
         )
         return (stats, renditionKbps)
