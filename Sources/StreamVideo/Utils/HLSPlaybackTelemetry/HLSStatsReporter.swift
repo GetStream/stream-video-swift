@@ -48,9 +48,7 @@ final class HLSStatsReporter: @unchecked Sendable {
         unifiedSessionId: String,
         statsToken: String,
         retryPolicy: RetryPolicy = .hlsStatsReporting,
-        currentDate: @escaping @Sendable () -> Date = { Date() },
-        sdk: String = SystemEnvironment.sdkName,
-        sdkVersion: String = SystemEnvironment.version
+        currentDate: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.api = api
         self.callType = callType
@@ -61,8 +59,8 @@ final class HLSStatsReporter: @unchecked Sendable {
         self.retryPolicy = retryPolicy
         self.currentDate = currentDate
         // The backend allows 50 characters for `sdk` and `sdk_version`.
-        self.sdk = String(sdk.prefix(50))
-        self.sdkVersion = String(sdkVersion.prefix(50))
+        sdk = String(SystemEnvironment.sdkName.prefix(50))
+        sdkVersion = String(SystemEnvironment.version.prefix(50))
     }
 
     // MARK: - Reporting
@@ -70,13 +68,13 @@ final class HLSStatsReporter: @unchecked Sendable {
     /// Sends the `started` report. `user_session_id` is chosen at creation
     /// and reused.
     func reportPlaybackStarted() {
-        enqueue(type: .started, retry: true)
+        enqueue(type: .started)
     }
 
     /// Sends a `stats` report with the latest snapshot and the oldest 100
     /// buffered events. A call after `ended` only buffers the events.
     func reportPlaybackStats(stats: HLSPlaybackStats, events: [HLSPlayerEvent]) {
-        enqueue(type: .stats, stats: stats, events: events, retry: false)
+        enqueue(type: .stats, stats: stats, events: events)
     }
 
     /// Sends the `ended` report with the final snapshot and the buffered
@@ -95,8 +93,7 @@ final class HLSStatsReporter: @unchecked Sendable {
             stats: stats,
             events: events,
             endReason: code == nil ? .left : .error,
-            errorCode: code,
-            retry: true
+            errorCode: code
         )
     }
 
@@ -107,8 +104,7 @@ final class HLSStatsReporter: @unchecked Sendable {
         stats: HLSPlaybackStats? = nil,
         events: [HLSPlayerEvent] = [],
         endReason: ReportHLSStatsRequest.ReportHLSStatsRequestEndReason? = nil,
-        errorCode: String? = nil,
-        retry: Bool
+        errorCode: String? = nil
     ) {
         let timestamp = Int(currentDate().timeIntervalSince1970 * 1000)
         queue.sync {
@@ -122,8 +118,7 @@ final class HLSStatsReporter: @unchecked Sendable {
                     stats: stats,
                     endReason: endReason,
                     errorCode: errorCode,
-                    timestamp: timestamp,
-                    retry: retry
+                    timestamp: timestamp
                 )
                 queue.sync { pendingReports -= 1 }
             }
@@ -155,8 +150,7 @@ final class HLSStatsReporter: @unchecked Sendable {
         stats: HLSPlaybackStats?,
         endReason: ReportHLSStatsRequest.ReportHLSStatsRequestEndReason?,
         errorCode: String?,
-        timestamp: Int,
-        retry: Bool
+        timestamp: Int
     ) async {
         guard !isRejected else { return }
         // `started` carries no events, so a final `ended` right after it gets
@@ -180,7 +174,10 @@ final class HLSStatsReporter: @unchecked Sendable {
         )
         do {
             _ = try await executeTask(
-                retryPolicy: retry ? retryPolicy : .init(maxRetries: 0, delay: { _ in 0 }),
+                // Only `stats` does not retry. The next interval replaces it.
+                retryPolicy: type == .stats
+                    ? .init(maxRetries: 0, delay: { _ in 0 })
+                    : retryPolicy,
                 task: {
                     try await api.reportHLSStats(
                         type: callType,
