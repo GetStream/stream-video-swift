@@ -22,14 +22,20 @@ final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
-    func test_playlistNotFound_withTheCoreMediaCauseUnderneath_isRecoverable() {
-        // Observed on iOS 27: a 404 on the playlist.
+    func test_playlistNotFound_withTheCoreMediaCauseUnderneath_isNotRecoverable() {
+        // Observed on iOS 27: a 404 on the playlist. Web and Android fail at
+        // once on it, like on a 403.
         let error = makeError(
             NSURLErrorDomain, -1100,
             underlying: makeError("CoreMediaErrorDomain", -12938)
         )
 
-        XCTAssertTrue(isRecoverable(error))
+        XCTAssertFalse(isRecoverable(error))
+    }
+
+    func test_notFoundCodes_areNotRecoverable() {
+        XCTAssertFalse(isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12938)))
+        XCTAssertFalse(isRecoverable(NSError(domain: NSURLErrorDomain, code: -1100)))
     }
 
     func test_playlistWithoutSegments_isRecoverable() {
@@ -245,8 +251,14 @@ final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
     func test_equality_comparesTheWholeChain() {
         let error = HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -12938)))
 
-        XCTAssertEqual(error, HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -12938))))
-        XCTAssertNotEqual(error, HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -16849))))
+        XCTAssertEqual(
+            error,
+            HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -12938)))
+        )
+        XCTAssertNotEqual(
+            error,
+            HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -16849)))
+        )
         XCTAssertNotEqual(error, HLSPlaybackError(makeError(NSURLErrorDomain, -1100)))
         XCTAssertNotEqual(error, HLSPlaybackError(code: "IO_BAD_HTTP_STATUS"))
     }
