@@ -84,15 +84,14 @@ extension HLSVideoRendererView {
                 unregisterPlayerLayer()
                 return
             }
-            let call = call
             // A call change during the request must not move the layer.
-            let callId = call.cId
+            let call = call
             playerRequest = Task(disposableBag: disposableBag) { @MainActor [weak self] in
                 let player = await call.hlsPlayer()
                 guard !Task.isCancelled else { return }
                 self?.view?.player = player
                 if player != nil {
-                    self?.registerPlayerLayer(callId: callId)
+                    self?.registerPlayerLayer(callId: call.cId)
                 } else {
                     self?.unregisterPlayerLayer()
                 }
