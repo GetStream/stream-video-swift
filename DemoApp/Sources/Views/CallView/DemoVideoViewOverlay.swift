@@ -66,6 +66,7 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
                         showsLeaveCallButton: true,
                         onFullScreenStateChange: { [weak viewModel] in viewModel?.hideUIElements = $0 }
                     )
+                    .enablePictureInPicture(AppEnvironment.pictureInPictureIntegration == .enabled)
                 }
                 .toastView(toast: $viewModel.toast)
                 .background(appearance.colors.lobbyBackground)

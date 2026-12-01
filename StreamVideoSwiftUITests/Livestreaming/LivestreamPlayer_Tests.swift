@@ -167,37 +167,14 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     @MainActor
-    func test_livestreamPlayer_pictureInPictureDisabled_appears_leavesTheAdapterAlone() async {
-        let adapter = injectPictureInPictureAdapter()
-        let lifecycle = Lifecycle()
-
-        let window = host(
-            LivestreamPlayer(
-                call: MockCall(),
-                joinPolicy: .none,
-                isPictureInPictureEnabled: false
-            ),
-            lifecycle
-        )
-        defer { window.isHidden = true }
-        await fulfilmentInMainActor { lifecycle.appeared }
-
-        XCTAssertNil(adapter.call)
-    }
-
-    @MainActor
-    func test_livestreamPlayer_pictureInPictureDisabled_disappears_keepsTheSourceViewOfTheApp() async {
+    func test_livestreamPlayer_withoutTheModifier_disappears_keepsTheSourceViewOfTheApp() async {
         let adapter = injectPictureInPictureAdapter()
         await fulfilmentInMainActor { adapter.store != nil }
         let appSourceView = UIView()
         adapter.sourceView = appSourceView
         await fulfilmentInMainActor { adapter.store?.state.sourceView === appSourceView }
         let window = host(
-            LivestreamPlayer(
-                call: MockCall(),
-                joinPolicy: .none,
-                isPictureInPictureEnabled: false
-            )
+            LivestreamPlayer(call: MockCall(), joinPolicy: .none)
         )
         defer { window.isHidden = true }
         await wait(for: 0.3)
@@ -206,6 +183,22 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         await wait(for: 0.3)
 
         XCTAssertTrue(adapter.store?.state.sourceView === appSourceView)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_withTheModifier_claimsTheCallAndSetsTheSourceView() async {
+        let adapter = injectPictureInPictureAdapter()
+        await fulfilmentInMainActor { adapter.store != nil }
+        let call = MockCall()
+
+        let window = host(
+            LivestreamPlayer(call: call, joinPolicy: .none).enablePictureInPicture(true)
+        )
+        defer { window.isHidden = true }
+
+        await fulfilmentInMainActor {
+            adapter.call === call && adapter.store?.state.sourceView != nil
+        }
     }
 
     @MainActor

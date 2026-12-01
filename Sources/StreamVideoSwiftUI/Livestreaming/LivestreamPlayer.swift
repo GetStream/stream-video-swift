@@ -22,10 +22,8 @@ import SwiftUI
 /// player, and the audio keeps playing while the app is in the background.
 /// Joining an HLS livestream through CallKit is not supported.
 ///
-/// The player supports Picture in Picture for HLS and WebRTC livestreams.
-/// It uses `StreamPictureInPictureAdapter`, so the host app needs the
-/// "Audio, AirPlay, and Picture in Picture" background mode. Pass
-/// `isPictureInPictureEnabled: false` to turn it off.
+/// Attach `.enablePictureInPicture(true)` to enable Picture in Picture. The
+/// app needs the "Audio, AirPlay, and Picture in Picture" background mode.
 @available(iOS 14.0, *)
 public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
@@ -55,9 +53,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// Whether the player opts in to HLS playback when it joins.
     var enableHLSPlayback: Bool
     
-    /// Indicates whether the video area can start Picture in Picture.
-    var isPictureInPictureEnabled: Bool
-
     /// A callback triggered when the fullscreen state changes.
     var onFullScreenStateChange: ((Bool) -> Void)?
     
@@ -113,7 +108,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - isPictureInPictureEnabled: Whether the player can start Picture in
     ///     Picture. Defaults to `true`. An outer `.enablePictureInPicture` is
     ///     not needed.
-    ///     Picture. Defaults to `true`.
     ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
     ///     it joins. The backend may then send the viewer to HLS. Defaults to
     ///     `false`.
@@ -126,12 +120,10 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         showParticipantCount: Bool = true,
         joinPolicy: JoinPolicy = .auto,
         showsLeaveCallButton: Bool = false,
-        isPictureInPictureEnabled: Bool = true,
         enableHLSPlayback: Bool = false,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
-        self.isPictureInPictureEnabled = isPictureInPictureEnabled
         self.enableHLSPlayback = enableHLSPlayback
         let call = InjectedValues[\.streamVideo].call(callType: type, callId: id)
         self.call = call
@@ -157,12 +149,10 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         showsLeaveCallButton: Bool = false,
         recordings: [CallRecording]? = nil,
         streamPaused: Bool = false,
-        isPictureInPictureEnabled: Bool = true,
         enableHLSPlayback: Bool = false,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
-        self.isPictureInPictureEnabled = isPictureInPictureEnabled
         self.enableHLSPlayback = enableHLSPlayback
         self.call = call
         self.countdown = countdown
@@ -413,18 +403,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     @ViewBuilder
     private var videoRenderer: some View {
-        // The modifier stays off the view when Picture in Picture is off. A
-        // disabled one still clears the source view of the app when it goes
-        // away.
-        if isPictureInPictureEnabled {
-            video.enablePictureInPicture(true)
-        } else {
-            video
-        }
-    }
-
-    @ViewBuilder
-    private var video: some View {
         if case .hls = state.playbackType {
             hlsVideoRenderer
         } else {
@@ -561,7 +539,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// Sets the adapter call, unless the adapter holds a call.
     private func setPictureInPictureCall() {
         guard
-            isPictureInPictureEnabled,
             claimsPictureInPictureCall,
             pictureInPictureAdapter.call == nil
         else { return }
