@@ -29,7 +29,7 @@ final class HLSPlaybackErrorCodes {
             -1008: ("IO_BAD_HTTP_STATUS", false),
             -1009: ("IO_NETWORK_CONNECTION_FAILED", false), // Offline.
             -1013: ("IO_BAD_HTTP_STATUS", true), // HTTP 401.
-            -1100: ("IO_FILE_NOT_FOUND", false), // The wrapper of a 404.
+            -1100: ("IO_FILE_NOT_FOUND", true), // The wrapper of a 404.
             -1102: ("IO_BAD_HTTP_STATUS", true), // HTTP 403.
             -1200: ("IO_NETWORK_CONNECTION_FAILED", false), // TLS failed.
             -1202: ("IO_NETWORK_CONNECTION_FAILED", true) // Untrusted certificate.
@@ -54,7 +54,7 @@ final class HLSPlaybackErrorCodes {
             -12661: ("IO_BAD_HTTP_STATUS", false), // HTTP 503.
             -12660: ("IO_BAD_HTTP_STATUS", true), // HTTP 403.
             -12937: ("IO_BAD_HTTP_STATUS", true), // Authentication error.
-            -12938: ("IO_BAD_HTTP_STATUS", false), // HTTP 404.
+            -12938: ("IO_BAD_HTTP_STATUS", true), // HTTP 404.
             -16839: ("IO_NETWORK_CONNECTION_TIMEOUT", false), // Manifest.
             -12645: ("IO_NETWORK_CONNECTION_TIMEOUT", false), // Media.
             -12889: ("IO_NETWORK_CONNECTION_TIMEOUT", false), // Segment.
