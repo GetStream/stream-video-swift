@@ -72,10 +72,14 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     private let maxReloads = 10
 
     /// Called once when the player gives up loading the stream: the error
-    /// cannot be fixed by loading again, or the attempts ran out.
-    var onGiveUp: (() -> Void)?
+    /// cannot be fixed by loading again, or the attempts ran out. The
+    /// argument is the code of a failure that AVFoundation did not report,
+    /// or nil.
+    var onGiveUp: ((String?) -> Void)?
     private var reloadCount = 0
     private let errorClassifier = HLSPlaybackErrorClassifier()
+    /// Fetches the playlist of a hang. Tests replace it.
+    var playlistInspector = HLSPlaylistInspector()
     /// Whether the player stalled and has not recovered. See
     /// ``observeStalls()``.
     private var didStall = false
@@ -245,14 +249,22 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
         // when the host comes back with a new playlist.
         reload = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard
-                let self,
-                !Task.isCancelled,
-                (currentItem?.asset as? AVURLAsset)?.url == url
-            else { return }
-            reload = nil
+            guard let self, isCurrent(url) else { return }
             // The log can have the error before the notification reached us.
             guard !giveUpOnLoggedError() else { return }
+            // AVFoundation reports nothing for an empty master playlist. The
+            // fetch ends with the task, when the reload, the stop, or a
+            // ready item cancels it.
+            if
+                currentItem?.status == .unknown,
+                let code = await playlistInspector.code(for: url) {
+                guard isCurrent(url) else { return }
+                log.warning("HLS playlist cannot play (\(code)). Giving up.")
+                giveUp(code: code)
+                return
+            }
+            guard isCurrent(url) else { return }
+            reload = nil
             reloadCount += 1
             log.debug("HLS stream did not load after \(delay)s. Loading it again.")
             replaceCurrentItem(with: makeItem(url))
@@ -261,14 +273,20 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
         }
     }
 
+    /// Whether the reload of `url` still applies: it was not cancelled, and
+    /// the item did not change.
+    private func isCurrent(_ url: URL) -> Bool {
+        !Task.isCancelled && (currentItem?.asset as? AVURLAsset)?.url == url
+    }
+
     /// Stops the attempts to load the stream, and tells it once. A later
     /// status does not start them again, until the stream is ready to play.
-    private func giveUp() {
+    private func giveUp(code: String? = nil) {
         reload?.cancel()
         reload = nil
         guard reloadCount <= maxReloads else { return }
         reloadCount = maxReloads + 1
-        onGiveUp?()
+        onGiveUp?(code)
     }
 
     /// A stalled stream resumes where it stalled, and the live edge moved on.
