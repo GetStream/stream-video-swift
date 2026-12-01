@@ -181,6 +181,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 livestreamControls
             }
         }
+        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
         .onChange(of: state.participants, perform: { newValue in
             if muted && (newValue.first(where: { $0.hasVideo && $0.track != nil }) != nil) {
                 muteLivestreamOnJoin()
@@ -326,6 +327,18 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         livestreamState == .error || state.hlsPlaybackError != nil
     }
     
+    /// Whether the controls show. An error keeps them on, so a viewer in full
+    /// screen can leave.
+    func showsControls(inFullScreen fullScreen: Bool) -> Bool {
+        controlsShown || !fullScreen || showsError
+    }
+
+    /// Whether the full-screen button shows. A viewer in full screen with an
+    /// error needs it to return.
+    func showsFullScreenButton(inFullScreen fullScreen: Bool) -> Bool {
+        !showsError || fullScreen
+    }
+
     @ViewBuilder
     private var errorView: some View {
         Text(L10n.Call.Livestream.error)
@@ -437,7 +450,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 }
             } : nil
         )
-        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
     }
 
     @ViewBuilder
@@ -475,12 +487,11 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 .padding()
             }
         }
-        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
     }
     
     @ViewBuilder
     private var livestreamControls: some View {
-        if controlsShown || !fullScreen {
+        if showsControls(inFullScreen: fullScreen) {
             VStack {
                 Spacer()
                 HStack(spacing: 8) {
@@ -504,7 +515,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                         }
                     }
 
-                    if !showsError {
+                    if showsFullScreenButton(inFullScreen: fullScreen) {
                         LivestreamButton(imageName: "viewfinder") {
                             fullScreen.toggle()
                         }
