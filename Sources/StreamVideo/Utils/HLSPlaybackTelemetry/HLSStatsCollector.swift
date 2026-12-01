@@ -45,7 +45,6 @@ final class HLSStatsCollector: @unchecked Sendable {
     /// The last error that no recovery cleared. Our own codes have no native
     /// code.
     private var lastFailure: (code: String, nativeCode: String?)?
-    private let errorClassifier = HLSPlaybackErrorClassifier()
     private var reportedQuality = false
     private var lastBitrate = 0
     private var lastWidth = 0
@@ -185,7 +184,9 @@ final class HLSStatsCollector: @unchecked Sendable {
                     item === player.currentItem,
                     item.status != .readyToPlay
                 else { return }
-                enqueueFailure(errorClassifier.loggedError(of: item))
+                if let failure = HLSPlaybackError(latestLogOf: item) {
+                    enqueueFailure(failure)
+                }
             }
     }
 
@@ -209,7 +210,11 @@ final class HLSStatsCollector: @unchecked Sendable {
     }
 
     private func enqueueFailure(_ error: Error?) {
-        guard let failure = errorClassifier.failure(of: error) else { return }
+        guard let error else { return }
+        enqueueFailure(HLSPlaybackError(error))
+    }
+
+    private func enqueueFailure(_ failure: HLSPlaybackError) {
         enqueue {
             $0.applyFailure(code: failure.code, nativeCode: failure.nativeCode, at: $1)
         }
