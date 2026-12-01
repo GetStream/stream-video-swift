@@ -17,10 +17,10 @@ import Foundation
 /// position. A stalled stream falls behind too. Call `play()` on the main
 /// thread, like on `AVPlayer`.
 ///
-/// While ``resumeFromLive`` is `true` and you did not pause the player, the
-/// player seeks to the live edge when it is behind: when `play()` starts a
-/// stopped player, when playback recovers from a stall, and when the app
-/// returns to the foreground. A small drift does not cause a seek.
+/// Unless you paused the player, it returns to the live edge when it is
+/// behind: when `play()` starts a stopped player, when playback recovers from
+/// a stall, and when the app returns to the foreground. A small drift does
+/// not cause a seek.
 ///
 /// The SDK resumes the player after the system paused it, for example when
 /// the app returns to the foreground. It never resumes a player that you
@@ -29,14 +29,14 @@ import Foundation
 /// Only ``Call/hlsPlayer()`` returns a player that the SDK manages: it mutes
 /// with the audio output of the call, resumes after a system pause, and stops
 /// when the call leaves HLS. A player that you create with an inherited
-/// initializer is not managed. The live-edge seek belongs to `play()` and
-/// ``playFromLiveEdge()``, and to the cases above. Setting `rate` or calling
-/// `playImmediately(atRate:)` does not seek.
+/// initializer is not managed. The live-edge seek belongs to `play()` and to
+/// the cases above. Setting `rate` or calling `playImmediately(atRate:)` does
+/// not seek.
 ///
 /// - Important: This API is in beta, like ``PlaybackType``.
 public class HLSPlayer: AVPlayer, @unchecked Sendable {
 
-    /// Whether the player stays at the live edge.
+    /// Whether the player stays at the live edge. The SDK keeps it `true`.
     ///
     /// When `true`, `play()` on a stopped player first seeks to the
     /// recommended offset from the live edge, inside the seekable range. The
@@ -44,7 +44,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// foreground, if it is behind by more than that offset. A paused player
     /// never seeks on its own. When `false`, the player continues where the
     /// stream stopped, like `AVPlayer`. The default is `true`.
-    public var resumeFromLive: Bool = true
+    var resumeFromLive: Bool = true
 
     @Injected(\.applicationStateAdapter) private var applicationStateAdapter
 
@@ -83,8 +83,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     private var reload: Task<Void, Never>?
     private var reloadDelay: TimeInterval = 1
 
-    /// Plays the stream. Restarts near the live edge when ``resumeFromLive``
-    /// is `true`, unless the player is already playing. A seek during
+    /// Plays the stream. A stopped player continues near the live edge. A
+    /// player that already plays does not seek, because a seek during
     /// playback would stall it.
     override public func play() {
         isPausedByUser = false
@@ -99,9 +99,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
         super.pause()
     }
 
-    /// Restarts near the live edge and plays, whatever ``resumeFromLive``
-    /// says.
-    public func playFromLiveEdge() {
+    /// Restarts near the live edge and plays.
+    func playFromLiveEdge() {
         isPausedByUser = false
         seekToLiveEdge()
         super.play()
