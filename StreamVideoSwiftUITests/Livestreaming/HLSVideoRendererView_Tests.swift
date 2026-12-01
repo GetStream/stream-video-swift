@@ -299,12 +299,13 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)
         var released: HLSPlayerView? = HLSPlayerView()
-        weak var weakView = released
+        // A weak reference that the test never writes to.
+        let isReleased = { [weak released] in released == nil }
         subject.attach(to: released!)
         await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
 
         released = nil
-        XCTAssertNil(weakView)
+        XCTAssertTrue(isReleased())
         subject.dismantle()
 
         await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }

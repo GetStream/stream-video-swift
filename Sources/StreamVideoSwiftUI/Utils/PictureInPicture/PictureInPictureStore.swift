@@ -20,7 +20,7 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
         var call: Call?
         var sourceView: UIView?
         /// The layer of the HLS player that Picture-in-Picture can show.
-        nonisolated(unsafe) var playerLayer: AVPlayerLayer?
+        var playerLayer: AVPlayerLayer?
         /// The `cId` of the call that the player layer shows.
         var playerLayerCallId: String?
         var viewFactory: PictureInPictureViewFactory
@@ -42,7 +42,7 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
     }
 
     /// Actions that can modify the Picture-in-Picture state.
-    enum Action {
+    enum Action: Sendable {
         /// Sets whether Picture-in-Picture is currently active.
         case setActive(Bool)
         /// Updates the current call instance.
