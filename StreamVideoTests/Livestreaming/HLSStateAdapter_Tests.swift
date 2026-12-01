@@ -514,7 +514,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         let item = MockHLSPlayerItem(url: url)
         made.players[0].replaceCurrentItem(with: item)
 
-        item.fail(with: NSError(domain: NSURLErrorDomain, code: -1100))
+        item.fail(with: NSError(domain: NSURLErrorDomain, code: -1005))
         await wait(for: 0.4)
 
         XCTAssertEqual(sentReports().map(\.type), [.started])
@@ -549,7 +549,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
     }
 
-    func test_playerLoadsForever_thenTheCallLeavesTheLive_sendsNothing() async {
+    func test_backstageBeforeStartedIsSent_sendsNothing() async {
         makeStatsCall()
         _ = subject.player(for: call)
 
