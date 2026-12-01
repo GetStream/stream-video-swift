@@ -40,19 +40,6 @@ final class HLSStatsReporter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(report?.endReason)
     }
 
-    func test_sdkAndSdkVersion_areCutToTheBackendLimit() async {
-        subject = makeSubject(
-            sdk: String(repeating: "s", count: 80),
-            sdkVersion: String(repeating: "v", count: 80)
-        )
-
-        subject.reportPlaybackStarted()
-
-        await fulfillment { self.api.hlsStatsReports.count == 1 }
-        XCTAssertEqual(api.hlsStatsReports.first?.sdk?.count, 50)
-        XCTAssertEqual(api.hlsStatsReports.first?.sdkVersion?.count, 50)
-    }
-
     func test_everyReportType_carriesTheStatsTokenInItsJSON() async throws {
         subject.reportPlaybackStarted()
         subject.reportPlaybackStats(stats: .dummy(), events: [])
@@ -308,10 +295,7 @@ final class HLSStatsReporter_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
-    private func makeSubject(
-        sdk: String = SystemEnvironment.sdkName,
-        sdkVersion: String = SystemEnvironment.version
-    ) -> HLSStatsReporter {
+    private func makeSubject() -> HLSStatsReporter {
         HLSStatsReporter(
             api: api,
             callType: "livestream",
@@ -320,9 +304,7 @@ final class HLSStatsReporter_Tests: XCTestCase, @unchecked Sendable {
             unifiedSessionId: "unified-1",
             statsToken: "token-1",
             retryPolicy: .init(maxRetries: 2, delay: { _ in 0 }),
-            currentDate: { [now] in now },
-            sdk: sdk,
-            sdkVersion: sdkVersion
+            currentDate: { [now] in now }
         )
     }
 }
