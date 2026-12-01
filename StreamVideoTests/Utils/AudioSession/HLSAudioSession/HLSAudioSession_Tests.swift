@@ -273,6 +273,28 @@ final class HLSAudioSession_Tests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func test_activate_whileDeactivateIsInFlight_runsAfterTheRelease() async throws {
+        let recorder = DispatchRecorder(holding: { $0.contains(.setActive(false)) })
+        let subject = HLSAudioSession(dispatch: recorder.dispatch)
+        try await subject.activate()
+        recorder.reset()
+
+        async let deactivation: Void = subject.deactivate()
+        await fulfillment { recorder.batches.count == 1 }
+        async let activation: Void = subject.activate()
+        await wait(for: 0.2)
+        recorder.release()
+        await deactivation
+        try await activation
+
+        // Three release steps, then the claim of the new activation.
+        XCTAssertEqual(recorder.batches.count, 4)
+        XCTAssertEqual(
+            recorder.batches.last?.first,
+            .setActiveSessionIdentifier(subject.identifier)
+        )
+    }
+
     func test_activateAfterDeactivate_activatesAgain() async throws {
         try await subject.activate()
         await subject.deactivate()

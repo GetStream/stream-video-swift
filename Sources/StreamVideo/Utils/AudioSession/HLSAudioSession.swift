@@ -29,9 +29,12 @@ actor HLSAudioSession {
     private let dispatchOverride: Dispatch?
 
     /// Whether this session claimed the shared audio state and has not yet
-    /// released it. Set before the first await, so a release that runs while
-    /// the activation is in flight still undoes it.
+    /// released it.
     private var isActive = false
+
+    /// The last activation or release. The next one waits for it, because
+    /// both suspend, and a release that overlaps an activation would undo it.
+    private var lastOperation: Task<Void, Never>?
 
     /// - Parameter dispatch: Sends the actions to the audio store. Pass a
     ///   replacement to observe or fail the dispatches. The store has no
@@ -42,9 +45,37 @@ actor HLSAudioSession {
     }
 
     /// Configures the session for playback and activates it. A repeated
-    /// call is a no-op.
+    /// call is a no-op. It waits for a release that is still running.
     func activate() async throws {
         try Task.checkCancellation()
+        let previous = lastOperation
+        let operation = Task { () throws in
+            await previous?.value
+            try await performActivation()
+        }
+        lastOperation = Task { _ = try? await operation.value }
+        try await operation.value
+    }
+
+    /// Releases the session. A call without a matching activation is a no-op.
+    /// It waits for an activation that is still running.
+    ///
+    /// Every step applies only while this session still owns the store, so a
+    /// later owner keeps its configuration. `StoreTask` stops a batch at the
+    /// first thrown action, so each step is its own dispatch.
+    func deactivate() async {
+        let previous = lastOperation
+        let operation = Task {
+            await previous?.value
+            await performRelease()
+        }
+        lastOperation = operation
+        await operation.value
+    }
+
+    // MARK: - Private Helpers
+
+    private func performActivation() async throws {
         guard !isActive else { return }
         isActive = true
 
@@ -69,17 +100,12 @@ actor HLSAudioSession {
         do {
             try await dispatch(actions)
         } catch {
-            await deactivate()
+            await performRelease()
             throw error
         }
     }
 
-    /// Releases the session. A call without a matching activation is a no-op.
-    ///
-    /// Every step applies only while this session still owns the store, so a
-    /// later owner keeps its configuration. `StoreTask` stops a batch at the
-    /// first thrown action, so each step is its own dispatch.
-    func deactivate() async {
+    private func performRelease() async {
         guard isActive else { return }
         isActive = false
 
@@ -101,8 +127,6 @@ actor HLSAudioSession {
         )
         await attempt(.conditioned(owned, action: .setActiveSessionIdentifier("")))
     }
-
-    // MARK: - Private Helpers
 
     private var owned: RTCAudioStore.Namespace.Action.Condition {
         .activeSessionIdentifier(identifier)
