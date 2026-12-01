@@ -33,8 +33,7 @@ final class HLSStateAdapter: Sendable {
     }
 
     /// The player of the call. Returns nil unless the call plays HLS, and
-    /// while the host is not live: the call is backstage, or its HLS
-    /// broadcast stopped.
+    /// while the call is backstage.
     ///
     /// The first call creates the player. Repeated calls return the same
     /// player, until the call moves to another playlist URL.
@@ -42,7 +41,7 @@ final class HLSStateAdapter: Sendable {
     func player(for call: Call) -> HLSPlayer? {
         guard case let .hls(url) = call.state.playbackType else { return nil }
         observePlaybackType(of: call)
-        guard !call.state.backstage, !call.state.hlsBroadcastingStopped else { return nil }
+        guard !call.state.backstage else { return nil }
         return player(for: url, call: call)
     }
 
@@ -73,7 +72,7 @@ final class HLSStateAdapter: Sendable {
     }
 
     /// A change to WebRTC means the player has no use, and so does the end of
-    /// the live: the host went backstage, or stopped the HLS broadcast.
+    /// the live: the host went backstage.
     /// Another playlist URL replaces the player, if there is one. The
     /// subscriptions see the values in state too.
     @MainActor
@@ -96,11 +95,6 @@ final class HLSStateAdapter: Sendable {
                 },
             call.state
                 .$backstage
-                .removeDuplicates()
-                .filter { $0 }
-                .sink { [weak self] _ in MainActor.assumeIsolated { self?.free() } },
-            call.state
-                .$hlsBroadcastingStopped
                 .removeDuplicates()
                 .filter { $0 }
                 .sink { [weak self] _ in MainActor.assumeIsolated { self?.free() } }

@@ -197,15 +197,14 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(made.players[1].pauseCount, 0)
     }
 
-    func test_hlsBroadcastingStopped_stopsThePlayerAndReturnsNil() {
+    func test_hlsBroadcastingStopped_keepsThePlayerOfTheCall() {
         call.state.playbackType = .hls(url)
-        _ = subject.player(for: call)
+        let player = subject.player(for: call)
 
         call.state.updateState(from: makeHLSStoppedEvent())
 
-        XCTAssertEqual(made.players.first?.pauseCount, 1)
-        XCTAssertEqual(made.players.first?.replacedItems.count, 1)
-        XCTAssertNil(subject.player(for: call))
+        XCTAssertEqual(made.players.first?.pauseCount, 0)
+        XCTAssertTrue(subject.player(for: call) === player)
         XCTAssertEqual(made.players.count, 1)
     }
 
