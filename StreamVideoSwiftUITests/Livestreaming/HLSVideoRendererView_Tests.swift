@@ -284,6 +284,19 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }
     }
 
+    func test_playerRequestReturnsNoPlayer_clearsTheLayer() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+        subject.attach(to: view)
+        await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
+        // A controller that lost its call has no player to give.
+        call.callController.call = nil
+
+        call.state.playbackType = .hls(URL(string: "https://example.com/other.m3u8")!)
+
+        await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }
+    }
+
     func test_dismantle_clearsTheLayer() async {
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)

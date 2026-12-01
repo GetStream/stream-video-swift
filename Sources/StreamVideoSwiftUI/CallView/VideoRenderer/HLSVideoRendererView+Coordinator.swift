@@ -91,7 +91,11 @@ extension HLSVideoRendererView {
                 let player = await call.hlsPlayer()
                 guard !Task.isCancelled else { return }
                 self?.view?.player = player
-                if player != nil { self?.registerPlayerLayer(callId: callId) }
+                if player != nil {
+                    self?.registerPlayerLayer(callId: callId)
+                } else {
+                    self?.unregisterPlayerLayer()
+                }
             }
         }
 
