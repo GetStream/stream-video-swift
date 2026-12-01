@@ -114,11 +114,13 @@ extension HLSPlayer.Namespace {
         private func didChange(itemStatus status: AVPlayerItem.Status?) {
             switch status {
             case .failed:
-                let failure = backend.currentItem?.error.map(HLSPlaybackError.init)
-                guard failure?.isFatal != true else {
-                    log.warning("HLS stream failed and loading it again cannot fix it. Giving up.")
-                    fail(with: nil)
-                    return
+                if let failure = backend.currentItem?.error.map(HLSPlaybackError.init) {
+                    dispatcher?.dispatch(.didRecordFailure(failure))
+                    if failure.isFatal {
+                        log.warning("HLS stream failed and loading it again cannot fix it. Giving up.")
+                        fail(with: failure)
+                        return
+                    }
                 }
                 scheduleReload(after: backoffDelay)
             case .readyToPlay:
@@ -137,11 +139,12 @@ extension HLSPlayer.Namespace {
         private func didFailToPlayToEnd(item: ObjectIdentifier?, error: Error?) {
             guard
                 item == backend.currentItem.map(ObjectIdentifier.init),
-                let error,
-                HLSPlaybackError(error).isFatal
+                let error
             else { return }
+            let failure = HLSPlaybackError(error)
+            guard failure.isFatal else { return }
             log.warning("HLS playback failed and loading it again cannot fix it. Giving up.")
-            fail(with: nil)
+            fail(with: failure)
         }
 
         @MainActor
@@ -160,20 +163,22 @@ extension HLSPlayer.Namespace {
         @MainActor
         @discardableResult
         private func failIfLoggedErrorIsTerminal() -> Bool {
-            guard HLSPlaybackError(latestLogOf: backend.currentItem)?.isFatal == true else {
+            guard let failure = HLSPlaybackError(latestLogOf: backend.currentItem) else {
                 return false
             }
+            dispatcher?.dispatch(.didRecordFailure(failure))
+            guard failure.isFatal else { return false }
             log.warning("HLS stream logged an error that loading it again cannot fix. Giving up.")
-            fail(with: nil)
+            fail(with: failure)
             return true
         }
 
         /// Stops the attempts to load the stream. A later status does not
         /// start them again, until the stream is ready to play.
         @MainActor
-        private func fail(with code: String?) {
+        private func fail(with error: HLSPlaybackError) {
             cancelReload()
-            dispatcher?.dispatch(.fail(with: code))
+            dispatcher?.dispatch(.fail(with: error))
         }
 
         // MARK: - Reloading
@@ -211,7 +216,7 @@ extension HLSPlayer.Namespace {
             guard isCurrent(url), let state else { return }
             guard state.reloadCount < configuration.maxReloads else {
                 log.warning("HLS stream did not load after \(configuration.maxReloads) attempts. Giving up.")
-                fail(with: nil)
+                fail(with: state.lastFailure ?? HLSPlaybackError(code: HLSPlaybackErrorCodes.loadTimeout))
                 return
             }
             // Only a load that hangs has an error in the log, and a playlist
@@ -228,7 +233,7 @@ extension HLSPlayer.Namespace {
                 if let failure {
                     guard isCurrent(url) else { return }
                     log.warning("HLS playlist cannot play (\(failure.code)). Giving up.")
-                    fail(with: failure.code)
+                    fail(with: failure)
                     return
                 }
             }

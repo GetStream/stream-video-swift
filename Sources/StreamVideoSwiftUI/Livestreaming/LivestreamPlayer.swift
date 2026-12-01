@@ -167,7 +167,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     public var body: some View {
         ZStack {
-            if livestreamState == .error {
+            if showsError {
                 errorView
             } else if livestreamState == .joining {
                 loadingView
@@ -318,6 +318,12 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     }
     
     // MARK: - Private
+
+    /// Whether the player shows the error view: the call failed, or HLS
+    /// playback failed.
+    var showsError: Bool {
+        livestreamState == .error || state.hlsPlaybackError != nil
+    }
     
     @ViewBuilder
     private var errorView: some View {

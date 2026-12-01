@@ -25,6 +25,8 @@ final class HLSStateAdapter: Sendable {
     @MainActor private var url: URL?
     @MainActor private var observers: [AnyCancellable] = []
     private let disposableBag = DisposableBag()
+    @MainActor private var playerObservers: [AnyCancellable] = []
+    @MainActor private weak var callState: CallState?
 
     /// - Parameter makePlayer: Builds the player for a playlist URL.
     init(
@@ -48,7 +50,8 @@ final class HLSStateAdapter: Sendable {
         return player(for: url, call: call)
     }
 
-    /// Stops and forgets the player.
+    /// Stops and forgets the player. The playback state and the playback
+    /// error of the call state clear.
     ///
     /// With stats reporting, the player stops after the final read of its
     /// item, a moment later. That read does not wait for the network.
@@ -59,6 +62,9 @@ final class HLSStateAdapter: Sendable {
         self.player = nil
         self.stats = nil
         url = nil
+        playerObservers = []
+        callState?.hlsPlaybackState = nil
+        callState?.hlsPlaybackError = nil
         guard let stats else {
             player?.invalidate()
             return
@@ -88,15 +94,30 @@ final class HLSStateAdapter: Sendable {
         let stats = call.callController.makeHLSStatsAdapter(player: player, call: call)
         if let stats {
             Task(disposableBag: disposableBag) { await stats.startReporting() }
-            // A player that fails ends the stats with an error.
+            // A player that fails ends the stats with an error. The stats
+            // record the failures that the item did not report. A failure
+            // with a native code is recorded already, and the load timeout
+            // is the default code of the end.
             let disposableBag = disposableBag
-            player.onFailure = { [weak stats] code in
-                let failureCode = code ?? HLSPlaybackErrorCodes.loadTimeout
+            player.onFailure = { [weak stats] error in
+                let failureCode = error.nativeCode == nil
+                    ? error.code
+                    : HLSPlaybackErrorCodes.loadTimeout
                 Task(disposableBag: disposableBag) {
                     await stats?.stopReporting(failureCode: failureCode)
                 }
             }
         }
+        callState = call.state
+        // The call state follows the player. The values apply at once.
+        playerObservers = [
+            player.playbackState.sink { [weak self] state in
+                MainActor.assumeIsolated { self?.callState?.hlsPlaybackState = state }
+            },
+            player.playbackError.sink { [weak self] error in
+                MainActor.assumeIsolated { self?.callState?.hlsPlaybackError = error }
+            }
+        ]
         // A new player has rate 0. Nothing else starts it.
         player.play()
         self.player = player

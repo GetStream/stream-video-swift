@@ -14,8 +14,26 @@ public final class HLSPlayer: AVPlayer, @unchecked Sendable {
 
     /// Called once when the player fails to load the stream: the error cannot
     /// be fixed by loading again, or the attempts ran out. The argument is
-    /// the code of a failure that AVFoundation did not report, or nil.
-    var onFailure: ((String?) -> Void)?
+    /// the error that ended the attempts.
+    var onFailure: ((HLSPlaybackError) -> Void)?
+
+    /// What the player is doing. It is `nil` until the player reports its
+    /// first state. It changes on the main thread.
+    var playbackState: AnyPublisher<HLSPlaybackState?, Never> {
+        store
+            .publisher(\.playbackState)
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
+
+    /// The error that stopped the playback. It clears when the stream plays
+    /// again. It changes on the main thread.
+    var playbackError: AnyPublisher<HLSPlaybackError?, Never> {
+        store
+            .publisher(\.playbackError)
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
 
     nonisolated let store: Store<Namespace>
     private let effects: [StoreEffect<Namespace>]
@@ -44,6 +62,7 @@ public final class HLSPlayer: AVPlayer, @unchecked Sendable {
                 configuration: configuration,
                 playlistInspector: playlistInspector
             ),
+            Namespace.StateEffect(backend: backend),
             Namespace.StallEffect(backend: backend),
             Namespace.UserPauseEffect(backend: backend),
             Namespace.SystemPauseEffect(
@@ -136,7 +155,7 @@ public final class HLSPlayer: AVPlayer, @unchecked Sendable {
             .store(in: disposableBag)
     }
 
-    private func didFail(with failure: Namespace.State.Failure) {
-        onFailure?(failure.code)
+    private func didFail(with error: HLSPlaybackError) {
+        onFailure?(error)
     }
 }

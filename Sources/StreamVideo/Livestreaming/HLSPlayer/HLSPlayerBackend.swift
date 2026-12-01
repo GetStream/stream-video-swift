@@ -20,6 +20,12 @@ protocol HLSPlayerBackend: AnyObject {
     @MainActor
     var rate: Float { get }
 
+    /// Whether the player plays, waits, or is paused.
+    var timeControlStatus: AVPlayer.TimeControlStatus { get }
+
+    /// Why the player waits to play.
+    var reasonForWaitingToPlay: AVPlayer.WaitingReason? { get }
+
     /// Emits the status of the current item, and `nil` without an item.
     @MainActor
     var itemStatusPublisher: AnyPublisher<AVPlayerItem.Status?, Never> { get }
@@ -43,7 +49,9 @@ protocol HLSPlayerBackend: AnyObject {
     func pause()
 
     /// Moves the playback to `time`.
-    func seek(to time: CMTime)
+    /// - Parameter completion: Called when the seek ends, or when another
+    ///   seek replaces it.
+    func seek(to time: CMTime, completion: @escaping @Sendable () -> Void)
 
     /// Replaces the item of the player.
     func replaceCurrentItem(with item: AVPlayerItem?)
@@ -57,33 +65,32 @@ extension HLSPlayerBackend {
         (currentItem?.asset as? AVURLAsset)?.url
     }
 
-    /// Seeks to the live edge. Does nothing when the item has no usable
-    /// seekable range.
-    func seekToLiveEdge() {
-        guard let item = currentItem, let target = liveEdgeTarget(of: item) else {
-            return
-        }
-        seek(to: target)
+    /// The time that a seek to the live edge moves to: the live edge, or
+    /// the recommended distance from it.
+    /// - Returns: `nil` when the item has no usable seekable range.
+    func liveEdgeTarget() -> CMTime? {
+        currentItem.flatMap { liveEdgeTarget(of: $0) }
     }
 
-    /// Seeks to the live edge when the current time is behind the live edge
-    /// target by more than the recommended offset. Then the stream is more
-    /// than twice the offset behind its edge, so the normal offset and small
-    /// drift never count.
+    /// The time that a seek to the live edge moves to, when the current time
+    /// is behind it by more than the recommended offset. Then the stream is
+    /// more than twice the offset behind its edge, so the normal offset and
+    /// small drift never count.
     ///
     /// The seek lands on the target, so the next check finds the player
     /// there and does not seek again.
-    func seekToLiveEdgeIfBehind() {
+    /// - Returns: `nil` when the player is near the live edge, or when the
+    ///   item has no usable seekable range.
+    func liveEdgeTargetIfBehind() -> CMTime? {
         guard
             let item = currentItem,
             let target = liveEdgeTarget(of: item)
-        else { return }
+        else { return nil }
         // The recommended offset is the tolerance, or 6 s without one. A
         // tuned value needs the target duration of the playlist.
         let offset = item.recommendedTimeOffsetFromLive
         let tolerance = offset.isNumeric ? offset.seconds : 6
-        guard target.seconds - currentTime().seconds > tolerance else { return }
-        seek(to: target)
+        return target.seconds - currentTime().seconds > tolerance ? target : nil
     }
 
     /// Where a resumed live stream starts: the recommended distance from the

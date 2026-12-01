@@ -109,7 +109,31 @@ public class CallState: ObservableObject {
     /// Observe it to pick a renderer: HLS viewers have no participants or
     /// tracks. Like the other published properties, it changes on the main
     /// actor.
-    @Published public internal(set) var playbackType: PlaybackType = .webRTC
+    @Published public internal(set) var playbackType: PlaybackType = .webRTC {
+        didSet {
+            guard case .webRTC = playbackType else { return }
+            hlsPlaybackState = nil
+            hlsPlaybackError = nil
+        }
+    }
+
+    /// What the HLS player of the call is doing. It is `nil` unless
+    /// ``playbackType`` is ``PlaybackType/hls(_:)``, and until the player
+    /// reports its first state.
+    ///
+    /// When playback fails, it keeps its last value. Check
+    /// ``hlsPlaybackError`` first. The SDK does not leave the call on a
+    /// failure.
+    ///
+    /// - Important: This API is in beta, like ``PlaybackType``.
+    @Published public internal(set) var hlsPlaybackState: HLSPlaybackState?
+
+    /// The error that stopped HLS playback. It is `nil` unless
+    /// ``playbackType`` is ``PlaybackType/hls(_:)``. It clears when playback
+    /// resumes.
+    ///
+    /// - Important: This API is in beta, like ``PlaybackType``.
+    @Published public internal(set) var hlsPlaybackError: HLSPlaybackError?
 
     /// Indicates whether the current user is speaking while their microphone is muted.
     ///

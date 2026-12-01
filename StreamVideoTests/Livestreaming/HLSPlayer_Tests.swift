@@ -566,6 +566,221 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
     }
 
+    // MARK: - playback state
+
+    func test_state_whileWaitingBeforeTheFirstPlay_isLoading() async {
+        let (subject, _) = await makeLoadingPlayer()
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate, reason: .toMinimizeStalls)
+
+        await fulfillment("The state is not loading.") { subject.player.store.state.playbackState == .loading }
+    }
+
+    func test_state_pausedBeforeTheFirstPlay_isLoading() async {
+        let (subject, _) = await makeLoadingPlayer()
+
+        await fulfillment("The state is not loading.") { subject.player.store.state.playbackState == .loading }
+    }
+
+    func test_state_pausedByTheUserBeforeTheFirstPlay_isPaused() async {
+        let subject = await makeLivePlayer()
+        await subject.pause()
+
+        subject.simulate(.paused)
+
+        await fulfillment("The state is not paused.") { subject.player.store.state.playbackState == .paused }
+    }
+
+    func test_state_whilePlaying_isPlaying() async {
+        let (subject, _) = await makeLoadingPlayer()
+
+        subject.simulate(.playing)
+
+        await fulfillment("The state is not playing.") { subject.player.store.state.playbackState == .playing }
+    }
+
+    func test_state_whileWaitingAfterThePlay_isBuffering() async {
+        let (subject, _) = await makeLoadingPlayer()
+        subject.simulate(.playing)
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate, reason: .toMinimizeStalls)
+
+        await fulfillment("The state is not buffering.") { subject.player.store.state.playbackState == .buffering }
+    }
+
+    func test_state_withoutAnItemAfterThePlay_keepsItsValue() async {
+        let (subject, _) = await makeLoadingPlayer()
+        subject.simulate(.playing)
+        await fulfillment("The state is not playing.") { subject.player.store.state.playbackState == .playing }
+
+        subject.simulate(.waitingToPlayAtSpecifiedRate, reason: .noItemToPlay)
+        await wait(for: 0.2)
+
+        XCTAssertEqual(subject.player.store.state.playbackState, .playing)
+    }
+
+    func test_state_pausedAfterThePlay_isPaused() async {
+        let (subject, _) = await makeLoadingPlayer()
+        subject.simulate(.playing)
+
+        subject.simulate(.paused)
+
+        await fulfillment("The state is not paused.") { subject.player.store.state.playbackState == .paused }
+    }
+
+    func test_state_afterTheItemPlayedToItsEnd_isEnded_untilItPlaysAgain() async {
+        let (subject, item) = await makeLoadingPlayer()
+        subject.simulate(.playing)
+
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: item)
+        await fulfillment("The state is not ended.") { subject.player.store.state.playbackState == .ended }
+        // The player pauses at the end.
+        subject.simulate(.paused)
+        await wait(for: 0.2)
+        XCTAssertEqual(subject.player.store.state.playbackState, .ended)
+        subject.simulate(.playing)
+
+        await fulfillment("The state is not playing.") { subject.player.store.state.playbackState == .playing }
+    }
+
+    func test_state_whenAnotherItemPlayedToItsEnd_isNotEnded() async {
+        let (subject, _) = await makeLoadingPlayer()
+        subject.simulate(.playing)
+
+        NotificationCenter.default.post(
+            name: .AVPlayerItemDidPlayToEndTime,
+            object: AVPlayerItem(url: url)
+        )
+        await wait(for: 0.2)
+
+        XCTAssertEqual(subject.player.store.state.playbackState, .playing)
+    }
+
+    func test_state_aroundTheLiveEdgeSeek_isSeeking() async {
+        let subject = await makeLivePlayer()
+        let states = StateRecorder(subject.player.playbackState)
+
+        await subject.play()
+
+        await fulfillment("The state was not seeking.") { states.values.contains(.seeking) }
+        await fulfillment("The state stayed seeking.") { subject.player.store.state.playbackState != .seeking }
+    }
+
+    func test_state_whenTheAppSeeks_isNotSeeking() async {
+        let subject = await makeLivePlayer()
+        // The state of the first play settles.
+        await fulfillment("The state stayed seeking.") { subject.player.store.state.playbackState != .seeking }
+        let states = StateRecorder(subject.player.playbackState)
+
+        subject.player.seek(to: seconds(20)) { _ in }
+        await wait(for: 0.2)
+
+        XCTAssertFalse(states.values.contains(.seeking))
+    }
+
+    // MARK: - playback error
+
+    func test_error_ofAFailedItem_thatReloadingCannotFix_hasTheReasonAndBothCodes() async {
+        let (subject, item) = await makeFailablePlayer()
+        let codes = Codes()
+        subject.player.onFailure = { codes.append($0) }
+
+        item.fail(with: NSError(
+            domain: "AVFoundationErrorDomain",
+            code: -11800,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: -16190)]
+        ))
+
+        await fulfillment("The error was not set.") { subject.player.store.state.playbackError != nil }
+        let error = subject.player.store.state.playbackError
+        XCTAssertEqual(error?.code, "PARSING_MANIFEST_MALFORMED")
+        XCTAssertEqual(error?.nativeCode, "CoreMediaErrorDomain -16190")
+        XCTAssertEqual(error?.reason, .source)
+        XCTAssertEqual(codes.all, [error])
+    }
+
+    func test_error_ofPlaybackThatFailedToPlayToTheEnd_hasTheCodes() async {
+        let (subject, item) = await makeFailablePlayer()
+
+        postFailedToPlayToEnd(of: item, error: NSError(domain: "CoreMediaErrorDomain", code: -12971))
+
+        await fulfillment("The error was not set.") { subject.player.store.state.playbackError != nil }
+        XCTAssertEqual(subject.player.store.state.playbackError?.code, "PARSING_CONTAINER_MALFORMED")
+        XCTAssertEqual(subject.player.store.state.playbackError?.nativeCode, "CoreMediaErrorDomain -12971")
+    }
+
+    func test_error_ofALoggedFailure_hasTheCodes() async {
+        let (subject, item) = await makeFailablePlayer()
+
+        item.log(domain: "CoreMediaErrorDomain", code: -12887)
+
+        await fulfillment("The error was not set.") { subject.player.store.state.playbackError != nil }
+        XCTAssertEqual(subject.player.store.state.playbackError?.code, "PARSING_MANIFEST_MALFORMED")
+        XCTAssertEqual(subject.player.store.state.playbackError?.nativeCode, "CoreMediaErrorDomain -12887")
+    }
+
+    func test_error_ofAnEmptyPlaylist_hasNoNativeCode() async {
+        let (subject, _) = await makeFailablePlayer(
+            loadTimeout: 0.1,
+            playlistInspector: HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        )
+
+        await fulfillment("The error was not set.") {
+            subject.player.store.state.playbackError == HLSPlaybackError(code: "PARSING_MANIFEST_MALFORMED")
+        }
+    }
+
+    func test_error_afterTenFailedAttemptsWithoutAnError_isALoadTimeout() async {
+        let (subject, items) = await makeFailingPlayer()
+
+        await failLatestItem(of: subject, items: items, times: 12)
+
+        XCTAssertEqual(subject.player.store.state.playbackError, HLSPlaybackError(code: "LOAD_TIMEOUT"))
+        XCTAssertEqual(subject.player.store.state.playbackError?.reason, .network)
+    }
+
+    func test_error_afterTenFailedAttempts_isTheLastRecordedFailure() async {
+        let (subject, items) = await makeFailingPlayer()
+
+        for _ in 0..<12 {
+            items.items.last?.fail(with: NSError(domain: NSURLErrorDomain, code: -1005))
+            await wait(for: 0.1)
+        }
+
+        XCTAssertEqual(subject.player.store.state.playbackError?.code, "IO_NETWORK_CONNECTION_FAILED")
+        XCTAssertEqual(subject.player.store.state.playbackError?.nativeCode, "NSURLErrorDomain -1005")
+    }
+
+    func test_error_isClearedWhenThePlayerPlays() async {
+        let (subject, item) = await makeFailablePlayer()
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+        await fulfillment("The error was not set.") { subject.player.store.state.playbackError != nil }
+
+        subject.simulate(.playing)
+
+        await fulfillment("The error was not cleared.") { subject.player.store.state.playbackError == nil }
+    }
+
+    func test_error_afterThePlay_keepsTheState() async {
+        let (subject, item) = await makeFailablePlayer()
+        subject.simulate(.playing)
+        await fulfillment("The state is not playing.") { subject.player.store.state.playbackState == .playing }
+
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+        await fulfillment("The error was not set.") { subject.player.store.state.playbackError != nil }
+
+        XCTAssertEqual(subject.player.store.state.playbackState, .playing)
+    }
+
+    func test_error_ofARecoverableFailure_isNotSet() async {
+        let (subject, item) = await makeFailablePlayer()
+
+        item.fail(with: NSError(domain: NSURLErrorDomain, code: -1005))
+        await wait(for: 0.3)
+
+        XCTAssertNil(subject.player.store.state.playbackError)
+    }
+
     // MARK: - the watchdog fetches the playlist
 
     func test_loadTimeout_withAnEmptyPlaylist_givesUpWithItsCode() async {
@@ -945,11 +1160,26 @@ private final class Counter: @unchecked Sendable {
     func increment() { lock.withLock { count += 1 } }
 }
 
+private final class StateRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var states: [HLSPlaybackState?] = []
+    private var cancellable: AnyCancellable?
+    var values: [HLSPlaybackState?] { lock.withLock { states } }
+
+    init(_ subject: AnyPublisher<HLSPlaybackState?, Never>) {
+        cancellable = subject.sink { [weak self] state in
+            guard let self else { return }
+            lock.withLock { self.states.append(state) }
+        }
+    }
+}
+
 private final class Codes: @unchecked Sendable {
     private let lock = NSLock()
-    private var codes: [String?] = []
-    var values: [String?] { lock.withLock { codes } }
-    func append(_ code: String?) { lock.withLock { codes.append(code) } }
+    private var errors: [HLSPlaybackError] = []
+    var values: [String] { lock.withLock { errors.map(\.code) } }
+    var all: [HLSPlaybackError?] { lock.withLock { errors } }
+    func append(_ error: HLSPlaybackError) { lock.withLock { errors.append(error) } }
 }
 
 private final class ItemBox: @unchecked Sendable {

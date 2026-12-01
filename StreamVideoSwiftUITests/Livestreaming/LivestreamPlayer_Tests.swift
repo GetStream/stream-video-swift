@@ -73,6 +73,30 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(call.leaveInitiators, [.user])
     }
 
+    // MARK: - HLS playback error
+
+    @MainActor
+    func test_livestreamPlayer_showsError_whenHLSPlaybackFailed() {
+        let call = MockCall()
+        let subject = LivestreamPlayer(call: call)
+        XCTAssertFalse(subject.showsError)
+
+        call.state.hlsPlaybackError = HLSPlaybackError(code: "IO_BAD_HTTP_STATUS")
+
+        XCTAssertTrue(subject.showsError)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_showsNoError_whenTheHLSPlaybackErrorClears() {
+        let call = MockCall()
+        let subject = LivestreamPlayer(call: call)
+        call.state.hlsPlaybackError = HLSPlaybackError(code: "IO_BAD_HTTP_STATUS")
+
+        call.state.hlsPlaybackError = nil
+
+        XCTAssertFalse(subject.showsError)
+    }
+
     // MARK: - Picture in Picture
 
     @MainActor

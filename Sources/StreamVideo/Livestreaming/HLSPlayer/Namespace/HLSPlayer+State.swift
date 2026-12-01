@@ -16,18 +16,34 @@ extension HLSPlayer.Namespace {
         /// stream was last ready to play.
         var reloadCount = 0
 
-        /// Why the player failed to load the stream. It is `nil` until the
-        /// stream is ready again.
-        var failure: Failure?
-    }
-}
+        /// The failure that ended the attempts to load the stream. It is
+        /// `nil` until the stream is ready again, and the player tells it
+        /// once.
+        var failure: HLSPlaybackError?
 
-extension HLSPlayer.Namespace.StoreState {
+        /// The last failure that loading again may fix. The failure after the
+        /// last attempt reports it.
+        var lastFailure: HLSPlaybackError?
 
-    /// The failure that ended the attempts to load the stream.
-    struct Failure: Equatable {
+        /// The error that stopped the playback. It clears when the stream
+        /// plays again.
+        var playbackError: HLSPlaybackError?
 
-        /// The code of a failure that AVFoundation did not report, or `nil`.
-        let code: String?
+        /// What the player is doing. It is `nil` until the player reports its
+        /// first state.
+        var playbackState: HLSPlaybackState?
+
+        /// Whether the stream played.
+        var hasPlayed = false
+
+        /// Whether the stream played to its end.
+        var didEnd = false
+
+        /// How many live-edge seeks run. The state is seeking until the last
+        /// one ends.
+        var seekCount = 0
+
+        /// Whether a live-edge seek runs.
+        var isSeeking: Bool { seekCount > 0 }
     }
 }
