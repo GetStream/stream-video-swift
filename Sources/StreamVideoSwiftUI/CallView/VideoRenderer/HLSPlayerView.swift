@@ -82,20 +82,18 @@ final class HLSPlayerView: UIView {
             pictureInPictureObserver == nil,
             let store = pictureInPictureAdapter.store
         else { return }
-        pictureInPictureObserver = Publishers.CombineLatest4(
-            store.publisher(for: \.isActive),
-            store.publisher(for: \.playerLayer),
-            store.publisher(for: \.playerLayerCallId),
-            store.publisher(for: \.call)
-        )
-        .map { [weak self] isActive, layer, layerCallId, call in
-            isActive && layer === self?.playerLayer && layerCallId == call?.cId
-        }
-        .removeDuplicates()
-        .sink { [weak self] in
-            self?.isPictureInPictureActive = $0
-            self?.updateLayerPlayer()
-        }
+        pictureInPictureObserver = store
+            .publisher(for: \.self)
+            .map { [weak self] state in
+                state.isActive
+                    && state.playerLayer === self?.playerLayer
+                    && state.playerLayerCallId == state.call?.cId
+            }
+            .removeDuplicates()
+            .sink { [weak self] in
+                self?.isPictureInPictureActive = $0
+                self?.updateLayerPlayer()
+            }
     }
 
     private func updateLayerPlayer() {
