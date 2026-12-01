@@ -70,6 +70,9 @@ final class HLSPlaylistInspector_Tests: XCTestCase, @unchecked Sendable {
         let failure = await task.value
 
         XCTAssertNil(failure)
-        XCTAssertEqual(StubHLSPlaylistProtocol.stopCount, 1)
+        // URLSession stops the protocol after the cancelled call returns.
+        await fulfillment("The request was not cancelled.") {
+            StubHLSPlaylistProtocol.stopCount == 1
+        }
     }
 }
