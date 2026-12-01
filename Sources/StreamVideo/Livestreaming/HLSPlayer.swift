@@ -118,6 +118,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             observeUserPauses(),
             observeSystemPauses(),
             observeFailures(),
+            observeFailedToPlayToEnd(),
             observeStalls(),
             audioOutputOn
                 .removeDuplicates()
@@ -169,6 +170,28 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                 default:
                     break
                 }
+            }
+    }
+
+    /// Playback can also fail after it started, for example when the stream
+    /// is cut. A failure that loading again cannot fix ends the attempts at
+    /// once. Any other failure changes nothing here: the item status
+    /// decides about the reload.
+    private func observeFailedToPlayToEnd() -> AnyCancellable {
+        NotificationCenter.default
+            .publisher(for: .AVPlayerItemFailedToPlayToEndTime)
+            // The notification does not name a thread.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard
+                    let self,
+                    (notification.object as? AVPlayerItem) === currentItem,
+                    let error = notification
+                    .userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error,
+                    !errorClassifier.isRecoverable(error)
+                else { return }
+                log.warning("HLS playback failed and loading it again cannot fix it. Giving up.")
+                giveUp()
             }
     }
 

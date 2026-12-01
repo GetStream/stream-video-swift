@@ -486,6 +486,50 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
     }
 
+    func test_failedToPlayToEnd_withATerminalError_givesUpOnce() async {
+        let (subject, item) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+
+        postFailedToPlayToEnd(of: item, error: NSError(
+            domain: "AVFoundationErrorDomain",
+            code: -11800,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: -16190)]
+        ))
+        postFailedToPlayToEnd(of: item, error: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+
+        await fulfillment("The player did not give up.") { gaveUp.value == 1 }
+        await wait(for: 0.3)
+        XCTAssertEqual(gaveUp.value, 1)
+        XCTAssertTrue(subject.reloadedURLs.isEmpty)
+    }
+
+    func test_failedToPlayToEnd_withARecoverableError_doesNotGiveUp() async {
+        let (subject, item) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+
+        postFailedToPlayToEnd(of: item, error: NSError(domain: NSURLErrorDomain, code: -1005))
+        await wait(for: 0.3)
+
+        XCTAssertEqual(gaveUp.value, 0)
+        XCTAssertTrue(subject.reloadedURLs.isEmpty)
+    }
+
+    func test_failedToPlayToEnd_ofAnotherItem_doesNotGiveUp() async {
+        let (subject, _) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+
+        postFailedToPlayToEnd(
+            of: AVPlayerItem(url: url),
+            error: NSError(domain: "CoreMediaErrorDomain", code: -16190)
+        )
+        await wait(for: 0.3)
+
+        XCTAssertEqual(gaveUp.value, 0)
+    }
+
     func test_itemUnknownAfterTheTimeout_replacesItWithANewItemForTheSameURL() async {
         let (subject, _) = makeLoadingPlayer(loadTimeout: 0.05)
 
@@ -602,6 +646,14 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         player.initialReloadDelay = 0.05
         player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
         return (player, item)
+    }
+
+    private func postFailedToPlayToEnd(of item: AVPlayerItem, error: Error) {
+        NotificationCenter.default.post(
+            name: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: error]
+        )
     }
 
     /// A player whose reloads create items that the test can fail.

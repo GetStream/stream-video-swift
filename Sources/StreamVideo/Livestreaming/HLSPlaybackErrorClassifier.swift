@@ -50,12 +50,24 @@ final class HLSPlaybackErrorClassifier {
     /// Whether a new load of the same stream can succeed. A missing error
     /// is recoverable.
     func isRecoverable(_ error: Error?) -> Bool {
+        !chain(of: error).contains(where: isTerminal)
+    }
+
+    /// The deepest error of the chain, which names the cause. Nil for a
+    /// missing error.
+    func innermost(of error: Error?) -> NSError? {
+        chain(of: error).last
+    }
+
+    /// The error, then each `NSUnderlyingErrorKey` error below it.
+    private func chain(of error: Error?) -> [NSError] {
+        var chain: [NSError] = []
         var current = error as NSError?
         while let nsError = current {
-            if isTerminal(nsError) { return false }
+            chain.append(nsError)
             current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
         }
-        return true
+        return chain
     }
 
     private func isTerminal(_ error: NSError) -> Bool {

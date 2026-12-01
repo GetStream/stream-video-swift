@@ -131,6 +131,28 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(subject.isRecoverable(error))
     }
 
+    // MARK: - innermost
+
+    func test_innermost_withoutAnError_isNil() {
+        XCTAssertNil(subject.innermost(of: nil))
+    }
+
+    func test_innermost_withoutAnUnderlyingError_isTheError() {
+        let error = makeError(NSURLErrorDomain, -1100)
+
+        XCTAssertEqual(subject.innermost(of: error), error)
+    }
+
+    func test_innermost_withAChain_isTheDeepestError() {
+        let deepest = makeError("CoreMediaErrorDomain", -16190)
+        let error = makeError(
+            "AVFoundationErrorDomain", -11800,
+            underlying: makeError(NSURLErrorDomain, -1100, underlying: deepest)
+        )
+
+        XCTAssertEqual(subject.innermost(of: error), deepest)
+    }
+
     // MARK: - Private Helpers
 
     private func makeError(_ domain: String, _ code: Int, underlying: Error? = nil) -> NSError {
