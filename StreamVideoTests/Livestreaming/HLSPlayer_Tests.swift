@@ -606,9 +606,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let codes = Codes()
         subject.onGiveUp = { codes.append($0) }
 
-        await fulfillment("The player did not give up.") { codes.values == ["empty_playlist"] }
+        await fulfillment("The player did not give up.") { codes.values == ["PARSING_MANIFEST_MALFORMED"] }
         await wait(for: 0.3)
-        XCTAssertEqual(codes.values, ["empty_playlist"])
+        XCTAssertEqual(codes.values, ["PARSING_MANIFEST_MALFORMED"])
         XCTAssertTrue(subject.reloadedURLs.isEmpty)
         XCTAssertEqual(StubHLSPlaylistProtocol.requests, [url])
     }
