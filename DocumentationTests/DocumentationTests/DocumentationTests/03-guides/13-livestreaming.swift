@@ -27,7 +27,7 @@ private func content() {
     }
 
     asyncContainer {
-        try await call.join()
+        try await call.join(enableHLSPlayback: true)
 
         if case .hls = call.state.playbackType {
             print("This viewer plays HLS")
@@ -36,61 +36,6 @@ private func content() {
 
     viewContainer {
         HLSVideoRendererView(call: call)
-    }
-
-    // Before: a viewer that shows the hosts over WebRTC.
-    container {
-        struct LivestreamView: View {
-            let call: Call
-            @ObservedObject var state: CallState
-
-            var body: some View {
-                GeometryReader { reader in
-                    ParticipantsGridLayout(
-                        call: call,
-                        participants: state.participants,
-                        availableFrame: reader.frame(in: .local),
-                        onChangeTrackVisibility: { participant, isVisible in
-                            Task {
-                                await call.changeTrackVisibility(for: participant, isVisible: isVisible)
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    // After: the same viewer with HLS. Lines that changed start with `HLS:`.
-    container {
-        struct LivestreamView: View {
-            let call: Call
-            @ObservedObject var state: CallState
-
-            var body: some View {
-                // HLS: switch on the playback type.
-                switch state.playbackType {
-                // HLS: show the HLS stream.
-                case .hls:
-                    // HLS: one renderer shows all hosts.
-                    HLSVideoRendererView(call: call)
-                // HLS: keep the WebRTC view for everything else.
-                default:
-                    GeometryReader { reader in
-                        ParticipantsGridLayout(
-                            call: call,
-                            participants: state.participants,
-                            availableFrame: reader.frame(in: .local),
-                            onChangeTrackVisibility: { participant, isVisible in
-                                Task {
-                                    await call.changeTrackVisibility(for: participant, isVisible: isVisible)
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
     }
 
     container {
@@ -117,9 +62,7 @@ private func content() {
 
             var body: some View {
                 VideoPlayer(player: player)
-                    // Ask again when the stream changes, or when the host
-                    // returns from backstage.
-                    .task(id: "\(state.playbackType) \(state.backstage)") {
+                    .task(id: state.playbackType) {
                         player = await call.hlsPlayer()
                     }
             }
@@ -134,8 +77,6 @@ private func content() {
         let player = await call.hlsPlayer()
         player?.pause()
         player?.play()
-        player?.playFromLiveEdge()
-        player?.resumeFromLive = false
     }
 
     container {

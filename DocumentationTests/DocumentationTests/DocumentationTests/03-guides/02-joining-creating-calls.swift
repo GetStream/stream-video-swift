@@ -18,7 +18,7 @@ private func content() {
 
     asyncContainer {
         let call = streamVideo.call(callType: "livestream", callId: "123")
-        try await call.join()
+        try await call.join(enableHLSPlayback: true)
 
         if case .hls(let url) = call.state.playbackType {
             print("The backend granted HLS playback from \(url)")

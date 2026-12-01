@@ -22,6 +22,6 @@ private func content() {
     }
 
     viewContainer {
-        HLSVideoRendererView(call: call, contentMode: .scaleAspectFill)
+        LivestreamPlayer(type: "livestream", id: "some_id", enableHLSPlayback: true)
     }
 }
