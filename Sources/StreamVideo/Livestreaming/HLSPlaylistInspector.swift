@@ -15,10 +15,10 @@ final class HLSPlaylistInspector: @unchecked Sendable {
     }
 
     /// Fetches the playlist.
-    /// - Returns: The readable code `PARSING_MANIFEST_MALFORMED` when the
-    ///   playlist is empty or is not a playlist. Nil for any other result,
-    ///   so the caller loads the stream again.
-    func code(for url: URL) async -> String? {
+    /// - Returns: A failure with the code `PARSING_MANIFEST_MALFORMED` when
+    ///   the playlist is empty or is not a playlist. Nil for any other
+    ///   result, so the caller loads the stream again.
+    func failure(for url: URL) async -> HLSPlaybackError? {
         // A cancelled fetch throws too.
         guard
             let (data, response) = try? await session.data(
@@ -26,7 +26,9 @@ final class HLSPlaylistInspector: @unchecked Sendable {
             ),
             (response as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
-        if data.isEmpty { return "PARSING_MANIFEST_MALFORMED" }
-        return data.starts(with: Data("#EXTM3U".utf8)) ? nil : "PARSING_MANIFEST_MALFORMED"
+        guard !data.isEmpty, data.starts(with: Data("#EXTM3U".utf8)) else {
+            return HLSPlaybackError(code: "PARSING_MANIFEST_MALFORMED")
+        }
+        return nil
     }
 }
