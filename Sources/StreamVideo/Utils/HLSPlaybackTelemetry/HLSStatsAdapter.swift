@@ -98,9 +98,9 @@ final class HLSStatsAdapter: @unchecked Sendable {
     ///
     /// - Parameters:
     ///   - gaveUp: Whether the player gave up loading the stream. Without a
-    ///     recorded error, the code is `load_timeout`.
-    ///   - errorCode: The code of a failure that the player found itself.
-    ///     The adapter records it as an error.
+    ///     recorded error, the code is `LOAD_TIMEOUT`.
+    ///   - errorCode: The readable code of a failure that the player found
+    ///     itself. The adapter records it as an error, without a native code.
     ///
     /// A second call does nothing. The call waits for the final read of the
     /// player, so the caller can clear the player after it. It does not wait
@@ -116,7 +116,7 @@ final class HLSStatsAdapter: @unchecked Sendable {
         reporter.reportPlaybackEnded(
             stats: sample.stats,
             events: sample.events,
-            errorCode: failedForGood ? (sample.errorCode ?? "load_timeout") : nil
+            errorCode: failedForGood ? (sample.errorCode ?? "LOAD_TIMEOUT") : nil
         )
     }
 

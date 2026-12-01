@@ -191,12 +191,18 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         item.fail(with: NSError(domain: "AVFoundationErrorDomain", code: -11800))
         let result = try await stopped()
 
-        XCTAssertEqual(result.errorCode, "AVFoundationErrorDomain -11800")
+        XCTAssertEqual(result.errorCode, "UNSPECIFIED")
         XCTAssertEqual(result.events.map(\.type), ["error"])
-        XCTAssertEqual(result.events.first?.data, ["code": .string("AVFoundationErrorDomain -11800")])
+        XCTAssertEqual(
+            result.events.first?.data,
+            [
+                "code": .string("UNSPECIFIED"),
+                "native_code": .string("AVFoundationErrorDomain -11800")
+            ]
+        )
     }
 
-    func test_itemFails_withAnUnderlyingError_reportsTheInnermostCode() async throws {
+    func test_itemFails_withAnUnderlyingError_reportsTheReadableAndTheInnermostNativeCode() async throws {
         player.stubbedItem = item
         await subject.startObservingPlayer()
 
@@ -210,11 +216,17 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         ))
         let result = try await stopped()
 
-        XCTAssertEqual(result.errorCode, "NSOSStatusErrorDomain -16190")
-        XCTAssertEqual(result.events.first?.data, ["code": .string("NSOSStatusErrorDomain -16190")])
+        XCTAssertEqual(result.errorCode, "PARSING_MANIFEST_MALFORMED")
+        XCTAssertEqual(
+            result.events.first?.data,
+            [
+                "code": .string("PARSING_MANIFEST_MALFORMED"),
+                "native_code": .string("NSOSStatusErrorDomain -16190")
+            ]
+        )
     }
 
-    func test_itemFails_withALongInnermostDomain_capsTheCode() async throws {
+    func test_itemFails_withALongInnermostDomain_capsTheNativeCode() async throws {
         player.stubbedItem = item
         await subject.startObservingPlayer()
 
@@ -228,7 +240,23 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         ))
         let result = try await stopped()
 
-        XCTAssertEqual(result.errorCode?.count, 128)
+        guard case let .string(native)? = result.events.first?.data?["native_code"] else {
+            return XCTFail("The error event has no native code.")
+        }
+        XCTAssertEqual(native.count, 128)
+    }
+
+    func test_itemFails_twiceWithTheSameReadableCode_reportsBothNativeCodes() async throws {
+        player.stubbedItem = item
+        await subject.startObservingPlayer()
+
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16847))
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16849))
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16849))
+        let result = try await stopped()
+
+        XCTAssertEqual(result.events.map(\.type), ["error", "error"])
+        XCTAssertEqual(result.errorCode, "IO_BAD_HTTP_STATUS")
     }
 
     func test_errorLogEntry_whileLoading_reportsTheLoggedCode() async throws {
@@ -239,9 +267,15 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         item.log(domain: "CoreMediaErrorDomain", code: -12887)
         let result = try await stopped()
 
-        XCTAssertEqual(result.errorCode, "CoreMediaErrorDomain -12887")
+        XCTAssertEqual(result.errorCode, "PARSING_MANIFEST_MALFORMED")
         XCTAssertEqual(result.events.map(\.type), ["error"])
-        XCTAssertEqual(result.events.first?.data, ["code": .string("CoreMediaErrorDomain -12887")])
+        XCTAssertEqual(
+            result.events.first?.data,
+            [
+                "code": .string("PARSING_MANIFEST_MALFORMED"),
+                "native_code": .string("CoreMediaErrorDomain -12887")
+            ]
+        )
     }
 
     func test_errorLogEntry_afterTheItemIsReady_isIgnored() async throws {
@@ -273,11 +307,15 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
     func test_recordFailure_reportsTheCodeOnStop() async throws {
         await subject.startObservingPlayer()
 
-        subject.recordFailure(code: "empty_playlist")
+        subject.recordFailure(code: "PARSING_MANIFEST_MALFORMED")
         let result = try await stopped()
 
-        XCTAssertEqual(result.errorCode, "empty_playlist")
-        XCTAssertEqual(result.events.first?.data, ["code": .string("empty_playlist")])
+        XCTAssertEqual(result.errorCode, "PARSING_MANIFEST_MALFORMED")
+        // Our own code has no native code.
+        XCTAssertEqual(
+            result.events.first?.data,
+            ["code": .string("PARSING_MANIFEST_MALFORMED")]
+        )
     }
 
     func test_itemFailsToPlayToEnd_reportsTheErrorOnStop() async throws {
@@ -296,7 +334,7 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         )
         let result = try await stopped()
 
-        XCTAssertEqual(result.errorCode, "CoreMediaErrorDomain -12642")
+        XCTAssertEqual(result.errorCode, "IO_UNSPECIFIED")
     }
 
     func test_failedToPlayToEnd_ofAnotherItem_isIgnored() async throws {
@@ -348,7 +386,7 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         item.fail(with: error)
         let result = try await stopped()
 
-        XCTAssertEqual(result.errorCode, "AVFoundationErrorDomain -11800")
+        XCTAssertEqual(result.errorCode, "UNSPECIFIED")
         XCTAssertEqual(result.events.map(\.type), ["error", "error"])
     }
 

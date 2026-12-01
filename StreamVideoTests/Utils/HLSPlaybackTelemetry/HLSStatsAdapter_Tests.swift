@@ -242,7 +242,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.api.hlsStatsReports.count == 2 }
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
         XCTAssertEqual(api.hlsStatsReports.last?.endReason, .error)
-        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "AVFoundationErrorDomain -11800")
+        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "UNSPECIFIED")
         XCTAssertEqual(api.hlsStatsReports.last?.events?.map(\.type), ["error"])
     }
 
@@ -259,7 +259,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.api.hlsStatsReports.count == 2 }
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
         XCTAssertEqual(api.hlsStatsReports.last?.endReason, .error)
-        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "AVFoundationErrorDomain -11800")
+        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "UNSPECIFIED")
     }
 
     @MainActor
@@ -298,7 +298,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await wait(for: 0.2)
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
         XCTAssertEqual(api.hlsStatsReports.last?.endReason, .error)
-        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "AVFoundationErrorDomain -11800")
+        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "UNSPECIFIED")
     }
 
     @MainActor
@@ -306,14 +306,14 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await makeSubject()
         await subject.startReporting()
 
-        await subject.stopReporting(gaveUp: true, errorCode: "empty_playlist")
+        await subject.stopReporting(gaveUp: true, errorCode: "PARSING_MANIFEST_MALFORMED")
 
         await fulfillment { self.api.hlsStatsReports.count == 2 }
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
         XCTAssertEqual(api.hlsStatsReports.last?.endReason, .error)
-        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "empty_playlist")
+        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "PARSING_MANIFEST_MALFORMED")
         XCTAssertEqual(api.hlsStatsReports.last?.events?.map(\.type), ["error"])
-        XCTAssertEqual(api.hlsStatsReports.last?.events?.first?.data, ["code": .string("empty_playlist")])
+        XCTAssertEqual(api.hlsStatsReports.last?.events?.first?.data, ["code": .string("PARSING_MANIFEST_MALFORMED")])
     }
 
     @MainActor
@@ -326,7 +326,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.api.hlsStatsReports.count == 2 }
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
         XCTAssertEqual(api.hlsStatsReports.last?.endReason, .error)
-        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "load_timeout")
+        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "LOAD_TIMEOUT")
     }
 
     @MainActor

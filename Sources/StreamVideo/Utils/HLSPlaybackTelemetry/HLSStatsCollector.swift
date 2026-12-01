@@ -42,7 +42,9 @@ final class HLSStatsCollector: @unchecked Sendable {
     private var stallDurationMs: Int = 0
     private var maxStallMs: Int = 0
     private var events: [HLSPlayerEvent] = []
-    private var lastErrorCode: String?
+    /// The last error that no recovery cleared. Our own codes have no native
+    /// code.
+    private var lastFailure: (code: String, nativeCode: String?)?
     private let errorClassifier = HLSPlaybackErrorClassifier()
     private var reportedQuality = false
     private var lastBitrate = 0
@@ -122,7 +124,7 @@ final class HLSStatsCollector: @unchecked Sendable {
                 stallDurationMs: stallDurationMs,
                 maxStallMs: maxStallMs
             )
-            return (stats, drainEvents(), lastErrorCode)
+            return (stats, drainEvents(), lastFailure?.code)
         }
     }
 
@@ -147,7 +149,7 @@ final class HLSStatsCollector: @unchecked Sendable {
                 // A ready item means the stream recovered from an earlier
                 // error, so a later stop must not report it.
                 if item?.status == .readyToPlay {
-                    self?.enqueue { collector, _ in collector.lastErrorCode = nil }
+                    self?.enqueue { collector, _ in collector.lastFailure = nil }
                 } else {
                     self?.enqueueFailure(item?.error)
                 }
@@ -200,15 +202,17 @@ final class HLSStatsCollector: @unchecked Sendable {
         }
     }
 
-    /// Records a failure that AVFoundation does not report.
+    /// Records a failure that AVFoundation does not report. The code is
+    /// one of our own, so the event has no native code.
     func recordFailure(code: String) {
-        enqueue { $0.applyFailure(code: code, at: $1) }
+        enqueue { $0.applyFailure(code: code, nativeCode: nil, at: $1) }
     }
 
     private func enqueueFailure(_ error: Error?) {
-        guard let error else { return }
-        let code = playbackErrorCode(error)
-        enqueue { $0.applyFailure(code: code, at: $1) }
+        guard let failure = errorClassifier.failure(of: error) else { return }
+        enqueue {
+            $0.applyFailure(code: failure.code, nativeCode: failure.nativeCode, at: $1)
+        }
     }
 
     // MARK: - Private Helpers
@@ -222,7 +226,7 @@ final class HLSStatsCollector: @unchecked Sendable {
         switch status {
         case .playing:
             // Playing means the stream recovered from an earlier error.
-            lastErrorCode = nil
+            lastFailure = nil
             endStallIfOneIsOpen(at: date)
             guard !sawFirstPlay else { return }
             sawFirstPlay = true
@@ -247,10 +251,13 @@ final class HLSStatsCollector: @unchecked Sendable {
         }
     }
 
-    private func applyFailure(code: String, at date: Date) {
-        guard lastErrorCode != code else { return }
-        lastErrorCode = code
-        appendEvent(type: "error", data: ["code": .string(code)], at: date)
+    /// The same readable code with another native code is a new error.
+    private func applyFailure(code: String, nativeCode: String?, at date: Date) {
+        guard lastFailure?.code != code || lastFailure?.nativeCode != nativeCode else { return }
+        lastFailure = (code, nativeCode)
+        var data: [String: RawJSON] = ["code": .string(code)]
+        if let nativeCode { data["native_code"] = .string(nativeCode) }
+        appendEvent(type: "error", data: data, at: date)
     }
 
     private func endStallIfOneIsOpen(at date: Date) {
@@ -379,12 +386,5 @@ final class HLSStatsCollector: @unchecked Sendable {
     private func milliseconds(_ seconds: TimeInterval) -> Int {
         guard seconds.isFinite, seconds > 0 else { return 0 }
         return Int((seconds * 1000).rounded())
-    }
-
-    /// The code names the innermost error, because the error of an item is
-    /// often a generic one that wraps the cause.
-    private func playbackErrorCode(_ error: Error) -> String {
-        let nsError = errorClassifier.innermost(of: error) ?? (error as NSError)
-        return String("\(nsError.domain) \(nsError.code)".prefix(128))
     }
 }
