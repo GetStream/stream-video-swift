@@ -42,6 +42,7 @@ final class HLSStatsCollector: @unchecked Sendable {
     private var maxStallMs: Int = 0
     private var events: [HLSPlayerEvent] = []
     private var lastErrorCode: String?
+    private let errorClassifier = HLSPlaybackErrorClassifier()
     private var reportedQuality = false
     private var lastBitrate = 0
     private var lastWidth = 0
@@ -359,8 +360,10 @@ final class HLSStatsCollector: @unchecked Sendable {
         return Int((seconds * 1000).rounded())
     }
 
+    /// The code names the innermost error, because the error of an item is
+    /// often a generic one that wraps the cause.
     private func playbackErrorCode(_ error: Error) -> String {
-        let nsError = error as NSError
+        let nsError = errorClassifier.innermost(of: error) ?? (error as NSError)
         return String("\(nsError.domain) \(nsError.code)".prefix(128))
     }
 }
