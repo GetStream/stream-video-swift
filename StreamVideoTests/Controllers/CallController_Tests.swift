@@ -743,7 +743,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     @MainActor
     func test_hlsPlaybackStage_backstageWithoutJoinBackstage_leavesWithRemoteEventInitiator() async throws {
         let call = MockCall(.dummy(callController: subject))
-        call.state.ownCapabilities = [.sendAudio]
+        await setOwnCapabilities([.sendAudio], of: call)
         await enterStage(.hlsPlayback)
         await drainMainQueue()
 
@@ -755,7 +755,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     @MainActor
     func test_hlsPlaybackStage_alreadyBackstageWhenTheStageStarts_doesNotLeave() async throws {
         let call = MockCall(.dummy(callController: subject))
-        call.state.ownCapabilities = [.sendAudio]
+        await setOwnCapabilities([.sendAudio], of: call)
         call.state.backstage = true
 
         await enterStage(.hlsPlayback)
@@ -767,7 +767,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     @MainActor
     func test_hlsPlaybackStage_backstageWithJoinBackstage_doesNotLeave() async throws {
         let call = MockCall(.dummy(callController: subject))
-        call.state.ownCapabilities = [.joinBackstage]
+        await setOwnCapabilities([.joinBackstage], of: call)
         await enterStage(.hlsPlayback)
         await drainMainQueue()
 
@@ -794,7 +794,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     @MainActor
     func test_hlsPlaybackStage_backstageThenPlaybackEndsBeforeTheLeaveRuns_doesNotLeave() async throws {
         let call = MockCall(.dummy(callController: subject))
-        call.state.ownCapabilities = [.sendAudio]
+        await setOwnCapabilities([.sendAudio], of: call)
         await enterStage(.hlsPlayback)
         await drainMainQueue()
 
@@ -2064,8 +2064,9 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// Puts the coordinator in a stage that the controller observes.
     @MainActor
     private func enterStage(_ id: WebRTCCoordinator.StateMachine.Stage.ID) async {
+        leaveIdleStage()
         subject.observeWebRTCStateUpdated()
-        if id == .hlsPlayback { await markCallAsPlayingHLS() }
+        if id == .hlsPlayback { markCallAsPlayingHLS() }
         mockWebRTCCoordinatorFactory
             .mockCoordinatorStack
             .coordinator
@@ -2073,27 +2074,52 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             .transition(MockTestOnlyStage(id: id, context: .init()))
     }
 
-    /// An HLS join sets the playback type before the stage starts. The idle
-    /// stage that observing replays resets it in a task, so let both run.
+    /// Observing replays the current stage. The idle stage resets the
+    /// playback type in a task that nothing awaits, and it can run after the
+    /// test sets the type. Leaving idle first keeps the replay harmless.
+    private func leaveIdleStage() {
+        mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
+            .transition(MockTestOnlyStage(id: .connecting, context: .init()))
+    }
+
+    /// An HLS join sets the playback type before the stage starts.
     @MainActor
-    private func markCallAsPlayingHLS() async {
-        await drainMainQueue()
-        await Task { @MainActor in }.value
+    private func markCallAsPlayingHLS() {
         subject.call?.state.playbackType = .hls(
             URL(string: "https://example.com/live.m3u8")!
         )
     }
 
+    /// Sets the capabilities where the call state takes them from, and waits
+    /// until the call state has them. The controller applies the capabilities
+    /// of the state adapter to the call state, so a value that the test sets on
+    /// the call state directly can be replaced by an older one.
+    @MainActor
+    private func setOwnCapabilities(
+        _ capabilities: Set<OwnCapability>,
+        of call: MockCall
+    ) async {
+        await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .enqueueOwnCapabilities { capabilities }
+        await fulfilmentInMainActor { Set(call.state.ownCapabilities) == capabilities }
+    }
+
     /// Enters a real HLS stage, which carries the join response.
     @MainActor
     private func enterHLSPlayback(joining response: JoinCallResponse) async {
+        leaveIdleStage()
         subject.observeWebRTCStateUpdated()
-        await markCallAsPlayingHLS()
+        markCallAsPlayingHLS()
         let stateMachine = mockWebRTCCoordinatorFactory
             .mockCoordinatorStack
             .coordinator
             .stateMachine
-        stateMachine.transition(MockTestOnlyStage(id: .connecting, context: .init()))
         var context = WebRTCCoordinator.StateMachine.Stage.Context()
         context.initialJoinCallResponse = response
         stateMachine.transition(.hlsPlayback(context))
