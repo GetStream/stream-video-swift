@@ -174,7 +174,7 @@ extension Call.StateMachine.Stage {
                 notify: input.notify,
                 source: input.source,
                 policy: input.policy,
-                enableHlsPlayback: input.enableHlsPlayback,
+                enableHLSPlayback: input.enableHLSPlayback,
                 coordinatorJoinAttemptCount: input.currentNumberOfRetries
             )
 

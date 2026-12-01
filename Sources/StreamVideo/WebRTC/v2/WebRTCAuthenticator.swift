@@ -126,8 +126,6 @@ struct WebRTCAuthenticator: WebRTCAuthenticating {
                     .withUpdatedAudioState(false)
                     .withUpdatedVideoState(false)
             }
-            /// The join reads the call settings next, so they must be final.
-            await stateAdapter.waitForCallSettingsUpdates()
             return (nil, response)
         }
 

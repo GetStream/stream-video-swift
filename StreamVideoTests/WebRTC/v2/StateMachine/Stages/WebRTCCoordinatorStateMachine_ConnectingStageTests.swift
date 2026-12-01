@@ -169,14 +169,14 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
         }
     }
 
-    func test_transition_fromIdle_withHlsPlaybackEnabled_declaresPlaybackCapabilities() async throws {
+    func test_transition_fromIdle_withHLSPlaybackEnabled_declaresPlaybackCapabilities() async throws {
         subject = .connecting(
             .init(),
             create: true,
             options: nil,
             ring: true,
             notify: false,
-            enableHlsPlayback: true
+            enableHLSPlayback: true
         )
         subject.context.coordinator = mockCoordinatorStack.coordinator
         subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
@@ -577,7 +577,7 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
             options: nil,
             ring: true,
             notify: false,
-            enableHlsPlayback: true
+            enableHLSPlayback: true
         )
         subject.context.coordinator = mockCoordinatorStack.coordinator
         subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator

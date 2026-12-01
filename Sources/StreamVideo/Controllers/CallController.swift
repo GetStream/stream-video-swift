@@ -144,7 +144,7 @@ class CallController: @unchecked Sendable {
     ///   - source: Describes the source from which the join action was triggered.
     ///            Use this to indicate if the call was joined from in-app UI or
     ///            via CallKit.
-    ///   - enableHlsPlayback: Whether the first join opts in to HLS playback.
+    ///   - enableHLSPlayback: Whether the first join opts in to HLS playback.
     ///   - coordinatorJoinAttemptCount: Zero-based retry index of the
     ///     coordinator join attempt.
     /// - Returns: A newly created `JoinCallResponse`.
@@ -158,7 +158,7 @@ class CallController: @unchecked Sendable {
         notify: Bool = false,
         source: JoinSource,
         policy: WebRTCJoinPolicy = .default,
-        enableHlsPlayback: Bool = false,
+        enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
         /// Each join attempt creates a fresh `PassthroughSubject` so
@@ -195,7 +195,7 @@ class CallController: @unchecked Sendable {
             ringJoinSource: await ringJoinSource(),
             joinResponseHandler: joinCallResponseSubject,
             policy: policy,
-            enableHlsPlayback: enableHlsPlayback,
+            enableHLSPlayback: enableHLSPlayback,
             coordinatorJoinAttemptCount: coordinatorJoinAttemptCount
         )
 
@@ -905,8 +905,8 @@ class CallController: @unchecked Sendable {
 
     /// Leaves when the call goes backstage and the user cannot join it there,
     /// like `liveEnded` does for WebRTC. A `join-backstage` user stays.
-    /// The current value is skipped, because the call state can still hold a
-    /// previous join when the stage starts.
+    /// The current value is skipped, because the join response already set
+    /// it. A change between that response and this subscription is not seen.
     private func subscribeToHLSBackstage(_ call: Call?) {
         disposableBag.remove(DisposableKey.hlsBackstage.rawValue)
 
@@ -916,6 +916,7 @@ class CallController: @unchecked Sendable {
             call
                 .state
                 .$backstage
+                .removeDuplicates()
                 .dropFirst()
                 .filter { $0 }
                 .sinkTask(storeIn: disposableBag) { @MainActor [weak call] _ in

@@ -95,8 +95,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         }
     }
 
-    /// The `enableHlsPlayback` value of each join.
-    @Atomic var recordedEnableHlsPlayback: [Bool] = []
+    /// The `enableHLSPlayback` value of each join.
+    @Atomic var recordedEnableHLSPlayback: [Bool] = []
     var stubbedProperty: [String: Any] = [:]
     var stubbedFunction: [FunctionKey: Any] = [:]
     @Atomic var stubbedFunctionInput: [FunctionKey: [MockFunctionInputKey]] = FunctionKey
@@ -134,10 +134,10 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         notify: Bool = false,
         source: JoinSource,
         policy: WebRTCJoinPolicy = .default,
-        enableHlsPlayback: Bool = false,
+        enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
-        recordedEnableHlsPlayback.append(enableHlsPlayback)
+        recordedEnableHLSPlayback.append(enableHLSPlayback)
         stubbedFunctionInput[.join]?.append(
             .join(
                 create: create,
@@ -171,7 +171,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
                 notify: notify,
                 source: source,
                 policy: policy,
-                enableHlsPlayback: enableHlsPlayback,
+                enableHLSPlayback: enableHLSPlayback,
                 coordinatorJoinAttemptCount: coordinatorJoinAttemptCount
             )
         }

@@ -261,7 +261,7 @@ struct SimpleCallingView: View {
                 callType: callType,
                 callId: text,
                 encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
-                enableHlsPlayback: callType == .livestream
+                enableHLSPlayback: callType == .livestream
             )
         case let .start(callId):
             await prepareCall(id: callId)
