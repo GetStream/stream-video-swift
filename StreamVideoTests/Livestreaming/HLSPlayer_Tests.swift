@@ -448,6 +448,44 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.playCount, 1)
     }
 
+    func test_itemFailedWithARecoverableError_replacesItWithANewItem() async {
+        let (subject, item) = makeFailablePlayer()
+
+        item.fail(with: NSError(domain: NSURLErrorDomain, code: -1004))
+
+        await fulfillment("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
+    }
+
+    func test_itemFailedWithATerminalError_isNotLoadedAgain() async {
+        let (subject, item) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+
+        await fulfillment("The player did not give up.") { gaveUp.value == 1 }
+        await wait(for: 0.3)
+        XCTAssertTrue(subject.reloadedURLs.isEmpty)
+        XCTAssertEqual(gaveUp.value, 1)
+    }
+
+    func test_itemFailedWithATerminalError_afterAnUnknownHang_cancelsThePendingReload() async {
+        let (subject, item) = makeFailablePlayer(loadTimeout: 0.2)
+
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+
+        await wait(for: 0.5)
+        XCTAssertTrue(subject.reloadedURLs.isEmpty)
+    }
+
+    func test_itemFailedWithoutAnError_replacesItWithANewItem() async {
+        let (subject, item) = makeLoadingPlayer()
+
+        item.simulate(status: .failed)
+
+        await fulfillment("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
+    }
+
     func test_itemUnknownAfterTheTimeout_replacesItWithANewItemForTheSameURL() async {
         let (subject, _) = makeLoadingPlayer(loadTimeout: 0.05)
 
@@ -552,6 +590,20 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         return (player, item)
     }
 
+    /// A player that loads a stream that fails with an error the test gives.
+    private func makeFailablePlayer(
+        loadTimeout: TimeInterval = 60
+    ) -> (MockHLSPlayer, FailableHLSPlayerItem) {
+        mockAppState.makeShared()
+        let item = FailableHLSPlayerItem(url: url)
+        let player = MockHLSPlayer()
+        player.stubbedItem = item
+        player.loadTimeout = loadTimeout
+        player.initialReloadDelay = 0.05
+        player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        return (player, item)
+    }
+
     /// A player whose reloads create items that the test can fail.
     private func makeFailingPlayer() -> (MockHLSPlayer, ItemBox) {
         mockAppState.makeShared()
@@ -645,4 +697,23 @@ private final class Counter: @unchecked Sendable {
 
 private final class ItemBox: @unchecked Sendable {
     nonisolated(unsafe) var items: [MockHLSPlayerItem] = []
+}
+
+/// An item that fails with the error it is given, and tells its observers.
+private final class FailableHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
+    private nonisolated(unsafe) var stubbedStatus: AVPlayerItem.Status = .unknown
+    private nonisolated(unsafe) var stubbedError: Error?
+
+    override nonisolated var status: AVPlayerItem.Status { stubbedStatus }
+
+    override nonisolated var error: Error? { stubbedError }
+
+    nonisolated func fail(with error: Error) {
+        willChangeValue(forKey: "error")
+        willChangeValue(forKey: "status")
+        stubbedError = error
+        stubbedStatus = .failed
+        didChangeValue(forKey: "status")
+        didChangeValue(forKey: "error")
+    }
 }

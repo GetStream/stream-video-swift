@@ -71,9 +71,11 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// up. The count restarts when the stream is ready to play.
     private let maxReloads = 10
 
-    /// Called once when the player gives up loading the stream.
+    /// Called once when the player gives up loading the stream: the error
+    /// cannot be fixed by loading again, or the attempts ran out.
     var onGiveUp: (() -> Void)?
     private var reloadCount = 0
+    private let errorClassifier = HLSPlaybackErrorClassifier()
     /// Whether the player stalled and has not recovered. See
     /// ``observeStalls()``.
     private var didStall = false
@@ -136,8 +138,10 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     // MARK: - Private Helpers
 
     /// A new broadcast is announced before its playlist has segments. The
-    /// first load then fails, or hangs without an error. `AVPlayer` retries
-    /// neither, so load the same URL again until it plays.
+    /// first load then hangs without an error, or fails after a while.
+    /// `AVPlayer` retries neither, so load the same URL again until it plays.
+    /// A failure that loading again cannot fix, such as a malformed
+    /// playlist, ends the attempts at once.
     private func observeFailures() -> AnyCancellable {
         publisher(for: \.currentItem?.status)
             // The status changes on any thread.
@@ -146,6 +150,11 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                 guard let self else { return }
                 switch status {
                 case .failed:
+                    guard errorClassifier.isRecoverable(currentItem?.error) else {
+                        log.warning("HLS stream failed and loading it again cannot fix it. Giving up.")
+                        giveUp()
+                        return
+                    }
                     scheduleReload(after: reloadDelay)
                     reloadDelay = min(reloadDelay * 2, maxReloadDelay)
                 case .readyToPlay:
@@ -170,9 +179,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
         reload?.cancel()
         guard reloadCount < maxReloads else {
             if reloadCount == maxReloads {
-                reloadCount += 1
                 log.warning("HLS stream did not load after \(maxReloads) attempts. Giving up.")
-                onGiveUp?()
+                giveUp()
             }
             return
         }
@@ -193,6 +201,16 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             // The user's pause stays: a reload does not play the stream.
             if !isPausedByUser { play() }
         }
+    }
+
+    /// Stops the attempts to load the stream, and tells it once. A later
+    /// status does not start them again, until the stream is ready to play.
+    private func giveUp() {
+        reload?.cancel()
+        reload = nil
+        guard reloadCount <= maxReloads else { return }
+        reloadCount = maxReloads + 1
+        onGiveUp?()
     }
 
     /// A stalled stream resumes where it stalled, and the live edge moved on.
