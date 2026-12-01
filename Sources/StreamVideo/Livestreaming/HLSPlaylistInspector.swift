@@ -5,7 +5,7 @@
 import Foundation
 
 /// Tells why a master playlist can never play.
-final class HLSPlaylistInspector: @unchecked Sendable {
+final class HLSPlaylistInspector: Sendable {
 
     private let session: URLSession
 

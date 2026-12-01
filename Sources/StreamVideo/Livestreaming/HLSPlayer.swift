@@ -70,11 +70,9 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// loads it again.
     var loadTimeout: TimeInterval = 6
 
-    /// The first wait before a failed stream is loaded again. Each failure
+    /// The first wait before a failed stream is loaded again. Each reload
     /// doubles it, up to ``maxReloadDelay``.
-    var initialReloadDelay: TimeInterval = 1 {
-        didSet { reloadDelay = initialReloadDelay }
-    }
+    var initialReloadDelay: TimeInterval = 1
 
     var maxReloadDelay: TimeInterval = 8
 
@@ -91,6 +89,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// or nil.
     var onGiveUp: ((String?) -> Void)?
     private var reloadCount = 0
+    /// Whether the player gave up. It tells once, until the stream is ready.
+    private var didGiveUp = false
     /// Fetches the playlist of a hang. Tests replace it.
     var playlistInspector = HLSPlaylistInspector()
     /// Whether the player stalled and has not recovered. See
@@ -100,7 +100,6 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
 
     /// Loads a failed stream again. See ``observeFailures()``.
     private var reload: Task<Void, Never>?
-    private var reloadDelay: TimeInterval = 1
 
     /// Plays the stream. A stopped player continues near the live edge. A
     /// player that already plays does not seek, because a seek during
@@ -176,13 +175,17 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                         giveUp()
                         return
                     }
-                    scheduleReload(after: reloadDelay)
-                    reloadDelay = min(reloadDelay * 2, maxReloadDelay)
+                    scheduleReload(
+                        after: min(
+                            initialReloadDelay * pow(2, Double(reloadCount)),
+                            maxReloadDelay
+                        )
+                    )
                 case .readyToPlay:
                     reload?.cancel()
                     reload = nil
-                    reloadDelay = initialReloadDelay
                     reloadCount = 0
+                    didGiveUp = false
                 case .unknown where currentItem != nil:
                     // A fixed load timeout; a slow network can hit
                     // it too, and then loads the same URL again.
@@ -250,31 +253,31 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     private func scheduleReload(after delay: TimeInterval) {
         guard let url = (currentItem?.asset as? AVURLAsset)?.url else { return }
         reload?.cancel()
-        guard reloadCount < maxReloads else {
-            if reloadCount == maxReloads {
-                log.warning("HLS stream did not load after \(maxReloads) attempts. Giving up.")
-                giveUp()
-            }
-            return
-        }
         // Ten attempts per ready state, about a minute with the
         // backoff. A longer outage needs a new player, which the SDK creates
-        // when the host comes back with a new playlist.
+        // when the host comes back with a new playlist. The last item gets
+        // its chance to load before the player gives up.
         reload = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard let self, isCurrent(url) else { return }
-            // The log can have the error before the notification reached us.
-            guard !giveUpOnLoggedError() else { return }
-            // AVFoundation reports nothing for an empty master playlist. The
-            // fetch ends with the task, when the reload, the stop, or a
-            // ready item cancels it.
-            if
-                currentItem?.status == .unknown,
-                let failure = await playlistInspector.failure(for: url) {
-                guard isCurrent(url) else { return }
-                log.warning("HLS playlist cannot play (\(failure.code)). Giving up.")
-                giveUp(code: failure.code)
+            guard reloadCount < maxReloads else {
+                log.warning("HLS stream did not load after \(maxReloads) attempts. Giving up.")
+                giveUp()
                 return
+            }
+            // Only a load that hangs has an error in the log, and a playlist
+            // to fetch. The log can have the error before the notification
+            // reached us. AVFoundation reports nothing for an empty master
+            // playlist. The fetch ends with the task, when the reload, the
+            // stop, or a ready item cancels it.
+            if currentItem?.status == .unknown {
+                guard !giveUpOnLoggedError() else { return }
+                if let failure = await playlistInspector.failure(for: url) {
+                    guard isCurrent(url) else { return }
+                    log.warning("HLS playlist cannot play (\(failure.code)). Giving up.")
+                    giveUp(code: failure.code)
+                    return
+                }
             }
             guard isCurrent(url) else { return }
             reload = nil
@@ -297,8 +300,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     private func giveUp(code: String? = nil) {
         reload?.cancel()
         reload = nil
-        guard reloadCount <= maxReloads else { return }
-        reloadCount = maxReloads + 1
+        guard !didGiveUp else { return }
+        didGiveUp = true
         onGiveUp?(code)
     }
 
@@ -410,13 +413,9 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// the recommended offset. Then the stream is more than twice the offset
     /// behind its edge, so the normal offset and small drift never count.
     private var isBehindLiveEdge: Bool {
-        guard
-            let item = currentItem,
-            let range = item.seekableTimeRanges.last?.timeRangeValue,
-            let target = liveEdgeTarget(
-                in: range,
-                recommendedOffset: item.recommendedTimeOffsetFromLive
-            ) else { return false }
+        guard let item = currentItem, let target = liveEdgeTarget(of: item) else {
+            return false
+        }
         // The recommended offset is the tolerance, or 6 s without
         // one. A tuned value needs the target duration of the playlist.
         let offset = item.recommendedTimeOffsetFromLive
@@ -427,26 +426,21 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// Seeks to the live edge. Does nothing when the item has no usable
     /// seekable range.
     private nonisolated func seekToLiveEdge() {
-        guard
-            let item = currentItem,
-            let range = item.seekableTimeRanges.last?.timeRangeValue,
-            let target = liveEdgeTarget(
-                in: range,
-                recommendedOffset: item.recommendedTimeOffsetFromLive
-            ) else { return }
+        guard let item = currentItem, let target = liveEdgeTarget(of: item) else { return }
         seek(to: target)
     }
 
     /// Where a resumed live stream starts: the recommended distance from the
     /// live edge, kept inside the seekable range.
-    /// - Returns: `nil` when the range is not usable.
-    private nonisolated func liveEdgeTarget(
-        in range: CMTimeRange,
-        recommendedOffset: CMTime
-    ) -> CMTime? {
-        guard range.isValid, !range.isEmpty else { return nil }
-        guard recommendedOffset.isNumeric else { return range.end }
-        let target = CMTimeSubtract(range.end, recommendedOffset)
-        return CMTimeMaximum(target, range.start)
+    /// - Returns: `nil` when the item has no usable range.
+    private nonisolated func liveEdgeTarget(of item: AVPlayerItem) -> CMTime? {
+        guard
+            let range = item.seekableTimeRanges.last?.timeRangeValue,
+            range.isValid,
+            !range.isEmpty
+        else { return nil }
+        let offset = item.recommendedTimeOffsetFromLive
+        guard offset.isNumeric else { return range.end }
+        return CMTimeMaximum(CMTimeSubtract(range.end, offset), range.start)
     }
 }

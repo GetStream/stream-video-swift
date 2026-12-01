@@ -741,6 +741,27 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(gaveUp.value, 1)
     }
 
+    func test_lastItemRecoversBeforeItsReload_doesNotGiveUp() async {
+        let (subject, items) = makeFailingPlayer()
+        subject.initialReloadDelay = 0.2
+        subject.maxReloadDelay = 0.2
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { _ in gaveUp.increment() }
+        for count in 1...10 {
+            items.items.last?.simulate(status: .failed)
+            await fulfilmentInMainActor("Reload \(count) did not happen.") {
+                items.items.count == count + 1
+            }
+        }
+
+        // The tenth reload is used. The next failure waits for its delay.
+        items.items.last?.simulate(status: .failed)
+        items.items.last?.simulate(status: .readyToPlay)
+        await wait(for: 0.5)
+
+        XCTAssertEqual(gaveUp.value, 0)
+    }
+
     func test_itemReadyToPlay_resetsTheReloadCount() async {
         let (subject, items) = makeFailingPlayer()
         await failLatestItem(of: subject, items: items, times: 10)
