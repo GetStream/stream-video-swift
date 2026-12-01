@@ -1,0 +1,39 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      bundler:
+        patterns: ["*"]
+    ignore:
+      # Pinned exactly on purpose: a new version brings new cops that fail the lint.
+      - dependency-name: "rubocop"
+
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Pinned exactly on purpose in Package.swift.
+      - dependency-name: "*stream-video-swift-webrtc"
+      # Package.swift and the Xcode project cap it differently on purpose.
+      - dependency-name: "*swift-protobuf"

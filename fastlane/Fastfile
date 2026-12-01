@@ -736,6 +736,8 @@ lane :update_webrtc do |options|
         File.write(file, File.read(file).gsub(current_webrtc_version, options[:version]))
       end
     end
+
+    sh('xcodebuild -resolvePackageDependencies -project StreamVideo.xcodeproj')
   end
 
   skip_pr = %w[true 1].include?(options[:skip_pr].to_s.downcase)
