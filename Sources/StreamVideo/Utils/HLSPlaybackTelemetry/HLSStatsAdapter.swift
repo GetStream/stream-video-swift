@@ -95,15 +95,20 @@ final class HLSStatsAdapter: @unchecked Sendable {
     /// Stops the interval, then sends `ended` with the final snapshot and the
     /// pending events, when `started` was sent.
     ///
-    /// - Parameter gaveUp: Whether the player gave up loading the stream.
-    ///   Without a recorded error, the code is `load_timeout`.
+    /// - Parameters:
+    ///   - gaveUp: Whether the player gave up loading the stream. Without a
+    ///     recorded error, the code is `load_timeout`.
+    ///   - errorCode: The code of a failure that the player found itself.
+    ///     The adapter records it as an error.
     ///
     /// A second call does nothing. The call waits for the final read of the
     /// player, so the caller can clear the player after it. It does not wait
     /// for the network.
-    func stopReporting(gaveUp: Bool = false) async {
+    func stopReporting(gaveUp: Bool = false, errorCode: String? = nil) async {
         guard let didStart = markStopped() else { return }
 
+        // The collector stops after it records the code.
+        if let errorCode { collector.recordFailure(code: errorCode) }
         let sample = await collector.stop()
         guard didStart, let sample else { return }
         let failedForGood = gaveUp || (!hasPlayed && sample.errorCode != nil)

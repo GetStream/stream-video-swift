@@ -88,8 +88,8 @@ final class HLSStateAdapter: Sendable {
         if let stats {
             Task { await stats.startReporting() }
             // A player that gives up ends the stats with an error.
-            player.onGiveUp = { [weak stats] in
-                Task { await stats?.stopReporting(gaveUp: true) }
+            player.onGiveUp = { [weak stats] code in
+                Task { await stats?.stopReporting(gaveUp: true, errorCode: code) }
             }
         }
         // A new player has rate 0. Nothing else starts it.

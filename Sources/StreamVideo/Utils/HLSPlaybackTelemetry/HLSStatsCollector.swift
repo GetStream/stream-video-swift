@@ -200,6 +200,11 @@ final class HLSStatsCollector: @unchecked Sendable {
         }
     }
 
+    /// Records a failure that AVFoundation does not report.
+    func recordFailure(code: String) {
+        enqueue { $0.applyFailure(code: code, at: $1) }
+    }
+
     private func enqueueFailure(_ error: Error?) {
         guard let error else { return }
         let code = playbackErrorCode(error)
