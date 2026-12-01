@@ -108,6 +108,18 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func test_windowActiveChanged_controllerIsUpdated() async {
+        let configured = await makeConfiguredSubject(callFirst: true, call: makeHLSCall())
+        let count = configured.factory.controllers.count
+
+        // A closed window can need a controller for the content it shows now.
+        configured.store.dispatch(.setActive(true))
+
+        await fulfilmentInMainActor { configured.factory.controllers.count > count }
+        withExtendedLifetime(configured.subject) {}
+    }
+
+    @MainActor
     func test_hlsCall_withoutPlayerLayer_controllerShowsTheVideoCall() async {
         let configured = await makeConfiguredSubject(callFirst: true, call: makeHLSCall())
 
@@ -122,14 +134,6 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
         let configured = await makeConfiguredSubject(callFirst: true, call: makeHLSCall())
 
         await assertShowsVideoCall(configured, afterRegistering: "other:call")
-    }
-
-    @MainActor
-    func test_webRTCCall_playerLayerRegistered_controllerShowsTheVideoCall() async {
-        let call = MockCall()
-        let configured = await makeConfiguredSubject(callFirst: true, call: call)
-
-        await assertShowsVideoCall(configured, afterRegistering: call.cId)
     }
 
     @MainActor

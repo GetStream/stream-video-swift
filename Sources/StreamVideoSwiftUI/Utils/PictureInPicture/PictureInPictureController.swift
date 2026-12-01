@@ -91,11 +91,16 @@ final class PictureInPictureController: @unchecked Sendable {
                 .publisher(for: \.call)
                 .removeDuplicates { $0?.cId == $1?.cId },
             store.publisher(for: \.sourceView).removeDuplicates(),
-            // Only the identity travels through the sink, because the layer
-            // isn't `Sendable`.
+            // A closed window can need a new controller, so it triggers too.
             store
                 .publisher(for: \.self)
-                .map { ($0.playerLayer.map(ObjectIdentifier.init), $0.playerLayerCallId) }
+                .map {
+                    (
+                        $0.playerLayer.map(ObjectIdentifier.init),
+                        $0.playerLayerCallId,
+                        $0.isActive
+                    )
+                }
                 .removeDuplicates { $0 == $1 }
         )
         // Each value runs in its own task, so a stale value can run last.
@@ -153,12 +158,9 @@ final class PictureInPictureController: @unchecked Sendable {
         contentViewController.loadViewIfNeeded()
 
         // The system shows the player layer of the HLS renderer.
-        var hlsPlayerLayer: AVPlayerLayer?
-        if
-            case .hls = call.state.playbackType,
-            store.state.playerLayerCallId == call.cId {
-            hlsPlayerLayer = store.state.playerLayer
-        }
+        let hlsPlayerLayer = store.state.playerLayerCallId == call.cId
+            ? store.state.playerLayer
+            : nil
         let contentSource = hlsPlayerLayer.map {
             AVPictureInPictureController.ContentSource(playerLayer: $0)
         } ?? AVPictureInPictureController.ContentSource(
@@ -174,7 +176,7 @@ final class PictureInPictureController: @unchecked Sendable {
             pictureInPictureController == nil
             || (
                 usesPlayerLayer != controllerUsesPlayerLayer
-                    && pictureInPictureController?.isPictureInPictureActive != true
+                    && !store.state.isActive
             ) {
             controllerUsesPlayerLayer = usesPlayerLayer
             // Let go of the controller that the new one replaces.
@@ -191,16 +193,8 @@ final class PictureInPictureController: @unchecked Sendable {
         // A livestream has no seeking in the Picture-in-Picture window.
         pictureInPictureController?.requiresLinearPlayback = hlsPlayerLayer != nil
         log.debug(
-            "Content source: \(hlsPlayerLayer == nil ? "video call" : "HLS player layer") "
-                + "playbackType:\(call.state.playbackType) "
-                + "layerCallId:\(store.state.playerLayerCallId ?? "nil") "
-                + "callId:\(call.cId) "
-                + "hasLayer:\(store.state.playerLayer != nil)",
-            subsystems: .pictureInPicture
-        )
-
-        log.debug(
-            "SourceView updated and contentViewController preferredContentSize:\(contentViewController.preferredContentSize)",
+            "SourceView updated and contentViewController preferredContentSize:\(contentViewController.preferredContentSize) "
+                + "content:\(hlsPlayerLayer == nil ? "video call" : "HLS player layer")",
             subsystems: .pictureInPicture
         )
     }
