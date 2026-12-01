@@ -286,6 +286,21 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func test_playerGivesUpWithACode_sendsEndedWithTheCodeAndAnErrorEvent() async {
+        await makeSubject()
+        await subject.startReporting()
+
+        await subject.stopReporting(gaveUp: true, errorCode: "empty_playlist")
+
+        await fulfillment { self.api.hlsStatsReports.count == 2 }
+        XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
+        XCTAssertEqual(api.hlsStatsReports.last?.endReason, .error)
+        XCTAssertEqual(api.hlsStatsReports.last?.errorCode, "empty_playlist")
+        XCTAssertEqual(api.hlsStatsReports.last?.events?.map(\.type), ["error"])
+        XCTAssertEqual(api.hlsStatsReports.last?.events?.first?.data, ["code": .string("empty_playlist")])
+    }
+
+    @MainActor
     func test_playerGivesUpWithoutAnError_sendsEndedWithTheTimeoutCode() async {
         await makeSubject()
         await subject.startReporting()

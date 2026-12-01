@@ -270,6 +270,16 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(result.errorCode)
     }
 
+    func test_recordFailure_reportsTheCodeOnStop() async throws {
+        await subject.startObservingPlayer()
+
+        subject.recordFailure(code: "empty_playlist")
+        let result = try await stopped()
+
+        XCTAssertEqual(result.errorCode, "empty_playlist")
+        XCTAssertEqual(result.events.first?.data, ["code": .string("empty_playlist")])
+    }
+
     func test_itemFailsToPlayToEnd_reportsTheErrorOnStop() async throws {
         player.stubbedItem = item
         await subject.startObservingPlayer()

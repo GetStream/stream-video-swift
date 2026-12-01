@@ -388,7 +388,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         made.players[0].replaceCurrentItem(with: item)
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -12642))
 
-        made.players[0].onGiveUp?()
+        made.players[0].onGiveUp?(nil)
 
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
@@ -502,6 +502,28 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(sentReports().last?.errorCode, "NSURLErrorDomain -1005")
     }
 
+    func test_playerLoadsAnEmptyMasterPlaylist_sendsEndedWithTheEmptyPlaylistCode() async {
+        StubHLSPlaylistProtocol.reset()
+        makeStatsCall()
+        _ = subject.player(for: call)
+        await wait(for: 0.2)
+        let player = made.players[0]
+        player.loadTimeout = 0.05
+        player.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+
+        // The item stays unknown. AVFoundation reports nothing.
+        player.replaceCurrentItem(with: MockHLSPlayerItem(url: url))
+
+        await fulfillment { self.sentReports().count == 2 }
+        XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
+        XCTAssertEqual(sentReports().last?.endReason, .error)
+        XCTAssertEqual(sentReports().last?.errorCode, "empty_playlist")
+        XCTAssertEqual(sentReports().last?.events?.map(\.type), ["error"])
+        XCTAssertEqual(sentReports().last?.events?.first?.data, ["code": .string("empty_playlist")])
+        // Only the item of the test, no reload.
+        XCTAssertEqual(player.reloadedURLs.count, 1)
+    }
+
     func test_playerFailsWithARecoverableError_sendsNothingYet() async {
         makeStatsCall()
         _ = subject.player(for: call)
@@ -537,7 +559,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         made.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
-        made.players[0].onGiveUp?()
+        made.players[0].onGiveUp?(nil)
         call.state.backstage = true
         await wait(for: 0.3)
 
