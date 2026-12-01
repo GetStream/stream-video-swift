@@ -343,6 +343,25 @@ final class CallState_Tests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func test_update_fromCallResponse_withAHLSPlaylistURLThatIsNotRunning_ignoresIt() {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+        let before = subject.playbackType
+
+        for status in ["starting", "stopped", ""] {
+            subject.update(from: CallResponse.dummy(
+                egress: .init(
+                    broadcasting: false,
+                    hls: .init(playlistUrl: "https://example.com/new/live.m3u8", status: status),
+                    rtmps: []
+                )
+            ))
+        }
+
+        XCTAssertEqual(subject.playbackType, before)
+    }
+
+    @MainActor
     func test_update_fromCallResponse_withoutHLS_keepsThePlaybackType() {
         let subject = CallState(MockStreamVideo().callSession)
         subject.update(from: JoinCallResponse.dummyHLSGrant())
