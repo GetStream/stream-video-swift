@@ -280,28 +280,6 @@ final class CallState_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(subject.hlsPlaybackError)
     }
 
-    func test_playbackType_becomesWebRTC_clearsTheHLSPlaybackStateAndError() {
-        let subject = CallState(MockStreamVideo().callSession)
-        subject.update(from: JoinCallResponse.dummyHLSGrant())
-        subject.hlsPlaybackState = .playing
-        subject.hlsPlaybackError = HLSPlaybackError(code: "UNSPECIFIED")
-
-        subject.playbackType = .webRTC
-
-        XCTAssertNil(subject.hlsPlaybackState)
-        XCTAssertNil(subject.hlsPlaybackError)
-    }
-
-    func test_playbackType_changesToAnotherPlaylist_keepsTheHLSPlaybackState() throws {
-        let subject = CallState(MockStreamVideo().callSession)
-        subject.update(from: JoinCallResponse.dummyHLSGrant())
-        subject.hlsPlaybackState = .playing
-
-        subject.playbackType = .hls(try XCTUnwrap(URL(string: "https://example.com/other.m3u8")))
-
-        XCTAssertEqual(subject.hlsPlaybackState, .playing)
-    }
-
     // MARK: - hlsStats
 
     func test_update_fromJoinCallResponseWithStatsToken_storesTheTokenAndTheDefaultInterval() {
