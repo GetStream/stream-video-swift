@@ -521,6 +521,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     }
     
     func joinLivestream() {
+        // A join after a leave takes the call back.
+        claimsPictureInPictureCall = true
+        setPictureInPictureCall()
         Task(disposableBag: disposableBag) {
             do {
                 livestreamState = .joining
