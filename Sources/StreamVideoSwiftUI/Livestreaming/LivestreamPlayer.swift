@@ -235,7 +235,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
     
-    func toggleAudioOutput() async {
+    func toggleAudioOutput() {
         Task(disposableBag: disposableBag) {
             do {
                 if !muted {
@@ -478,7 +478,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                             ? "speaker.wave.2.fill"
                             : "speaker.slash.fill"
                     ) {
-                        Task { await toggleAudioOutput() }
+                        toggleAudioOutput()
                     }
                     LivestreamButton(imageName: "viewfinder") {
                         fullScreen.toggle()

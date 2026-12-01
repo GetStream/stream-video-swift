@@ -75,7 +75,7 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_livestreamPlayer_toggleAudioOutput_hls_usesTheSpeaker() async throws {
         let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
 
-        await fixture.subject.toggleAudioOutput()
+        fixture.subject.toggleAudioOutput()
 
         await fulfillment { fixture.callController.timesCalled(.changeSoundState) == 1 }
     }
@@ -84,7 +84,7 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_livestreamPlayer_toggleAudioOutput_webRTC_usesTheSpeaker() async throws {
         let fixture = await makeHLSFixture(playbackType: .webRTC)
 
-        await fixture.subject.toggleAudioOutput()
+        fixture.subject.toggleAudioOutput()
 
         await fulfillment { fixture.callController.timesCalled(.changeSoundState) == 1 }
     }
