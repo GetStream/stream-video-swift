@@ -119,6 +119,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             observeSystemPauses(),
             observeFailures(),
             observeFailedToPlayToEnd(),
+            observeErrorLog(),
             observeStalls(),
             audioOutputOn
                 .removeDuplicates()
@@ -142,7 +143,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// first load then hangs without an error, or fails after a while.
     /// `AVPlayer` retries neither, so load the same URL again until it plays.
     /// A failure that loading again cannot fix, such as a malformed
-    /// playlist, ends the attempts at once.
+    /// playlist, ends the attempts at once. See ``observeErrorLog()`` for the
+    /// load that hangs.
     private func observeFailures() -> AnyCancellable {
         publisher(for: \.currentItem?.status)
             // The status changes on any thread.
@@ -195,6 +197,37 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             }
     }
 
+    /// A load that hangs, for example on a playlist with an empty body, keeps
+    /// the item unknown. AVFoundation only logs the error. A terminal one ends
+    /// the attempts at once. The log of a ready item is not about the load.
+    private func observeErrorLog() -> AnyCancellable {
+        NotificationCenter.default
+            .publisher(for: .AVPlayerItemNewErrorLogEntry)
+            // The notification does not name a thread.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard
+                    let self,
+                    (notification.object as? AVPlayerItem) === currentItem,
+                    currentItem?.status == .unknown
+                else { return }
+                giveUpOnLoggedError()
+            }
+    }
+
+    /// Gives up when the latest error log event of the item is terminal.
+    /// - Returns: Whether the player gave up.
+    @discardableResult
+    private func giveUpOnLoggedError() -> Bool {
+        guard
+            let error = errorClassifier.loggedError(of: currentItem),
+            !errorClassifier.isRecoverable(error)
+        else { return false }
+        log.warning("HLS stream logged an error that loading it again cannot fix. Giving up.")
+        giveUp()
+        return true
+    }
+
     /// Replaces the item with a new one for the same URL after `delay`. It
     /// does nothing when the item changed meanwhile, or the player stopped.
     private func scheduleReload(after delay: TimeInterval) {
@@ -218,6 +251,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                 (currentItem?.asset as? AVURLAsset)?.url == url
             else { return }
             reload = nil
+            // The log can have the error before the notification reached us.
+            guard !giveUpOnLoggedError() else { return }
             reloadCount += 1
             log.debug("HLS stream did not load after \(delay)s. Loading it again.")
             replaceCurrentItem(with: makeItem(url))

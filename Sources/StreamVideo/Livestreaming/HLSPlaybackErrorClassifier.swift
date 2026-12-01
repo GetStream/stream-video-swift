@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Foundation
 
 /// Tells whether loading an HLS stream again can fix a playback error.
@@ -28,6 +29,8 @@ final class HLSPlaybackErrorClassifier {
         ],
         "CoreMediaErrorDomain": [
             -16190, // The playlist has no required tags.
+            -12887, // The playlist has an empty body.
+            -12646, // The playlist cannot be parsed.
             -16840, // HTTP 401.
             -12971, // The segment is not valid MPEG-2 TS.
             -12937, // Authentication error.
@@ -68,6 +71,16 @@ final class HLSPlaybackErrorClassifier {
             current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
         }
         return chain
+    }
+
+    /// The error of the latest error log event of the item, if any.
+    ///
+    /// A load that hangs, for example on a playlist with an empty body, never
+    /// fails the item: its status stays unknown. AVFoundation only logs the
+    /// error, and the log is the only signal.
+    func loggedError(of item: AVPlayerItem?) -> NSError? {
+        guard let event = item?.errorLog()?.events.last else { return nil }
+        return NSError(domain: event.errorDomain, code: event.errorStatusCode)
     }
 
     private func isTerminal(_ error: NSError) -> Bool {

@@ -530,6 +530,73 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(gaveUp.value, 0)
     }
 
+    func test_errorLogEntry_withATerminalError_whileLoading_givesUpOnce() async {
+        let (subject, item) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+
+        item.log(domain: "CoreMediaErrorDomain", code: -12887)
+        item.log(domain: "CoreMediaErrorDomain", code: -12887)
+
+        await fulfillment("The player did not give up.") { gaveUp.value == 1 }
+        await wait(for: 0.3)
+        XCTAssertEqual(gaveUp.value, 1)
+        XCTAssertTrue(subject.reloadedURLs.isEmpty)
+    }
+
+    func test_errorLogEntry_withARecoverableError_doesNotGiveUp() async {
+        let (subject, item) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+
+        item.log(domain: NSURLErrorDomain, code: -1005)
+        await wait(for: 0.3)
+
+        XCTAssertEqual(gaveUp.value, 0)
+    }
+
+    func test_errorLogEntry_afterTheItemIsReady_isIgnored() async {
+        let (subject, item) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+        item.simulate(status: .readyToPlay)
+
+        item.log(domain: "CoreMediaErrorDomain", code: -12660)
+        await wait(for: 0.3)
+
+        XCTAssertEqual(gaveUp.value, 0)
+    }
+
+    func test_errorLogEntry_ofAnotherItem_isIgnored() async {
+        let (subject, _) = makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+
+        FailableHLSPlayerItem(url: url).log(domain: "CoreMediaErrorDomain", code: -12887)
+        await wait(for: 0.3)
+
+        XCTAssertEqual(gaveUp.value, 0)
+    }
+
+    func test_loadTimeout_withATerminalErrorInTheLog_givesUpInsteadOfLoadingAgain() async {
+        let (subject, item) = makeFailablePlayer(loadTimeout: 0.2)
+        let gaveUp = Counter(0)
+        subject.onGiveUp = { gaveUp.increment() }
+        // The log has the error, and the notification did not reach the
+        // player.
+        item.errorLogEvents = [MockHLSErrorLogEvent.make(domain: "CoreMediaErrorDomain", code: -12887)]
+
+        await fulfillment("The player did not give up.") { gaveUp.value == 1 }
+        XCTAssertTrue(subject.reloadedURLs.isEmpty)
+    }
+
+    func test_loadTimeout_withARecoverableErrorInTheLog_loadsTheStreamAgain() async {
+        let (subject, item) = makeFailablePlayer(loadTimeout: 0.1)
+        item.errorLogEvents = [MockHLSErrorLogEvent.make(domain: NSURLErrorDomain, code: -1005)]
+
+        await fulfillment("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
+    }
+
     func test_itemUnknownAfterTheTimeout_replacesItWithANewItemForTheSameURL() async {
         let (subject, _) = makeLoadingPlayer(loadTimeout: 0.05)
 
@@ -749,23 +816,4 @@ private final class Counter: @unchecked Sendable {
 
 private final class ItemBox: @unchecked Sendable {
     nonisolated(unsafe) var items: [MockHLSPlayerItem] = []
-}
-
-/// An item that fails with the error it is given, and tells its observers.
-private final class FailableHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
-    private nonisolated(unsafe) var stubbedStatus: AVPlayerItem.Status = .unknown
-    private nonisolated(unsafe) var stubbedError: Error?
-
-    override nonisolated var status: AVPlayerItem.Status { stubbedStatus }
-
-    override nonisolated var error: Error? { stubbedError }
-
-    nonisolated func fail(with error: Error) {
-        willChangeValue(forKey: "error")
-        willChangeValue(forKey: "status")
-        stubbedError = error
-        stubbedStatus = .failed
-        didChangeValue(forKey: "status")
-        didChangeValue(forKey: "error")
-    }
 }

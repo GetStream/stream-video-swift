@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Foundation
 @testable import StreamVideo
 import XCTest
@@ -9,6 +10,7 @@ import XCTest
 final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
 
     private let subject = HLSPlaybackErrorClassifier()
+    private let url = URL(string: "https://example.com/live.m3u8")!
 
     // MARK: - recoverable
 
@@ -108,6 +110,16 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_emptyPlaylist_isNotRecoverable() {
+        // Observed on iOS 27: a variant playlist with an empty body.
+        XCTAssertFalse(subject.isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12887)))
+    }
+
+    func test_playlistParseError_isNotRecoverable() {
+        // Observed on iOS 27: a variant playlist that is not a playlist.
+        XCTAssertFalse(subject.isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12646)))
+    }
+
     // MARK: - the underlying chain
 
     func test_unknownErrorWithATerminalCauseUnderneath_isNotRecoverable() {
@@ -151,6 +163,29 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
         )
 
         XCTAssertEqual(subject.innermost(of: error), deepest)
+    }
+
+    // MARK: - loggedError
+
+    func test_loggedError_withoutAnItem_isNil() {
+        XCTAssertNil(subject.loggedError(of: nil))
+    }
+
+    func test_loggedError_withoutALog_isNil() {
+        XCTAssertNil(subject.loggedError(of: FailableHLSPlayerItem(url: url)))
+    }
+
+    func test_loggedError_isTheLatestEventOfTheLog() {
+        let item = FailableHLSPlayerItem(url: url)
+        item.errorLogEvents = [
+            MockHLSErrorLogEvent.make(domain: NSURLErrorDomain, code: -1005),
+            MockHLSErrorLogEvent.make(domain: "CoreMediaErrorDomain", code: -12887)
+        ]
+
+        let error = subject.loggedError(of: item)
+
+        XCTAssertEqual(error?.domain, "CoreMediaErrorDomain")
+        XCTAssertEqual(error?.code, -12887)
     }
 
     // MARK: - Private Helpers
