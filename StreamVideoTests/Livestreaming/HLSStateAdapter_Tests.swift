@@ -393,7 +393,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
         XCTAssertEqual(sentReports().last?.endReason, .error)
-        XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -12642")
+        XCTAssertEqual(sentReports().last?.errorCode, "IO_UNSPECIFIED")
     }
 
     func test_playerFailsWithATerminalError_sendsStartedThenEndedWithTheErrorCode() async {
@@ -409,7 +409,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
         XCTAssertEqual(sentReports().last?.endReason, .error)
-        XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -16190")
+        XCTAssertEqual(sentReports().last?.errorCode, "PARSING_MANIFEST_MALFORMED")
         XCTAssertEqual(sentReports().last?.events?.map(\.type), ["error"])
     }
 
@@ -438,7 +438,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
         XCTAssertEqual(sentReports().last?.endReason, .error)
-        XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -16190")
+        XCTAssertEqual(sentReports().last?.errorCode, "PARSING_MANIFEST_MALFORMED")
         XCTAssertEqual(sentReports().last?.events?.map(\.type), ["first_frame", "error"])
     }
 
@@ -477,7 +477,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
         XCTAssertEqual(sentReports().last?.endReason, .error)
-        XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -12887")
+        XCTAssertEqual(sentReports().last?.errorCode, "PARSING_MANIFEST_MALFORMED")
         XCTAssertEqual(sentReports().last?.events?.map(\.type), ["error"])
         // Only the item of the test, no reload.
         XCTAssertEqual(made.players[0].reloadedURLs.count, 1)
@@ -499,7 +499,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(player.reloadedURLs.count, 11)
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
         XCTAssertEqual(sentReports().last?.endReason, .error)
-        XCTAssertEqual(sentReports().last?.errorCode, "NSURLErrorDomain -1005")
+        XCTAssertEqual(sentReports().last?.errorCode, "IO_NETWORK_CONNECTION_FAILED")
     }
 
     func test_playerLoadsAnEmptyMasterPlaylist_sendsEndedWithTheEmptyPlaylistCode() async {
@@ -517,9 +517,9 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
         XCTAssertEqual(sentReports().last?.endReason, .error)
-        XCTAssertEqual(sentReports().last?.errorCode, "empty_playlist")
+        XCTAssertEqual(sentReports().last?.errorCode, "PARSING_MANIFEST_MALFORMED")
         XCTAssertEqual(sentReports().last?.events?.map(\.type), ["error"])
-        XCTAssertEqual(sentReports().last?.events?.first?.data, ["code": .string("empty_playlist")])
+        XCTAssertEqual(sentReports().last?.events?.first?.data, ["code": .string("PARSING_MANIFEST_MALFORMED")])
         // Only the item of the test, no reload.
         XCTAssertEqual(player.reloadedURLs.count, 1)
     }
