@@ -196,6 +196,41 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(result.events.first?.data, ["code": .string("AVFoundationErrorDomain -11800")])
     }
 
+    func test_itemFails_withAnUnderlyingError_reportsTheInnermostCode() async throws {
+        player.stubbedItem = item
+        await subject.startObservingPlayer()
+
+        item.fail(with: NSError(
+            domain: "AVFoundationErrorDomain",
+            code: -11800,
+            userInfo: [NSUnderlyingErrorKey: NSError(
+                domain: "NSOSStatusErrorDomain",
+                code: -16190
+            )]
+        ))
+        let result = try await stopped()
+
+        XCTAssertEqual(result.errorCode, "NSOSStatusErrorDomain -16190")
+        XCTAssertEqual(result.events.first?.data, ["code": .string("NSOSStatusErrorDomain -16190")])
+    }
+
+    func test_itemFails_withALongInnermostDomain_capsTheCode() async throws {
+        player.stubbedItem = item
+        await subject.startObservingPlayer()
+
+        item.fail(with: NSError(
+            domain: "Outer",
+            code: 1,
+            userInfo: [NSUnderlyingErrorKey: NSError(
+                domain: String(repeating: "d", count: 200),
+                code: 2
+            )]
+        ))
+        let result = try await stopped()
+
+        XCTAssertEqual(result.errorCode?.count, 128)
+    }
+
     func test_itemFailsToPlayToEnd_reportsTheErrorOnStop() async throws {
         player.stubbedItem = item
         await subject.startObservingPlayer()

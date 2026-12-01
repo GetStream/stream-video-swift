@@ -379,6 +379,87 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -12642")
     }
 
+    func test_playerFailsWithATerminalError_sendsStartedThenEndedWithTheErrorCode() async {
+        makeStatsCall()
+        _ = subject.player(for: call)
+        // Let the stats start observing before the player fails.
+        await wait(for: 0.2)
+        let item = MockHLSPlayerItem(url: url)
+        made.players[0].replaceCurrentItem(with: item)
+
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+
+        await fulfillment { self.sentReports().count == 2 }
+        XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
+        XCTAssertEqual(sentReports().last?.endReason, .error)
+        XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -16190")
+        XCTAssertEqual(sentReports().last?.events?.map(\.type), ["error"])
+    }
+
+    func test_playerFailsToPlayToEnd_withATerminalError_afterPlaying_sendsEndedWithTheInnermostCode() async {
+        makeStatsCall()
+        _ = subject.player(for: call)
+        await wait(for: 0.2)
+        let item = MockHLSPlayerItem(url: url)
+        made.players[0].replaceCurrentItem(with: item)
+        made.players[0].simulate(.playing)
+        await fulfillment { self.sentReports().count == 1 }
+
+        NotificationCenter.default.post(
+            name: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(
+                domain: "AVFoundationErrorDomain",
+                code: -11800,
+                userInfo: [NSUnderlyingErrorKey: NSError(
+                    domain: "CoreMediaErrorDomain",
+                    code: -16190
+                )]
+            )]
+        )
+
+        await fulfillment { self.sentReports().count == 2 }
+        XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
+        XCTAssertEqual(sentReports().last?.endReason, .error)
+        XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -16190")
+        XCTAssertEqual(sentReports().last?.events?.map(\.type), ["first_frame", "error"])
+    }
+
+    func test_playerFailsToPlayToEnd_withARecoverableError_afterPlaying_sendsNothingMore() async {
+        makeStatsCall()
+        _ = subject.player(for: call)
+        await wait(for: 0.2)
+        let item = MockHLSPlayerItem(url: url)
+        made.players[0].replaceCurrentItem(with: item)
+        made.players[0].simulate(.playing)
+        await fulfillment { self.sentReports().count == 1 }
+
+        NotificationCenter.default.post(
+            name: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(
+                domain: NSURLErrorDomain,
+                code: -1005
+            )]
+        )
+        await wait(for: 0.4)
+
+        XCTAssertEqual(sentReports().map(\.type), [.started])
+    }
+
+    func test_playerFailsWithARecoverableError_sendsNothingYet() async {
+        makeStatsCall()
+        _ = subject.player(for: call)
+        await wait(for: 0.2)
+        let item = MockHLSPlayerItem(url: url)
+        made.players[0].replaceCurrentItem(with: item)
+
+        item.fail(with: NSError(domain: NSURLErrorDomain, code: -1100))
+        await wait(for: 0.4)
+
+        XCTAssertEqual(sentReports().map(\.type), [.started])
+    }
+
     func test_playerFailsBeforePlaying_thenTheCallLeavesTheLive_sendsStartedThenEndedWithTheError() async {
         makeStatsCall()
         _ = subject.player(for: call)
