@@ -169,6 +169,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         ZStack {
             if showsError {
                 errorView
+                livestreamControls
             } else if livestreamState == .joining {
                 loadingView
             } else if livestreamState == .backstage {
@@ -330,6 +331,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         Text(L10n.Call.Livestream.error)
             .multilineTextAlignment(.center)
             .foregroundColor(colors.livestreamText)
+            .padding()
     }
     
     @ViewBuilder
@@ -489,17 +491,25 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                             Int(state.participantCount)
                         )
                     }
+
                     Spacer()
-                    LivestreamButton(
-                        imageName: !muted
-                            ? "speaker.wave.2.fill"
-                            : "speaker.slash.fill"
-                    ) {
-                        toggleAudioOutput()
+
+                    if !showsError {
+                        LivestreamButton(
+                            imageName: !muted
+                                ? "speaker.wave.2.fill"
+                                : "speaker.slash.fill"
+                        ) {
+                            toggleAudioOutput()
+                        }
                     }
-                    LivestreamButton(imageName: "viewfinder") {
-                        fullScreen.toggle()
+
+                    if !showsError {
+                        LivestreamButton(imageName: "viewfinder") {
+                            fullScreen.toggle()
+                        }
                     }
+
                     if showsLeaveCallButton {
                         LivestreamButton(
                             imageName: "phone.down.fill"
