@@ -143,26 +143,112 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(subject.isRecoverable(error))
     }
 
-    // MARK: - innermost
+    // MARK: - failure
 
-    func test_innermost_withoutAnError_isNil() {
-        XCTAssertNil(subject.innermost(of: nil))
+    func test_failure_withoutAnError_isNil() {
+        XCTAssertNil(subject.failure(of: nil))
     }
 
-    func test_innermost_withoutAnUnderlyingError_isTheError() {
-        let error = makeError(NSURLErrorDomain, -1100)
+    func test_failure_mapsEachKnownCodeToItsReadableName() {
+        let table: [(String, Int, String)] = [
+            (NSURLErrorDomain, -1000, "IO_UNSPECIFIED"),
+            (NSURLErrorDomain, -1001, "IO_NETWORK_CONNECTION_TIMEOUT"),
+            (NSURLErrorDomain, -1002, "PARSING_MANIFEST_MALFORMED"),
+            (NSURLErrorDomain, -1003, "IO_NETWORK_CONNECTION_FAILED"),
+            (NSURLErrorDomain, -1004, "IO_NETWORK_CONNECTION_FAILED"),
+            (NSURLErrorDomain, -1005, "IO_NETWORK_CONNECTION_FAILED"),
+            (NSURLErrorDomain, -1006, "IO_NETWORK_CONNECTION_FAILED"),
+            (NSURLErrorDomain, -1008, "IO_BAD_HTTP_STATUS"),
+            (NSURLErrorDomain, -1009, "IO_NETWORK_CONNECTION_FAILED"),
+            (NSURLErrorDomain, -1013, "IO_BAD_HTTP_STATUS"),
+            (NSURLErrorDomain, -1100, "IO_FILE_NOT_FOUND"),
+            (NSURLErrorDomain, -1102, "IO_BAD_HTTP_STATUS"),
+            (NSURLErrorDomain, -1200, "IO_NETWORK_CONNECTION_FAILED"),
+            (NSURLErrorDomain, -1202, "IO_NETWORK_CONNECTION_FAILED"),
+            ("CoreMediaErrorDomain", -16190, "PARSING_MANIFEST_MALFORMED"),
+            ("CoreMediaErrorDomain", -12887, "PARSING_MANIFEST_MALFORMED"),
+            ("CoreMediaErrorDomain", -12646, "PARSING_MANIFEST_MALFORMED"),
+            ("CoreMediaErrorDomain", -12641, "PARSING_MANIFEST_MALFORMED"),
+            ("CoreMediaErrorDomain", -12888, "IO_UNSPECIFIED"),
+            ("CoreMediaErrorDomain", -12642, "IO_UNSPECIFIED"),
+            ("CoreMediaErrorDomain", -16840, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -16845, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -16846, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -16847, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -16848, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -16849, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -16850, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -12661, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -12660, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -12937, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -12938, "IO_BAD_HTTP_STATUS"),
+            ("CoreMediaErrorDomain", -16839, "IO_NETWORK_CONNECTION_TIMEOUT"),
+            ("CoreMediaErrorDomain", -12645, "IO_NETWORK_CONNECTION_TIMEOUT"),
+            ("CoreMediaErrorDomain", -12889, "IO_NETWORK_CONNECTION_TIMEOUT"),
+            ("CoreMediaErrorDomain", -12875, "IO_NETWORK_CONNECTION_TIMEOUT"),
+            ("CoreMediaErrorDomain", -12971, "PARSING_CONTAINER_MALFORMED"),
+            ("CoreMediaErrorDomain", -12848, "PARSING_CONTAINER_MALFORMED"),
+            ("CoreMediaErrorDomain", -12847, "DECODING_FORMAT_UNSUPPORTED"),
+            ("AVFoundationErrorDomain", -11864, "DECODING_FORMAT_UNSUPPORTED"),
+            ("AVFoundationErrorDomain", -11855, "DECODING_FAILED"),
+            ("AVFoundationErrorDomain", -11848, "DECODING_FORMAT_EXCEEDS_CAPABILITIES"),
+            ("AVFoundationErrorDomain", -11833, "DECODING_FORMAT_UNSUPPORTED"),
+            ("AVFoundationErrorDomain", -11829, "PARSING_CONTAINER_MALFORMED"),
+            ("AVFoundationErrorDomain", -11828, "DECODING_FORMAT_UNSUPPORTED"),
+            ("AVFoundationErrorDomain", -11821, "DECODING_FAILED"),
+            ("AVFoundationErrorDomain", -11866, "IO_UNSPECIFIED")
+        ]
+        for (domain, code, name) in table {
+            let failure = subject.failure(of: NSError(domain: domain, code: code))
 
-        XCTAssertEqual(subject.innermost(of: error), error)
+            XCTAssertEqual(failure?.code, name, "\(domain) \(code)")
+            XCTAssertEqual(failure?.nativeCode, "\(domain) \(code)")
+        }
     }
 
-    func test_innermost_withAChain_isTheDeepestError() {
-        let deepest = makeError("CoreMediaErrorDomain", -16190)
+    func test_failure_withAnUnknownCode_isUnspecifiedWithTheNativeCode() {
+        let failure = subject.failure(of: NSError(domain: "SomethingElse", code: 7))
+
+        XCTAssertEqual(failure?.code, "UNSPECIFIED")
+        XCTAssertEqual(failure?.nativeCode, "SomethingElse 7")
+    }
+
+    func test_failure_withAChain_hasTheInnermostNativeCodeAndItsName() {
+        // Observed on iOS 27: a 404 on the playlist.
         let error = makeError(
-            "AVFoundationErrorDomain", -11800,
-            underlying: makeError(NSURLErrorDomain, -1100, underlying: deepest)
+            NSURLErrorDomain, -1100,
+            underlying: makeError("CoreMediaErrorDomain", -12938)
         )
 
-        XCTAssertEqual(subject.innermost(of: error), deepest)
+        let failure = subject.failure(of: error)
+
+        XCTAssertEqual(failure?.code, "IO_BAD_HTTP_STATUS")
+        XCTAssertEqual(failure?.nativeCode, "CoreMediaErrorDomain -12938")
+    }
+
+    func test_failure_withAnUnknownCause_usesTheNearestKnownName() {
+        let error = makeError(
+            NSURLErrorDomain, -1005,
+            underlying: makeError("CoreMediaErrorDomain", 4242)
+        )
+
+        let failure = subject.failure(of: error)
+
+        XCTAssertEqual(failure?.code, "IO_NETWORK_CONNECTION_FAILED")
+        XCTAssertEqual(failure?.nativeCode, "CoreMediaErrorDomain 4242")
+    }
+
+    func test_failure_ofAnOSStatusError_isNamedLikeCoreMedia() {
+        let failure = subject.failure(of: NSError(domain: "NSOSStatusErrorDomain", code: -16190))
+
+        XCTAssertEqual(failure?.code, "PARSING_MANIFEST_MALFORMED")
+        XCTAssertEqual(failure?.nativeCode, "NSOSStatusErrorDomain -16190")
+    }
+
+    func test_failure_capsTheNativeCode() {
+        let failure = subject.failure(of: NSError(domain: String(repeating: "d", count: 200), code: 2))
+
+        XCTAssertEqual(failure?.nativeCode.count, 128)
     }
 
     // MARK: - loggedError

@@ -26,7 +26,7 @@ final class HLSPlaylistInspector_Tests: XCTestCase, @unchecked Sendable {
     func test_code_withAnEmptyBody_isEmptyPlaylist() async {
         let code = await subject.code(for: url)
 
-        XCTAssertEqual(code, "empty_playlist")
+        XCTAssertEqual(code, "PARSING_MANIFEST_MALFORMED")
     }
 
     func test_code_withABodyThatIsNotAPlaylist_isPlaylistParse() async {
@@ -34,7 +34,7 @@ final class HLSPlaylistInspector_Tests: XCTestCase, @unchecked Sendable {
 
         let code = await subject.code(for: url)
 
-        XCTAssertEqual(code, "playlist_parse")
+        XCTAssertEqual(code, "PARSING_MANIFEST_MALFORMED")
     }
 
     func test_code_withAPlaylist_isNil() async {
