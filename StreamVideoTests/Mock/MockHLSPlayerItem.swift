@@ -17,6 +17,8 @@ final class MockHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
     nonisolated(unsafe) var bitrate: Double = 0
     /// The access log events. They replace the one that `bitrate` makes.
     nonisolated(unsafe) var accessLogEvents: [MockHLSAccessLogEvent] = []
+    /// The events of the error log. An empty list has no log.
+    nonisolated(unsafe) var errorLogEvents: [AVPlayerItemErrorLogEvent] = []
     private nonisolated(unsafe) var stubbedStatus: AVPlayerItem.Status = .unknown
     private nonisolated(unsafe) var stubbedError: Error?
 
@@ -38,6 +40,10 @@ final class MockHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
         return MockHLSAccessLog.make(events: [MockHLSAccessLogEvent.make(bitrate: bitrate)])
     }
 
+    override nonisolated func errorLog() -> AVPlayerItemErrorLog? {
+        errorLogEvents.isEmpty ? nil : MockHLSErrorLog.make(events: errorLogEvents)
+    }
+
     override nonisolated var status: AVPlayerItem.Status { stubbedStatus }
 
     override nonisolated var error: Error? { stubbedError }
@@ -57,5 +63,11 @@ final class MockHLSPlayerItem: AVPlayerItem, @unchecked Sendable {
         stubbedStatus = .failed
         didChangeValue(forKey: "status")
         didChangeValue(forKey: "error")
+    }
+
+    /// Logs an error and posts the notification of a new log entry.
+    nonisolated func log(domain: String, code: Int) {
+        errorLogEvents.append(MockHLSErrorLogEvent.make(domain: domain, code: code))
+        NotificationCenter.default.post(name: .AVPlayerItemNewErrorLogEntry, object: self)
     }
 }

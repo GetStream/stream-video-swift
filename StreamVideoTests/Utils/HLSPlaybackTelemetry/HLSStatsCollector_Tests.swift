@@ -231,6 +231,45 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(result.errorCode?.count, 128)
     }
 
+    func test_errorLogEntry_whileLoading_reportsTheLoggedCode() async throws {
+        player.stubbedItem = item
+        await subject.startObservingPlayer()
+
+        item.log(domain: "CoreMediaErrorDomain", code: -12887)
+        item.log(domain: "CoreMediaErrorDomain", code: -12887)
+        let result = try await stopped()
+
+        XCTAssertEqual(result.errorCode, "CoreMediaErrorDomain -12887")
+        XCTAssertEqual(result.events.map(\.type), ["error"])
+        XCTAssertEqual(result.events.first?.data, ["code": .string("CoreMediaErrorDomain -12887")])
+    }
+
+    func test_errorLogEntry_afterTheItemIsReady_isIgnored() async throws {
+        player.stubbedItem = item
+        await subject.startObservingPlayer()
+        item.simulate(status: .readyToPlay)
+
+        item.log(domain: "CoreMediaErrorDomain", code: -12938)
+        let result = try await stopped()
+
+        XCTAssertNil(result.errorCode)
+        XCTAssertTrue(result.events.isEmpty)
+    }
+
+    func test_errorLogEntry_ofAnotherItem_isIgnored() async throws {
+        player.stubbedItem = item
+        await subject.startObservingPlayer()
+
+        // The item initializer runs on the main actor.
+        await MainActor.run {
+            MockHLSPlayerItem(url: URL(string: "https://example.com/other.m3u8")!)
+                .log(domain: "CoreMediaErrorDomain", code: -12887)
+        }
+        let result = try await stopped()
+
+        XCTAssertNil(result.errorCode)
+    }
+
     func test_itemFailsToPlayToEnd_reportsTheErrorOnStop() async throws {
         player.stubbedItem = item
         await subject.startObservingPlayer()
