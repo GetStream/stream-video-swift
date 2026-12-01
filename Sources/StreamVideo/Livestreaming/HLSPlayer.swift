@@ -77,7 +77,6 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// or nil.
     var onGiveUp: ((String?) -> Void)?
     private var reloadCount = 0
-    private let errorClassifier = HLSPlaybackErrorClassifier()
     /// Fetches the playlist of a hang. Tests replace it.
     var playlistInspector = HLSPlaylistInspector()
     /// Whether the player stalled and has not recovered. See
@@ -157,7 +156,8 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                 guard let self else { return }
                 switch status {
                 case .failed:
-                    guard errorClassifier.isRecoverable(currentItem?.error) else {
+                    let failure = currentItem?.error.map(HLSPlaybackError.init)
+                    guard failure?.isFatal != true else {
                         log.warning("HLS stream failed and loading it again cannot fix it. Giving up.")
                         giveUp()
                         return
@@ -194,7 +194,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
                     (notification.object as? AVPlayerItem) === currentItem,
                     let error = notification
                     .userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error,
-                    !errorClassifier.isRecoverable(error)
+                    HLSPlaybackError(error).isFatal
                 else { return }
                 log.warning("HLS playback failed and loading it again cannot fix it. Giving up.")
                 giveUp()
@@ -223,10 +223,9 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// - Returns: Whether the player gave up.
     @discardableResult
     private func giveUpOnLoggedError() -> Bool {
-        guard
-            let error = errorClassifier.loggedError(of: currentItem),
-            !errorClassifier.isRecoverable(error)
-        else { return false }
+        guard HLSPlaybackError(latestLogOf: currentItem)?.isFatal == true else {
+            return false
+        }
         log.warning("HLS stream logged an error that loading it again cannot fix. Giving up.")
         giveUp()
         return true
@@ -257,10 +256,10 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             // ready item cancels it.
             if
                 currentItem?.status == .unknown,
-                let code = await playlistInspector.code(for: url) {
+                let failure = await playlistInspector.failure(for: url) {
                 guard isCurrent(url) else { return }
-                log.warning("HLS playlist cannot play (\(code)). Giving up.")
-                giveUp(code: code)
+                log.warning("HLS playlist cannot play (\(failure.code)). Giving up.")
+                giveUp(code: failure.code)
                 return
             }
             guard isCurrent(url) else { return }

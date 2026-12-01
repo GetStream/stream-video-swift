@@ -7,21 +7,16 @@ import Foundation
 @testable import StreamVideo
 import XCTest
 
-final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
+final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
 
-    private let subject = HLSPlaybackErrorClassifier()
     private let url = URL(string: "https://example.com/live.m3u8")!
 
     // MARK: - recoverable
 
-    func test_noError_isRecoverable() {
-        XCTAssertTrue(subject.isRecoverable(nil))
-    }
-
     func test_networkErrors_areRecoverable() {
         for code in [-1001, -1003, -1004, -1005, -1009] {
             XCTAssertTrue(
-                subject.isRecoverable(NSError(domain: NSURLErrorDomain, code: code)),
+                isRecoverable(NSError(domain: NSURLErrorDomain, code: code)),
                 "NSURLErrorDomain \(code)"
             )
         }
@@ -34,7 +29,7 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             underlying: makeError("CoreMediaErrorDomain", -12938)
         )
 
-        XCTAssertTrue(subject.isRecoverable(error))
+        XCTAssertTrue(isRecoverable(error))
     }
 
     func test_playlistWithoutSegments_isRecoverable() {
@@ -45,28 +40,28 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             underlying: makeError("CoreMediaErrorDomain", -12888)
         )
 
-        XCTAssertTrue(subject.isRecoverable(error))
+        XCTAssertTrue(isRecoverable(error))
     }
 
     func test_serverAndTimeoutErrors_areRecoverable() {
         for code in [-16846, -16847, -16848, -16849, -16850, -12661, -12645, -12889, -12875, -16839] {
             XCTAssertTrue(
-                subject.isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: code)),
+                isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: code)),
                 "CoreMediaErrorDomain \(code)"
             )
         }
     }
 
     func test_unknownError_isRecoverable() {
-        XCTAssertTrue(subject.isRecoverable(NSError(domain: "AVFoundationErrorDomain", code: -11800)))
-        XCTAssertTrue(subject.isRecoverable(NSError(domain: "SomethingElse", code: 1)))
+        XCTAssertTrue(isRecoverable(NSError(domain: "AVFoundationErrorDomain", code: -11800)))
+        XCTAssertTrue(isRecoverable(NSError(domain: "SomethingElse", code: 1)))
     }
 
     // MARK: - not recoverable
 
     func test_malformedPlaylist_isNotRecoverable() {
         // Observed on iOS 27: a playlist that has `#EXTM3U` and no tags.
-        XCTAssertFalse(subject.isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -16190)))
+        XCTAssertFalse(isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -16190)))
     }
 
     func test_playlistThatIsNotAPlaylist_isNotRecoverable() {
@@ -76,12 +71,12 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             underlying: makeError("CoreMediaErrorDomain", -1002)
         )
 
-        XCTAssertFalse(subject.isRecoverable(error))
+        XCTAssertFalse(isRecoverable(error))
     }
 
     func test_invalidURLs_areNotRecoverable() {
-        XCTAssertFalse(subject.isRecoverable(NSError(domain: NSURLErrorDomain, code: -1000)))
-        XCTAssertFalse(subject.isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12641)))
+        XCTAssertFalse(isRecoverable(NSError(domain: NSURLErrorDomain, code: -1000)))
+        XCTAssertFalse(isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12641)))
     }
 
     func test_authorizationErrors_areNotRecoverable() {
@@ -90,12 +85,12 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             ("CoreMediaErrorDomain", -16840), ("CoreMediaErrorDomain", -12937),
             ("CoreMediaErrorDomain", -12660)
         ] {
-            XCTAssertFalse(subject.isRecoverable(NSError(domain: domain, code: code)), "\(domain) \(code)")
+            XCTAssertFalse(isRecoverable(NSError(domain: domain, code: code)), "\(domain) \(code)")
         }
     }
 
     func test_untrustedCertificate_isNotRecoverable() {
-        XCTAssertFalse(subject.isRecoverable(NSError(domain: NSURLErrorDomain, code: -1202)))
+        XCTAssertFalse(isRecoverable(NSError(domain: NSURLErrorDomain, code: -1202)))
     }
 
     func test_unsupportedOrCorruptMedia_isNotRecoverable() {
@@ -106,18 +101,18 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             ("AVFoundationErrorDomain", -11833), ("AVFoundationErrorDomain", -11848),
             ("AVFoundationErrorDomain", -11855), ("AVFoundationErrorDomain", -11821)
         ] {
-            XCTAssertFalse(subject.isRecoverable(NSError(domain: domain, code: code)), "\(domain) \(code)")
+            XCTAssertFalse(isRecoverable(NSError(domain: domain, code: code)), "\(domain) \(code)")
         }
     }
 
     func test_emptyPlaylist_isNotRecoverable() {
         // Observed on iOS 27: a variant playlist with an empty body.
-        XCTAssertFalse(subject.isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12887)))
+        XCTAssertFalse(isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12887)))
     }
 
     func test_playlistParseError_isNotRecoverable() {
         // Observed on iOS 27: a variant playlist that is not a playlist.
-        XCTAssertFalse(subject.isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12646)))
+        XCTAssertFalse(isRecoverable(NSError(domain: "CoreMediaErrorDomain", code: -12646)))
     }
 
     // MARK: - the underlying chain
@@ -128,7 +123,7 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             underlying: makeError("NSOSStatusErrorDomain", -16190)
         )
 
-        XCTAssertFalse(subject.isRecoverable(error))
+        XCTAssertFalse(isRecoverable(error))
     }
 
     func test_terminalCauseTwoLevelsDown_isNotRecoverable() {
@@ -140,16 +135,12 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             )
         )
 
-        XCTAssertFalse(subject.isRecoverable(error))
+        XCTAssertFalse(isRecoverable(error))
     }
 
-    // MARK: - failure
+    // MARK: - code and native code
 
-    func test_failure_withoutAnError_isNil() {
-        XCTAssertNil(subject.failure(of: nil))
-    }
-
-    func test_failure_mapsEachKnownCodeToItsReadableName() {
+    func test_error_mapsEachKnownCodeToItsReadableName() {
         let table: [(String, Int, String)] = [
             (NSURLErrorDomain, -1000, "IO_UNSPECIFIED"),
             (NSURLErrorDomain, -1001, "IO_NETWORK_CONNECTION_TIMEOUT"),
@@ -199,82 +190,104 @@ final class HLSPlaybackErrorClassifier_Tests: XCTestCase, @unchecked Sendable {
             ("AVFoundationErrorDomain", -11866, "IO_UNSPECIFIED")
         ]
         for (domain, code, name) in table {
-            let failure = subject.failure(of: NSError(domain: domain, code: code))
+            let failure = HLSPlaybackError(NSError(domain: domain, code: code))
 
-            XCTAssertEqual(failure?.code, name, "\(domain) \(code)")
-            XCTAssertEqual(failure?.nativeCode, "\(domain) \(code)")
+            XCTAssertEqual(failure.code, name, "\(domain) \(code)")
+            XCTAssertEqual(failure.nativeCode, "\(domain) \(code)")
         }
     }
 
-    func test_failure_withAnUnknownCode_isUnspecifiedWithTheNativeCode() {
-        let failure = subject.failure(of: NSError(domain: "SomethingElse", code: 7))
+    func test_error_withAnUnknownCode_isUnspecifiedWithTheNativeCode() {
+        let failure = HLSPlaybackError(NSError(domain: "SomethingElse", code: 7))
 
-        XCTAssertEqual(failure?.code, "UNSPECIFIED")
-        XCTAssertEqual(failure?.nativeCode, "SomethingElse 7")
+        XCTAssertEqual(failure.code, "UNSPECIFIED")
+        XCTAssertEqual(failure.nativeCode, "SomethingElse 7")
     }
 
-    func test_failure_withAChain_hasTheInnermostNativeCodeAndItsName() {
+    func test_error_withAChain_hasTheInnermostNativeCodeAndItsName() {
         // Observed on iOS 27: a 404 on the playlist.
         let error = makeError(
             NSURLErrorDomain, -1100,
             underlying: makeError("CoreMediaErrorDomain", -12938)
         )
 
-        let failure = subject.failure(of: error)
+        let failure = HLSPlaybackError(error)
 
-        XCTAssertEqual(failure?.code, "IO_BAD_HTTP_STATUS")
-        XCTAssertEqual(failure?.nativeCode, "CoreMediaErrorDomain -12938")
+        XCTAssertEqual(failure.code, "IO_BAD_HTTP_STATUS")
+        XCTAssertEqual(failure.nativeCode, "CoreMediaErrorDomain -12938")
     }
 
-    func test_failure_withAnUnknownCause_usesTheNearestKnownName() {
+    func test_error_withAnUnknownCause_usesTheNearestKnownName() {
         let error = makeError(
             NSURLErrorDomain, -1005,
             underlying: makeError("CoreMediaErrorDomain", 4242)
         )
 
-        let failure = subject.failure(of: error)
+        let failure = HLSPlaybackError(error)
 
-        XCTAssertEqual(failure?.code, "IO_NETWORK_CONNECTION_FAILED")
-        XCTAssertEqual(failure?.nativeCode, "CoreMediaErrorDomain 4242")
+        XCTAssertEqual(failure.code, "IO_NETWORK_CONNECTION_FAILED")
+        XCTAssertEqual(failure.nativeCode, "CoreMediaErrorDomain 4242")
     }
 
-    func test_failure_ofAnOSStatusError_isNamedLikeCoreMedia() {
-        let failure = subject.failure(of: NSError(domain: "NSOSStatusErrorDomain", code: -16190))
+    func test_error_ofAnOSStatusError_isNamedLikeCoreMedia() {
+        let failure = HLSPlaybackError(NSError(domain: "NSOSStatusErrorDomain", code: -16190))
 
-        XCTAssertEqual(failure?.code, "PARSING_MANIFEST_MALFORMED")
-        XCTAssertEqual(failure?.nativeCode, "NSOSStatusErrorDomain -16190")
+        XCTAssertEqual(failure.code, "PARSING_MANIFEST_MALFORMED")
+        XCTAssertEqual(failure.nativeCode, "NSOSStatusErrorDomain -16190")
     }
 
-    func test_failure_capsTheNativeCode() {
-        let failure = subject.failure(of: NSError(domain: String(repeating: "d", count: 200), code: 2))
+    func test_error_capsTheNativeCode() {
+        let failure = HLSPlaybackError(NSError(domain: String(repeating: "d", count: 200), code: 2))
 
-        XCTAssertEqual(failure?.nativeCode.count, 128)
+        XCTAssertEqual(failure.nativeCode?.count, 128)
     }
 
-    // MARK: - loggedError
+    func test_equality_comparesTheWholeChain() {
+        let error = HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -12938)))
 
-    func test_loggedError_withoutAnItem_isNil() {
-        XCTAssertNil(subject.loggedError(of: nil))
+        XCTAssertEqual(error, HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -12938))))
+        XCTAssertNotEqual(error, HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -16849))))
+        XCTAssertNotEqual(error, HLSPlaybackError(makeError(NSURLErrorDomain, -1100)))
+        XCTAssertNotEqual(error, HLSPlaybackError(code: "IO_BAD_HTTP_STATUS"))
     }
 
-    func test_loggedError_withoutALog_isNil() {
-        XCTAssertNil(subject.loggedError(of: FailableHLSPlayerItem(url: url)))
+    // MARK: - our own failures
+
+    func test_ownFailure_hasItsCodeAndNoNativeCode() {
+        let error = HLSPlaybackError(code: "LOAD_TIMEOUT")
+
+        XCTAssertEqual(error.code, "LOAD_TIMEOUT")
+        XCTAssertNil(error.nativeCode)
+        XCTAssertFalse(error.isFatal)
     }
 
-    func test_loggedError_isTheLatestEventOfTheLog() {
+    // MARK: - the latest error log entry
+
+    func test_latestLog_withoutAnItem_isNil() {
+        XCTAssertNil(HLSPlaybackError(latestLogOf: nil))
+    }
+
+    func test_latestLog_withoutALog_isNil() {
+        XCTAssertNil(HLSPlaybackError(latestLogOf: FailableHLSPlayerItem(url: url)))
+    }
+
+    func test_latestLog_isTheLatestEventOfTheLog() {
         let item = FailableHLSPlayerItem(url: url)
         item.errorLogEvents = [
             MockHLSErrorLogEvent.make(domain: NSURLErrorDomain, code: -1005),
             MockHLSErrorLogEvent.make(domain: "CoreMediaErrorDomain", code: -12887)
         ]
 
-        let error = subject.loggedError(of: item)
+        let error = HLSPlaybackError(latestLogOf: item)
 
-        XCTAssertEqual(error?.domain, "CoreMediaErrorDomain")
-        XCTAssertEqual(error?.code, -12887)
+        XCTAssertEqual(error?.nativeCode, "CoreMediaErrorDomain -12887")
     }
 
     // MARK: - Private Helpers
+
+    private func isRecoverable(_ error: Error) -> Bool {
+        !HLSPlaybackError(error).isFatal
+    }
 
     private func makeError(_ domain: String, _ code: Int, underlying: Error? = nil) -> NSError {
         NSError(

@@ -2,32 +2,19 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
-import AVFoundation
 import Foundation
 
-/// Classifies the playback errors of an HLS stream.
-///
-/// It tells whether loading the stream again can fix an error, and it names
-/// the error like Android's ExoPlayer does, so the stats of both platforms
-/// share their codes.
-///
-/// `AVPlayerItem.error` is often a generic `AVFoundationErrorDomain` error.
-/// The cause sits in `NSUnderlyingErrorKey`, so the classifier checks the
-/// whole chain. An error is not recoverable when one error in the chain is a
-/// known terminal one. Any other error is recoverable, and the attempt cap of
-/// the player bounds it.
-///
-/// The readable code is the name of `PlaybackException.errorCodeName`
-/// without the `ERROR_CODE_` prefix. The classifier names the innermost
-/// error that it knows, and `UNSPECIFIED` when it knows none.
+/// The known codes of the AVFoundation errors of an HLS stream, with the
+/// readable name of each one and whether loading again cannot fix it.
 ///
 /// The codes come from observed iOS 27 errors, and from the Bitmovin iOS
-/// error code table. Apple documents no table for the HLS codes.
-final class HLSPlaybackErrorClassifier {
+/// error code table. Apple documents no table for the HLS codes. The names
+/// are the names of Android's ExoPlayer `PlaybackException`, without the
+/// `ERROR_CODE_` prefix.
+final class HLSPlaybackErrorCodes {
 
-    /// The known codes by domain. `NSOSStatusErrorDomain` carries the
-    /// CoreMedia codes too, so both share one entry. A terminal error can
-    /// never succeed on a new load.
+    /// The known codes by domain. A terminal error can never succeed on a new
+    /// load.
     private let known: [String: [Int: (name: String, isTerminal: Bool)]] = [
         NSURLErrorDomain: [
             -1000: ("IO_UNSPECIFIED", true), // Malformed URL.
@@ -89,51 +76,10 @@ final class HLSPlaybackErrorClassifier {
         ]
     ]
 
-    /// Whether a new load of the same stream can succeed. A missing error
-    /// is recoverable.
-    func isRecoverable(_ error: Error?) -> Bool {
-        !chain(of: error).contains { entry(of: $0)?.isTerminal == true }
-    }
-
-    /// The readable code of a failure, and the native code of its innermost
-    /// error, as `"<domain> <code>"`. Nil for a missing error.
-    func failure(of error: Error?) -> (code: String, nativeCode: String)? {
-        let chain = chain(of: error)
-        guard let innermost = chain.last else { return nil }
-        let name = chain.reversed().lazy.compactMap { self.entry(of: $0)?.name }.first
-        return (
-            name ?? "UNSPECIFIED",
-            String("\(innermost.domain) \(innermost.code)".prefix(128))
-        )
-    }
-
-    /// The error of the latest error log event of the item, if any.
-    ///
-    /// A load that hangs, for example on a playlist with an empty body, never
-    /// fails the item: its status stays unknown. AVFoundation only logs the
-    /// error, and the log is the only signal.
-    func loggedError(of item: AVPlayerItem?) -> NSError? {
-        guard let event = item?.errorLog()?.events.last else { return nil }
-        return NSError(domain: event.errorDomain, code: event.errorStatusCode)
-    }
-
-    // MARK: - Private Helpers
-
-    /// The error, then each `NSUnderlyingErrorKey` error below it.
-    private func chain(of error: Error?) -> [NSError] {
-        var chain: [NSError] = []
-        var current = error as NSError?
-        while let nsError = current {
-            chain.append(nsError)
-            current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
-        }
-        return chain
-    }
-
-    private func entry(of error: NSError) -> (name: String, isTerminal: Bool)? {
-        let domain = error.domain == "NSOSStatusErrorDomain"
-            ? "CoreMediaErrorDomain"
-            : error.domain
-        return known[domain]?[error.code]
+    /// The name and the choice of a code. `NSOSStatusErrorDomain` carries the
+    /// CoreMedia codes too, so both domains share the entries.
+    func entry(domain: String, code: Int) -> (name: String, isTerminal: Bool)? {
+        let domain = domain == "NSOSStatusErrorDomain" ? "CoreMediaErrorDomain" : domain
+        return known[domain]?[code]
     }
 }
