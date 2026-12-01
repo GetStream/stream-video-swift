@@ -11,7 +11,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
     /// - Parameters:
     ///   - context: The context for the connecting stage.
     ///   - ring: A Boolean indicating whether to ring the other participants.
-    ///   - enableHlsPlayback: Whether the first join opts in to HLS playback.
+    ///   - enableHLSPlayback: Whether the first join opts in to HLS playback.
     /// - Returns: A `ConnectingStage` instance representing the connecting
     ///   state of the WebRTC coordinator.
     /// - Important: Rejoining transitions ignore ringing side effects.
@@ -22,7 +22,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
         options: CreateCallOptions?,
         ring: Bool,
         notify: Bool,
-        enableHlsPlayback: Bool = false
+        enableHLSPlayback: Bool = false
     ) -> WebRTCCoordinator.StateMachine.Stage {
         ConnectingStage(
             context,
@@ -30,7 +30,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
             options: options,
             ring: ring,
             notify: notify,
-            enableHlsPlayback: enableHlsPlayback
+            enableHLSPlayback: enableHLSPlayback
         )
     }
 }
@@ -48,7 +48,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
         let notify: Bool
         /// Whether the first join opts in to HLS playback. A rejoin never
         /// does.
-        let enableHlsPlayback: Bool
+        let enableHLSPlayback: Bool
 
         private let disposableBag = DisposableBag()
 
@@ -62,13 +62,13 @@ extension WebRTCCoordinator.StateMachine.Stage {
             options: CreateCallOptions?,
             ring: Bool,
             notify: Bool,
-            enableHlsPlayback: Bool = false
+            enableHLSPlayback: Bool = false
         ) {
             self.create = create
             self.options = options
             self.ring = ring
             self.notify = notify
-            self.enableHlsPlayback = enableHlsPlayback
+            self.enableHLSPlayback = enableHLSPlayback
             super.init(id: .connecting, context: context)
         }
 
@@ -98,7 +98,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
                     notify: notify,
                     options: options,
                     updateSession: false,
-                    declaresPlaybackCapabilities: enableHlsPlayback,
+                    declaresPlaybackCapabilities: enableHLSPlayback,
                     onErrorDisconnect: false
                 )
                 return self

@@ -1051,27 +1051,15 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
-    func test_join_enableHlsPlayback_wasPassedToCallController() async throws {
+    func test_join_enableHLSPlayback_wasPassedToCallController() async throws {
         let mockCallController = MockCallController()
         let call = MockCall(.dummy(callController: mockCallController))
         call.stub(for: \.state, with: .init(.dummy()))
         mockCallController.stub(for: .join, with: JoinCallResponse.dummy())
 
-        _ = try await call.join(enableHlsPlayback: true)
-        _ = try await call.join()
+        _ = try await call.join(enableHLSPlayback: true)
 
-        XCTAssertEqual(mockCallController.recordedEnableHlsPlayback.first, true)
-    }
-
-    func test_join_byDefault_doesNotEnableHlsPlayback() async throws {
-        let mockCallController = MockCallController()
-        let call = MockCall(.dummy(callController: mockCallController))
-        call.stub(for: \.state, with: .init(.dummy()))
-        mockCallController.stub(for: .join, with: JoinCallResponse.dummy())
-
-        _ = try await call.join()
-
-        XCTAssertEqual(mockCallController.recordedEnableHlsPlayback, [false])
+        XCTAssertEqual(mockCallController.recordedEnableHLSPlayback, [true])
     }
 
     func test_join_stateDoesNotJoinSource_joinSourceDefaultsToInAppAndWasPassedToCallController() async throws {

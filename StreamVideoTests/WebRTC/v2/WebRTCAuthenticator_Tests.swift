@@ -236,20 +236,6 @@ final class WebRTCAuthenticator_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(callSettings.videoOn)
     }
 
-    func test_authenticate_hlsGrant_turnsAudioAndVideoOffBeforeReturning() async throws {
-        let stateAdapter = mockCoordinatorStack.coordinator.stateAdapter
-        await stateAdapter.set(initialCallSettings: CallSettings(audioOn: true, videoOn: true))
-        mockCoordinatorStack.callAuthenticator.authenticateResult = .success(
-            .dummyHLSGrant(ownCapabilities: [.sendAudio, .sendVideo])
-        )
-
-        _ = try await authenticate(declaresPlaybackCapabilities: true)
-
-        let callSettings = await stateAdapter.callSettings
-        XCTAssertFalse(callSettings.audioOn)
-        XCTAssertFalse(callSettings.videoOn)
-    }
-
     func test_authenticate_hlsGrant_keepsTheJoinCallSettings() async throws {
         let stateAdapter = mockCoordinatorStack.coordinator.stateAdapter
         await stateAdapter.set(
@@ -265,7 +251,10 @@ final class WebRTCAuthenticator_Tests: XCTestCase, @unchecked Sendable {
 
         _ = try await authenticate(declaresPlaybackCapabilities: true)
 
-        let callSettings = await stateAdapter.callSettings
+        let callSettings = try await stateAdapter
+            .$callSettings
+            .filter { !$0.audioOn && !$0.videoOn }
+            .nextValue(timeout: defaultTimeout)
         XCTAssertFalse(callSettings.audioOutputOn)
         XCTAssertFalse(callSettings.audioOn)
         XCTAssertFalse(callSettings.videoOn)

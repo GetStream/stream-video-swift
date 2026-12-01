@@ -163,7 +163,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ///  - notify: whether the participants should be notified about the call.
     ///  - callSettings: optional call settings.
     ///  - policy: controls when the join request is considered complete.
-    ///  - enableHlsPlayback: Whether the viewer opts in to HLS playback. When
+    ///  - enableHLSPlayback: Whether the viewer opts in to HLS playback. When
     ///    `true`, the first join tells the backend that the client can play
     ///    HLS, and the backend may send the viewer to HLS instead of WebRTC.
     ///    A rejoin or a migration never opts in again. The default is `false`.
@@ -181,7 +181,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         notify: Bool = false,
         callSettings: CallSettings? = nil,
         policy: WebRTCJoinPolicy = .default,
-        enableHlsPlayback: Bool = false,
+        enableHLSPlayback: Bool = false,
         joinInterceptor: CallJoinIntercepting? = nil
     ) async throws -> JoinCallResponse {
         if ring {
@@ -256,7 +256,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
                                 source: joinSource,
                                 deliverySubject: deliverySubject,
                                 policy: policy,
-                                enableHlsPlayback: enableHlsPlayback,
+                                enableHLSPlayback: enableHLSPlayback,
                                 joinInterceptor: joinInterceptor
                             )
                         )

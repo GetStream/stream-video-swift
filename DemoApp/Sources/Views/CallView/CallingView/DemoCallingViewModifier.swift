@@ -102,7 +102,7 @@ struct DemoCallingViewModifier: ViewModifier {
                         callType: callType,
                         callId: callId,
                         encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
-                        enableHlsPlayback: callType == .livestream
+                        enableHLSPlayback: callType == .livestream
                     )
                 }.result
             } catch {

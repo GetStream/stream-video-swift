@@ -81,8 +81,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - showParticipantCount: Whether to show the count of participants. Defaults to `true`.
     ///   - joinPolicy: The policy dictating how users join the livestream. Defaults to `.auto`.
     ///   - showsLeaveCallButton: Whether to show a button to leave the call. Defaults to `false`.
-    ///   - enableHLSPlayback: Whether the player opts in to HLS playback when it joins.
-    ///     The backend may then send the viewer to HLS. Defaults to `false`.
+    ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
+    ///     it joins. The backend may then send the viewer to HLS. Defaults to
+    ///     `false`.
     ///   - onFullScreenStateChange: A callback for fullscreen state changes.
     public init(
         viewFactory: Factory = DefaultViewFactory.shared,
@@ -413,7 +414,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 livestreamState = .joining
                 try await call.join(
                     callSettings: CallSettings(audioOn: false, videoOn: false),
-                    enableHlsPlayback: enableHLSPlayback
+                    enableHLSPlayback: enableHLSPlayback
                 )
                 livestreamState = call.state.backstage ? .backstage : .live
             } catch {

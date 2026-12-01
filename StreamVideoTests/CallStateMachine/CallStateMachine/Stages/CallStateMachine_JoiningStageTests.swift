@@ -116,7 +116,7 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         }
     }
 
-    func test_execute_enableHlsPlayback_wasPassedToCallController() async throws {
+    func test_execute_enableHLSPlayback_wasPassedToCallController() async throws {
         let context = Call.StateMachine.Stage.Context(
             call: call,
             input: .join(
@@ -128,18 +128,18 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
                     notify: false,
                     source: .inApp,
                     deliverySubject: .init(nil),
-                    enableHlsPlayback: true,
+                    enableHLSPlayback: true,
                     retryPolicy: .init(maxRetries: 0, delay: { _ in 0 })
                 )
             )
         )
 
         try await assertJoining(context, expectedTransition: .error) {
-            XCTAssertEqual(self.callController.recordedEnableHlsPlayback, [true])
+            XCTAssertEqual(self.callController.recordedEnableHLSPlayback, [true])
         }
     }
 
-    func test_execute_byDefault_doesNotEnableHlsPlayback() async throws {
+    func test_execute_byDefault_doesNotEnableHLSPlayback() async throws {
         let context = Call.StateMachine.Stage.Context(
             call: call,
             input: .join(
@@ -157,7 +157,7 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         )
 
         try await assertJoining(context, expectedTransition: .error) {
-            XCTAssertEqual(self.callController.recordedEnableHlsPlayback, [false])
+            XCTAssertEqual(self.callController.recordedEnableHLSPlayback, [false])
         }
     }
 

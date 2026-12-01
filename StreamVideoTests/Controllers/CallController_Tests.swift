@@ -544,14 +544,14 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(request.e2ee, true)
     }
 
-    func test_joinCall_withHlsPlaybackEnabled_declaresHlsInTheJoinRequest() async throws {
-        let request = try await fullJoinRequest(enableHlsPlayback: true)
+    func test_joinCall_withHLSPlaybackEnabled_declaresHlsInTheJoinRequest() async throws {
+        let request = try await fullJoinRequest(enableHLSPlayback: true)
 
         XCTAssertEqual(request.playbackCapabilities, ["hls"])
     }
 
     func test_joinCall_byDefault_doesNotDeclareHlsInTheJoinRequest() async throws {
-        let request = try await fullJoinRequest(enableHlsPlayback: false)
+        let request = try await fullJoinRequest(enableHLSPlayback: false)
 
         XCTAssertNil(request.playbackCapabilities)
     }
@@ -599,7 +599,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         let grant = JoinCallResponse.dummyHLSGrant()
         let (subject, stack) = makeHLSJoinSubject(response: grant)
 
-        let response = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
+        let response = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
 
         XCTAssertEqual(response, grant)
         XCTAssertEqual(stack.coordinator.stateMachine.currentStage.id, .hlsPlayback)
@@ -608,7 +608,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_joinCall_hlsGrant_doesNotConnectToSFUOrStartMedia() async throws {
         let (subject, stack) = makeHLSJoinSubject(response: .dummyHLSGrant())
 
-        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
 
         let stateAdapter = stack.coordinator.stateAdapter
         let sfuAdapter = await stateAdapter.sfuAdapter
@@ -631,7 +631,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             .dispatch(.setActiveSessionIdentifier("other-call"))
             .result()
         let (subject, stack) = makeHLSJoinSubject(response: .dummyHLSGrant())
-        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
 
         stack.coordinator.leave(reason: nil)
         await fulfillment { stack.coordinator.stateMachine.currentStage.id == .idle }
@@ -647,14 +647,14 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
         let call = Call.dummy(callController: subject)
 
-        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
 
         await fulfilmentInMainActor {
             !call.state.callSettings.audioOn && !call.state.callSettings.videoOn
         }
     }
 
-    func test_joinCall_withHlsPlaybackEnabled_afterAFailedFirstAttempt_declaresPlaybackCapabilitiesAgain() async throws {
+    func test_joinCall_withHLSPlaybackEnabled_afterAFailedFirstAttempt_declaresPlaybackCapabilitiesAgain() async throws {
         let stack = mockWebRTCCoordinatorFactory.mockCoordinatorStack
         let authenticator = stack.webRTCAuthenticator
         authenticator.stub(
@@ -665,7 +665,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         for _ in 0..<2 {
             stack.coordinator.stateMachine.currentStage.context.authenticator = authenticator
-            _ = try? await subject.joinCall(callSettings: nil, source: .inApp, enableHlsPlayback: true)
+            _ = try? await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
             await fulfillment { stack.coordinator.stateMachine.currentStage.id == .idle }
         }
 
@@ -760,6 +760,21 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         await enterStage(.hlsPlayback)
         await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    /// A republished `true` is not a new change of the call.
+    @MainActor
+    func test_hlsPlaybackStage_backstageRepublished_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.sendAudio], of: call)
+        call.state.backstage = true
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        call.state.backstage = true
+        await wait(for: 0.3)
 
         XCTAssertTrue(call.leaveInitiators.isEmpty)
     }
@@ -1971,7 +1986,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     /// Joins through the controller, up to the join request, and returns
     /// the request that reached the API.
-    private func fullJoinRequest(enableHlsPlayback: Bool) async throws -> JoinCallRequest {
+    private func fullJoinRequest(enableHLSPlayback: Bool) async throws -> JoinCallRequest {
         let defaultAPI = MockDefaultAPIEndpoints()
         let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
             videoConfig: Self.videoConfig
@@ -2000,7 +2015,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
                 ring: false,
                 notify: false,
                 source: .inApp,
-                enableHlsPlayback: enableHlsPlayback
+                enableHLSPlayback: enableHLSPlayback
             )
         }
         await fulfillment { defaultAPI.timesCalled(.joinCall) == 1 }
