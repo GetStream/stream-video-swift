@@ -173,14 +173,16 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let appSourceView = UIView()
         adapter.sourceView = appSourceView
         await fulfilmentInMainActor { adapter.store?.state.sourceView === appSourceView }
+        let lifecycle = Lifecycle()
         let window = host(
-            LivestreamPlayer(call: MockCall(), joinPolicy: .none)
+            LivestreamPlayer(call: MockCall(), joinPolicy: .none),
+            lifecycle
         )
         defer { window.isHidden = true }
-        await wait(for: 0.3)
+        await fulfilmentInMainActor { lifecycle.appeared }
 
         window.rootViewController = nil
-        await wait(for: 0.3)
+        await fulfilmentInMainActor { lifecycle.disappeared }
 
         XCTAssertTrue(adapter.store?.state.sourceView === appSourceView)
     }
@@ -206,13 +208,14 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let adapter = injectPictureInPictureAdapter()
         let call = MockCall(.dummy(callType: "livestream", callId: "same"))
         let other = MockCall(.dummy(callType: "livestream", callId: "same"))
-        let window = host(LivestreamPlayer(call: call, joinPolicy: .none))
+        let lifecycle = Lifecycle()
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .none), lifecycle)
         defer { window.isHidden = true }
         await fulfilmentInMainActor { adapter.call === call }
         adapter.call = other
 
         window.rootViewController = nil
-        await wait(for: 0.2)
+        await fulfilmentInMainActor { lifecycle.disappeared }
 
         XCTAssertTrue(adapter.call === other)
     }
