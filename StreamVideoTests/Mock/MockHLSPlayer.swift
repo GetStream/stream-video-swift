@@ -11,8 +11,9 @@ final class MockHLSPlayer: HLSPlayer, @unchecked Sendable {
     private(set) nonisolated(unsafe) var playCount = 0
     private(set) nonisolated(unsafe) var pauseCount = 0
     private(set) nonisolated(unsafe) var replacedItems: [AVPlayerItem?] = []
-    /// The URLs of the items the player was given, in order.
-    nonisolated var reloadedURLs: [URL] {
+    /// The URLs of the items the player was given, in order. The asset of an
+    /// item belongs to the main actor.
+    @MainActor var reloadedURLs: [URL] {
         replacedItems.compactMap { ($0?.asset as? AVURLAsset)?.url }
     }
 
