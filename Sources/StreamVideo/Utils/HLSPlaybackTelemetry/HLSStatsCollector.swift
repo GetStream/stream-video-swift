@@ -33,6 +33,7 @@ final class HLSStatsCollector: @unchecked Sendable {
     private let currentDate: @Sendable () -> Date
     private var observations: [NSKeyValueObservation] = []
     private var failureCancellable: AnyCancellable?
+    private var errorLogCancellable: AnyCancellable?
     private var didStop = false
     private var sawFirstPlay = false
     private var lastStatus: AVPlayer.TimeControlStatus?
@@ -113,6 +114,7 @@ final class HLSStatsCollector: @unchecked Sendable {
             guard let self, !didStop else { return nil }
             didStop = true
             failureCancellable = nil
+            errorLogCancellable = nil
             observations.removeAll()
             endStallIfOneIsOpen(at: currentDate())
             let (stats, _) = await readPlaybackStats(
@@ -168,6 +170,20 @@ final class HLSStatsCollector: @unchecked Sendable {
                 enqueueFailure(
                     notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 )
+            }
+        // A load that hangs, for example on a playlist with an empty body,
+        // keeps the item unknown. AVFoundation only logs the error. The log of
+        // a ready item is not about the load.
+        errorLogCancellable = NotificationCenter.default
+            .publisher(for: .AVPlayerItemNewErrorLogEntry)
+            .sink { [weak self] notification in
+                guard
+                    let self,
+                    let item = notification.object as? AVPlayerItem,
+                    item === player.currentItem,
+                    item.status != .readyToPlay
+                else { return }
+                enqueueFailure(errorClassifier.loggedError(of: item))
             }
     }
 

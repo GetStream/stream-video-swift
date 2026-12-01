@@ -464,6 +464,44 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(sentReports().map(\.type), [.started])
     }
 
+    func test_playerLoadsAnEmptyPlaylist_withATerminalLoggedError_sendsEndedWithTheLoggedCode() async {
+        makeStatsCall()
+        _ = subject.player(for: call)
+        await wait(for: 0.2)
+        let item = MockHLSPlayerItem(url: url)
+        made.players[0].replaceCurrentItem(with: item)
+
+        // The item stays unknown, and AVFoundation only logs the error.
+        item.log(domain: "CoreMediaErrorDomain", code: -12887)
+
+        await fulfillment { self.sentReports().count == 2 }
+        XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
+        XCTAssertEqual(sentReports().last?.endReason, .error)
+        XCTAssertEqual(sentReports().last?.errorCode, "CoreMediaErrorDomain -12887")
+        XCTAssertEqual(sentReports().last?.events?.map(\.type), ["error"])
+        // Only the item of the test, no reload.
+        XCTAssertEqual(made.players[0].reloadedURLs.count, 1)
+    }
+
+    func test_playerLoadsForever_withARecoverableLoggedError_givesUpAfterTheAttempts_sendsEndedWithTheLoggedCode() async {
+        makeStatsCall()
+        _ = subject.player(for: call)
+        await wait(for: 0.2)
+        let player = made.players[0]
+        player.loadTimeout = 0.05
+        player.initialReloadDelay = 0.01
+        let item = MockHLSPlayerItem(url: url)
+        player.replaceCurrentItem(with: item)
+        item.log(domain: NSURLErrorDomain, code: -1005)
+
+        await fulfillment { self.sentReports().count == 2 }
+        // The item of the test, and ten reloads.
+        XCTAssertEqual(player.reloadedURLs.count, 11)
+        XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
+        XCTAssertEqual(sentReports().last?.endReason, .error)
+        XCTAssertEqual(sentReports().last?.errorCode, "NSURLErrorDomain -1005")
+    }
+
     func test_playerFailsWithARecoverableError_sendsNothingYet() async {
         makeStatsCall()
         _ = subject.player(for: call)
