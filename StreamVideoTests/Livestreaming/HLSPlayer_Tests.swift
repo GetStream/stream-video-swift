@@ -366,15 +366,17 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let subject = makeObservedPlayer()
         subject.stubbedRate = 0
 
+        // The constants are main-actor isolated, and the closure below is not.
+        let userInfo = [
+            AVPlayer.rateDidChangeReasonKey:
+                AVPlayer.RateDidChangeReason.setRateCalled.rawValue
+        ]
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
                 NotificationCenter.default.post(
                     name: AVPlayer.rateDidChangeNotification,
                     object: subject,
-                    userInfo: [
-                        AVPlayer.rateDidChangeReasonKey:
-                            AVPlayer.RateDidChangeReason.setRateCalled.rawValue
-                    ]
+                    userInfo: userInfo
                 )
                 continuation.resume()
             }
@@ -445,7 +447,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         item.simulate(status: .failed)
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
         XCTAssertEqual(subject.playCount, 1)
     }
 
@@ -454,7 +456,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         item.fail(with: NSError(domain: NSURLErrorDomain, code: -1004))
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
     }
 
     func test_itemFailedWithATerminalError_isNotLoadedAgain() async {
@@ -484,7 +486,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         item.simulate(status: .failed)
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
     }
 
     func test_failedToPlayToEnd_withATerminalError_givesUpOnce() async {
@@ -595,7 +597,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let (subject, item) = makeFailablePlayer(loadTimeout: 0.1)
         item.errorLogEvents = [MockHLSErrorLogEvent.make(domain: NSURLErrorDomain, code: -1005)]
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
     }
 
     // MARK: - the watchdog fetches the playlist
@@ -620,7 +622,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let codes = Codes()
         subject.onGiveUp = { codes.append($0) }
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
         XCTAssertTrue(codes.values.isEmpty)
     }
 
@@ -629,7 +631,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let (subject, _) = makeFailablePlayer(loadTimeout: 0.1)
         subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
     }
 
     func test_itemFailed_withARecoverableError_doesNotFetchThePlaylist() async {
@@ -638,7 +640,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         item.fail(with: NSError(domain: NSURLErrorDomain, code: -1004))
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs == [self.url] }
         XCTAssertTrue(StubHLSPlaylistProtocol.requests.isEmpty)
     }
 
@@ -672,7 +674,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_itemUnknownAfterTheTimeout_replacesItWithANewItemForTheSameURL() async {
         let (subject, _) = makeLoadingPlayer(loadTimeout: 0.05)
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
         // The new item stays unknown too, so it is loaded again until the
         // player gives up. Every attempt uses the same URL.
         subject.invalidate()
@@ -702,7 +704,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let (subject, _) = makeLoadingPlayer(loadTimeout: 0.2)
         postRateChange(of: subject, rate: 0, reason: .setRateCalled)
 
-        await fulfillment("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
+        await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
         subject.invalidate()
         XCTAssertEqual(subject.playCount, 0)
     }

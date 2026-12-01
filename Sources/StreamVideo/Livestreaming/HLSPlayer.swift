@@ -44,12 +44,26 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// foreground, if it is behind by more than that offset. A paused player
     /// never seeks on its own. When `false`, the player continues where the
     /// stream stopped, like `AVPlayer`. The default is `true`.
-    var resumeFromLive: Bool = true
+    ///
+    /// `play()` reads it, and `AVPlayer` declares `play()` nonisolated, so it
+    /// lives in a lock and any thread can read it.
+    nonisolated var resumeFromLive: Bool {
+        get { resumesFromLive.wrappedValue }
+        set { resumesFromLive.wrappedValue = newValue }
+    }
+
+    private nonisolated let resumesFromLive = Atomic<Bool>(wrappedValue: true)
 
     @Injected(\.applicationStateAdapter) private var applicationStateAdapter
 
-    /// Whether the user paused the player. It changes on the main thread.
-    private var isPausedByUser = false
+    /// Whether the user paused the player. `play()` and `pause()` set it, and
+    /// `AVPlayer` declares them nonisolated, so it lives in a lock.
+    private nonisolated var isPausedByUser: Bool {
+        get { pausedByUser.wrappedValue }
+        set { pausedByUser.wrappedValue = newValue }
+    }
+
+    private nonisolated let pausedByUser = Atomic<Bool>(wrappedValue: false)
     private var observers: [AnyCancellable] = []
 
     /// How long a stream can stay in the unknown state before the player
@@ -322,6 +336,9 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// iOS 14 and earlier. This covers the calls that bypass them.
     private func observeUserPauses() -> AnyCancellable {
         guard #available(iOS 15.0, *) else { return AnyCancellable {} }
+        // The constants are main-actor isolated, and the closure below is not.
+        let reasonKey = AVPlayer.rateDidChangeReasonKey
+        let setRateCalled = AVPlayer.RateDidChangeReason.setRateCalled.rawValue
         return NotificationCenter.default
             .publisher(for: AVPlayer.rateDidChangeNotification, object: self)
             // Read the rate now. A system pause that lands before the main
@@ -331,8 +348,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             .compactMap { @Sendable [weak self] notification -> Bool? in
                 guard
                     let self,
-                    (notification.userInfo?[AVPlayer.rateDidChangeReasonKey] as? String)
-                    == AVPlayer.RateDidChangeReason.setRateCalled.rawValue
+                    (notification.userInfo?[reasonKey] as? String) == setRateCalled
                 else { return nil }
                 return (value(forKey: "rate") as? Float) == 0
             }
@@ -410,7 +426,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
 
     /// Seeks to the live edge. Does nothing when the item has no usable
     /// seekable range.
-    private func seekToLiveEdge() {
+    private nonisolated func seekToLiveEdge() {
         guard
             let item = currentItem,
             let range = item.seekableTimeRanges.last?.timeRangeValue,
@@ -424,7 +440,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
     /// Where a resumed live stream starts: the recommended distance from the
     /// live edge, kept inside the seekable range.
     /// - Returns: `nil` when the range is not usable.
-    private func liveEdgeTarget(
+    private nonisolated func liveEdgeTarget(
         in range: CMTimeRange,
         recommendedOffset: CMTime
     ) -> CMTime? {

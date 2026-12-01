@@ -18,14 +18,14 @@ import Foundation
 /// interleaves with a change of the playback type.
 final class HLSStateAdapter: Sendable {
 
-    private let makePlayer: @MainActor (URL) -> HLSPlayer
+    private let makePlayer: @MainActor @Sendable (URL) -> HLSPlayer
     @MainActor private var player: HLSPlayer?
     @MainActor private var url: URL?
     @MainActor private var observers: [AnyCancellable] = []
 
     /// - Parameter makePlayer: Builds the player for a playlist URL.
     init(
-        makePlayer: @escaping @MainActor (URL) -> HLSPlayer = { url in
+        makePlayer: @escaping @MainActor @Sendable (URL) -> HLSPlayer = { url in
             HLSPlayer(playerItem: AVPlayerItem(url: url))
         }
     ) {
