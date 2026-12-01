@@ -7,11 +7,12 @@ import Combine
 import Foundation
 
 /// Reports HLS playback to the coordinator: `started` when the player is
-/// attached, `stats` on an interval, and `ended` on stop. A stop before
-/// ``startReporting()`` sends nothing.
+/// attached, `stats` on an interval after the first play, and `ended` on
+/// stop. A stop before ``startReporting()`` sends nothing.
 ///
 /// The `first_frame` event marks the first real play. A viewer that never
-/// plays still sends `started` and `ended`, without that event.
+/// plays still sends `started` and `ended`, without `stats` and without that
+/// event. The events from before the first play go with the next report.
 ///
 /// A stream fails for good when the player gives up loading it, or when the
 /// player stops after it failed before it ever played. Then `ended` has
@@ -78,10 +79,10 @@ final class HLSStatsAdapter: @unchecked Sendable {
     /// The collector applies the player observations already queued and
     /// reads the player on the main actor.
     ///
-    /// A snapshot is skipped while an earlier report is still on its way.
-    /// A refused stats token ends the interval.
+    /// A snapshot is skipped before the first play, and while an earlier
+    /// report is still on its way. A refused stats token ends the interval.
     func publishCurrentSnapshot() async {
-        guard !isStopped else { return }
+        guard !isStopped, hasPlayed else { return }
         guard !reporter.isRejected else {
             cancelDelivery()
             return

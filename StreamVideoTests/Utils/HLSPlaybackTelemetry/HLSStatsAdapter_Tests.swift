@@ -80,15 +80,31 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.api.hlsStatsReports.filter { $0.type == .stats }.count >= 2 }
     }
 
-    func test_interval_beforeTheFirstPlay_sendsStatsWithoutFirstFrame() async {
+    func test_interval_beforeTheFirstPlay_sendsNoStats() async {
         await makeSubject(interval: 0.05)
         await subject.startReporting()
 
-        await fulfillment { self.api.hlsStatsReports.contains { $0.type == .stats } }
+        await wait(for: 0.4)
 
-        XCTAssertFalse(
-            api.hlsStatsReports.contains { $0.events?.contains { $0.type == "first_frame" } == true }
-        )
+        XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started])
+    }
+
+    @MainActor
+    func test_interval_afterTheFirstPlay_sendsTheEventsFromBeforeIt() async {
+        let item = MockHLSPlayerItem(url: URL(string: "https://example.com/live.m3u8")!)
+        player.stubbedItem = item
+        await makeSubject(interval: 0.1)
+        await subject.startReporting()
+        item.fail(with: failure)
+        item.simulate(status: .readyToPlay)
+        await wait(for: 0.3)
+        XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started])
+
+        player.simulate(.playing)
+
+        await fulfillment { self.api.hlsStatsReports.contains { $0.type == .stats } }
+        let stats = api.hlsStatsReports.first { $0.type == .stats }
+        XCTAssertEqual(stats?.events?.map(\.type), ["error", "first_frame"])
     }
 
     func test_stop_cancelsTheInterval() async {
