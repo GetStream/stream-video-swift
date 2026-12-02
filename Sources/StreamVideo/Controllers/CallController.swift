@@ -767,7 +767,7 @@ class CallController: @unchecked Sendable {
             migratingFrom: migratingFrom,
             migratingFromList: migratingFromList?.isEmpty == false ? migratingFromList : nil,
             notify: notify,
-            playbackCapabilities: declaresPlaybackCapabilities ? ["hls"] : nil,
+            playbackCapabilities: declaresPlaybackCapabilities ? [PlaybackResponse.PlaybackResponseType.hls.rawValue] : nil,
             ring: ring
         )
 
