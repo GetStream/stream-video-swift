@@ -33,6 +33,9 @@ extension WebRTCCoordinator.StateMachine.Stage {
         /// An end that differs from it happened after the join.
         private(set) var joinEndedAt: Date?
 
+        /// Whether the join response already had the call backstage.
+        private(set) var joinBackstage = false
+
         /// Initializes a new instance of `HLSPlaybackStage`.
         /// - Parameter context: The context for the HLS playback stage.
         init(_ context: Context) {
@@ -52,6 +55,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
             case .connecting:
                 // The report below clears the response.
                 joinEndedAt = context.initialJoinCallResponse?.call.endedAt
+                joinBackstage = context.initialJoinCallResponse?.call.backstage ?? false
                 // Reported inline: no task means no late report after a leave.
                 reportJoinCompletion()
                 return self

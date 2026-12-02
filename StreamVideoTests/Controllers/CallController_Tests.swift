@@ -753,15 +753,33 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     @MainActor
-    func test_hlsPlaybackStage_alreadyBackstageWhenTheStageStarts_doesNotLeave() async throws {
+    func test_hlsPlaybackStage_joinResponseWasBackstage_doesNotLeave() async throws {
         let call = MockCall(.dummy(callController: subject))
         await setOwnCapabilities([.sendAudio], of: call)
-        call.state.backstage = true
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(backstage: true, cid: call.cId)
+        )
+        call.state.update(from: response)
 
-        await enterStage(.hlsPlayback)
+        await enterHLSPlayback(joining: response)
         await drainMainQueue()
 
         XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    /// The call can go backstage between the join response and the stage.
+    @MainActor
+    func test_hlsPlaybackStage_wentBackstageAfterTheJoinResponse_leaves() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.sendAudio], of: call)
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(backstage: false, cid: call.cId)
+        )
+        call.state.backstage = true
+
+        await enterHLSPlayback(joining: response)
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
     }
 
     /// A republished `true` is not a new change of the call.
@@ -769,8 +787,11 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_hlsPlaybackStage_backstageRepublished_leavesOnlyForTheRealChange() async throws {
         let call = MockCall(.dummy(callController: subject))
         await setOwnCapabilities([.sendAudio], of: call)
-        call.state.backstage = true
-        await enterStage(.hlsPlayback)
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(backstage: true, cid: call.cId)
+        )
+        call.state.update(from: response)
+        await enterHLSPlayback(joining: response)
         await drainMainQueue()
 
         call.state.backstage = true

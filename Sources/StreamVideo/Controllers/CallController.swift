@@ -848,7 +848,7 @@ class CallController: @unchecked Sendable {
             /// either, so the status stays `.connected`.
             let hlsStage = stage as? WebRTCCoordinator.StateMachine.Stage.HLSPlaybackStage
             subscribeToHLSCallEndedEvent(call, joinEndedAt: hlsStage?.joinEndedAt)
-            subscribeToHLSBackstage(call)
+            subscribeToHLSBackstage(call, joinBackstage: hlsStage?.joinBackstage ?? false)
         case .joined:
             /// Once connected we should stop listening for CallSessionParticipantCountsUpdatedEvent
             /// updates and only rely on the healthCheck event.
@@ -910,9 +910,9 @@ class CallController: @unchecked Sendable {
 
     /// Leaves when the call goes backstage and the user cannot join it there,
     /// like `liveEnded` does for WebRTC. A `join-backstage` user stays.
-    /// The current value is skipped, because the join response already set
-    /// it. A change between that response and this subscription is not seen.
-    private func subscribeToHLSBackstage(_ call: Call?) {
+    /// The current value is skipped only when the join response was already
+    /// backstage. Any other `true` is a change after the join.
+    private func subscribeToHLSBackstage(_ call: Call?, joinBackstage: Bool) {
         disposableBag.remove(DisposableKey.hlsBackstage.rawValue)
 
         guard let call else { return }
@@ -922,7 +922,7 @@ class CallController: @unchecked Sendable {
                 .state
                 .$backstage
                 .removeDuplicates()
-                .dropFirst()
+                .dropFirst(joinBackstage ? 1 : 0)
                 .filter { $0 }
                 .sinkTask(storeIn: disposableBag) { @MainActor [weak call] _ in
                     guard
