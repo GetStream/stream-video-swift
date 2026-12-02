@@ -49,10 +49,11 @@ final class HLSPlayerHarness: @unchecked Sendable {
     func settle() async {
         var previous = fingerprint()
         var stableRounds = 0
-        while stableRounds < 2 {
+        while stableRounds < 4 {
             try? await player.store.dispatch([HLSPlayer.Namespace.Action]()).result()
             // The middleware calls the player on the main actor, in order.
             await Task { @MainActor in }.value
+            await Task.yield()
             let current = fingerprint()
             stableRounds = current == previous ? stableRounds + 1 : 0
             previous = current

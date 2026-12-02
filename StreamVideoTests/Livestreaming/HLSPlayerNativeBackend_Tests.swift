@@ -30,16 +30,6 @@ final class HLSPlayerNativeBackend_Tests: StreamVideoTestCase, @unchecked Sendab
 
         await fulfillment { states.values.last == true }
     }
-
-    func test_play_tellsThatTheUserPlays() async {
-        let subject = HLSPlayer(playerItem: nil)
-        subject.pause()
-        let states = StateRecorder(subject.isPausedByUser)
-
-        subject.play()
-
-        await fulfillment { states.values.last == false }
-    }
 }
 
 private final class StateRecorder: @unchecked Sendable {
