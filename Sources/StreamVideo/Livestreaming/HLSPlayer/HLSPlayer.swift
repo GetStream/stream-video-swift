@@ -27,7 +27,7 @@ import Foundation
 /// when the call leaves HLS. You cannot create a player yourself. The
 /// live-edge seek belongs to `play()` and to the cases above. Setting `rate`
 /// or calling `playImmediately(atRate:)` does not seek.
-public final class HLSPlayer: AVPlayer {
+public final class HLSPlayer: AVPlayer, @unchecked Sendable {
 
     /// Whether the player stays at the live edge. The SDK keeps it `true`.
     ///
@@ -47,7 +47,7 @@ public final class HLSPlayer: AVPlayer {
     /// the code of a failure that AVFoundation did not report, or nil.
     var onFailure: ((String?) -> Void)?
 
-    let store: Store<Namespace>
+    nonisolated let store: Store<Namespace>
     private let effects: [StoreEffect<Namespace>]
     private let disposableBag = DisposableBag()
 
