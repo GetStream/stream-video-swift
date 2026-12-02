@@ -83,8 +83,11 @@ extension HLSPlayer.Namespace {
                 // The notification does not name a thread.
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] notification in
+                    guard let self else { return }
                     nonisolated(unsafe) let notification = notification
-                    MainActor.assumeIsolated { self?.didFailToPlayToEnd(notification) }
+                    Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                        self?.didFailToPlayToEnd(notification)
+                    }
                 }
                 .store(in: disposableBag)
         }
@@ -99,8 +102,11 @@ extension HLSPlayer.Namespace {
                 // The notification does not name a thread.
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] notification in
+                    guard let self else { return }
                     nonisolated(unsafe) let notification = notification
-                    MainActor.assumeIsolated { self?.didLogError(notification) }
+                    Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                        self?.didLogError(notification)
+                    }
                 }
                 .store(in: disposableBag)
         }
