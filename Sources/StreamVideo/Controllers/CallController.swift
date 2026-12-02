@@ -890,6 +890,11 @@ class CallController: @unchecked Sendable {
                 .$endedAt
                 .compactMap { $0 }
                 .filter { $0 != joinEndedAt }
+                // An end while the call is not on HLS must not use up
+                // the subscription.
+                .filter { [weak call] _ in
+                    MainActor.assumeIsolated { call?.state.playbackType != .webRTC }
+                }
                 .first()
                 .sinkTask(storeIn: disposableBag) { @MainActor [weak call] _ in
                     /// The stage can end before this task runs.

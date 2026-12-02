@@ -766,7 +766,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     /// A republished `true` is not a new change of the call.
     @MainActor
-    func test_hlsPlaybackStage_backstageRepublished_doesNotLeave() async throws {
+    func test_hlsPlaybackStage_backstageRepublished_leavesOnlyForTheRealChange() async throws {
         let call = MockCall(.dummy(callController: subject))
         await setOwnCapabilities([.sendAudio], of: call)
         call.state.backstage = true
@@ -774,9 +774,13 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         await drainMainQueue()
 
         call.state.backstage = true
-        await wait(for: 0.3)
+        call.state.backstage = false
+        call.state.backstage = true
 
-        XCTAssertTrue(call.leaveInitiators.isEmpty)
+        // Only the change from `false` to `true` leaves, one time.
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+        await drainMainQueue()
+        XCTAssertEqual(call.leaveInitiators, [.remoteEvent])
     }
 
     @MainActor
@@ -804,6 +808,24 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         await drainMainQueue()
 
         XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    /// An end that arrives while the call is not on HLS must not use up the
+    /// subscription.
+    @MainActor
+    func test_hlsPlaybackStage_endedAtWhileNotPlayingHLS_thenHLSCallEnds_leavesWithRemoteEventInitiator() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+        call.state.playbackType = .webRTC
+        call.state.endedAt = Date()
+        await drainMainQueue()
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+
+        markCallAsPlayingHLS()
+        call.state.endedAt = Date().addingTimeInterval(10)
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
     }
 
     @MainActor
