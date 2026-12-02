@@ -501,7 +501,11 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_playerLoadsForever_withARecoverableLoggedError_givesUpAfterTheAttempts_sendsEndedWithTheLoggedCode() async {
         makeStatsCall()
-        playerConfiguration = .init(loadTimeout: 0.05, initialReloadDelay: 0.01)
+        playerConfiguration = .init(
+            loadTimeout: 0.05,
+            initialReloadDelay: 0.01,
+            maxReloadDelay: 0.05
+        )
         _ = subject.player(for: call)
         // The stats observe the player once they sent `started`.
         await fulfillment { self.sentReports().count == 1 }
