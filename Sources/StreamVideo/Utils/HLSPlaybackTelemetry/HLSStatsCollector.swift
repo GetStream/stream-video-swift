@@ -206,10 +206,10 @@ final class HLSStatsCollector: @unchecked Sendable {
         }
     }
 
-    /// Records a failure of the player. An own code has no native code. The
-    /// same code pair as the last failure is not recorded again.
-    func recordFailure(code: String, nativeCode: String? = nil) {
-        enqueue { $0.applyFailure(code: code, nativeCode: nativeCode, at: $1) }
+    /// Records a failure that AVFoundation does not report. The code is
+    /// one of our own, so the event has no native code.
+    func recordFailure(code: String) {
+        enqueue { $0.applyFailure(code: code, nativeCode: nil, at: $1) }
     }
 
     private func enqueueFailure(_ error: Error?) {
