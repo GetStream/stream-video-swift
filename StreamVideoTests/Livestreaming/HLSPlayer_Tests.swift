@@ -666,6 +666,36 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment("The state stayed seeking.") { subject.player.store.state.playbackState != .seeking }
     }
 
+    func test_state_withTwoLiveEdgeSeeks_isSeekingUntilTheLastEnds() async {
+        let subject = await makeLivePlayer()
+        await fulfillment("The state stayed seeking.") { subject.player.store.state.playbackState != .seeking }
+        subject.holdsSeeks = true
+        await subject.playFromLiveEdge()
+        await subject.playFromLiveEdge()
+        await fulfillment("The state was not seeking.") { subject.player.store.state.playbackState == .seeking }
+
+        subject.backend.finishOldestSeek()
+        await subject.settle()
+        XCTAssertEqual(subject.player.store.state.playbackState, .seeking)
+
+        subject.backend.finishOldestSeek()
+        await fulfillment("The state stayed seeking.") { subject.player.store.state.playbackState != .seeking }
+    }
+
+    func test_state_afterTheSeekOfAnEndedStream_isEnded() async {
+        let subject = await makeLivePlayer()
+        await fulfillment("The state stayed seeking.") { subject.player.store.state.playbackState != .seeking }
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: subject.currentItem)
+        await fulfillment("The state was not ended.") { subject.player.store.state.playbackState == .ended }
+        subject.holdsSeeks = true
+        await subject.playFromLiveEdge()
+        await fulfillment("The state was not seeking.") { subject.player.store.state.playbackState == .seeking }
+
+        subject.backend.finishOldestSeek()
+
+        await fulfillment("The state was not ended.") { subject.player.store.state.playbackState == .ended }
+    }
+
     func test_state_whenTheAppSeeks_isNotSeeking() async {
         let subject = await makeLivePlayer()
         // The state of the first play settles.
@@ -759,6 +789,24 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         subject.simulate(.playing)
 
         await fulfillment("The error was not cleared.") { subject.player.store.state.playbackError == nil }
+    }
+
+    func test_error_afterTheStreamRecovered_aNewFailurePublishesTheError() async {
+        let (subject, item) = await makeFailablePlayer()
+        let gaveUp = Counter(0)
+        subject.player.onFailure = { _ in gaveUp.increment() }
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+        await fulfillment("The error was not set.") { subject.player.store.state.playbackError != nil }
+        subject.simulate(.playing)
+        await fulfillment("The error was not cleared.") { subject.player.store.state.playbackError == nil }
+
+        postFailedToPlayToEnd(of: item, error: NSError(domain: "CoreMediaErrorDomain", code: -12971))
+
+        await fulfillment("The error was not set again.") {
+            subject.player.store.state.playbackError?.code == "PARSING_CONTAINER_MALFORMED"
+        }
+        // The callback stays once-only.
+        XCTAssertEqual(gaveUp.value, 1)
     }
 
     func test_error_afterThePlay_keepsTheState() async {
