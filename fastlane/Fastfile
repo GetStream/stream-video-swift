@@ -9,6 +9,7 @@ import 'Allurefile'
 
 xcode_version = ENV['XCODE_VERSION'] || '26.2'
 xcode_project = 'StreamVideo.xcodeproj'
+package_resolved = "#{xcode_project}/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 sdk_names = ['StreamVideo', 'StreamVideoSwiftUI', 'StreamVideoUIKit']
 github_repo = ENV['GITHUB_REPOSITORY'] || 'GetStream/stream-video-swift'
 sinatra_port = 4567
@@ -604,6 +605,33 @@ lane :copyright do
   pr_create(
     title: '[CI] Update Copyright',
     head_branch: "ci/update-copyright-#{Time.now.to_i}"
+  )
+end
+
+desc 'Updates the packages pinned in the Xcode project to the newest versions their requirements allow'
+lane :update_package_resolved do
+  head_branch_prefix = 'ci/update-package-resolved-'
+  if is_ci
+    pulls = github_api(api_bearer: ENV.fetch('GITHUB_TOKEN'), path: "/repos/#{github_repo}/pulls?state=open&per_page=100")[:json]
+    if pulls.any? { |pull| pull['head']['ref'].start_with?(head_branch_prefix) }
+      UI.important('A pull request that updates Package.resolved is already open.')
+      next
+    end
+  end
+
+  # Empty directories, so that no cached checkout hides a new release.
+  Dir.mktmpdir do |dir|
+    Dir.chdir('..') do
+      FileUtils.rm_f(package_resolved)
+      sh("xcodebuild -resolvePackageDependencies -project #{xcode_project} -clonedSourcePackagesDirPath #{dir}/sources -packageCachePath #{dir}/cache")
+    end
+  end
+  next unless is_ci
+
+  pr_create(
+    title: '[CI] Update Package.resolved',
+    head_branch: "#{head_branch_prefix}#{Time.now.to_i}",
+    git_add: package_resolved
   )
 end
 
