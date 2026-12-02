@@ -336,6 +336,26 @@ extension AppEnvironment {
 
 extension AppEnvironment {
 
+    enum HLSPlaybackIntegration: Hashable, Debuggable {
+        case enabled, disabled
+
+        var title: String {
+            switch self {
+            case .enabled:
+                return "Enabled"
+            case .disabled:
+                return "Disabled"
+            }
+        }
+    }
+
+    nonisolated(unsafe) static var hlsPlaybackIntegration: HLSPlaybackIntegration = {
+        .enabled
+    }()
+}
+
+extension AppEnvironment {
+
     enum TokenExpiration: Hashable, Debuggable {
         case never
         case oneMinute

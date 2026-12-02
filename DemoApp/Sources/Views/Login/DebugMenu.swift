@@ -73,6 +73,11 @@ struct DebugMenu: View {
         didSet { AppEnvironment.pictureInPictureIntegration = pictureInPictureIntegration }
     }
 
+    @State private var hlsPlaybackIntegration: AppEnvironment.HLSPlaybackIntegration = AppEnvironment
+        .hlsPlaybackIntegration {
+        didSet { AppEnvironment.hlsPlaybackIntegration = hlsPlaybackIntegration }
+    }
+
     @State private var tokenExpiration = AppEnvironment.tokenExpiration {
         didSet { AppEnvironment.tokenExpiration = tokenExpiration }
     }
@@ -198,6 +203,12 @@ struct DebugMenu: View {
                 currentValue: pictureInPictureIntegration,
                 label: "Picture in Picture Integration"
             ) { self.pictureInPictureIntegration = $0 }
+
+            makeMenu(
+                for: [.enabled, .disabled],
+                currentValue: hlsPlaybackIntegration,
+                label: "HLS Playback Integration"
+            ) { self.hlsPlaybackIntegration = $0 }
 
             makeMenu(
                 for: [.enabled, .disabled],
