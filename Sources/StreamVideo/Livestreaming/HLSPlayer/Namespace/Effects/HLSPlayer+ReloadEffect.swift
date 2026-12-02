@@ -50,12 +50,14 @@ extension HLSPlayer.Namespace {
                 }
                 return
             }
+            // A notification can arrive as soon as the player exists, so these
+            // subscribe at once.
+            observeFailedToPlayToEnd()
+            observeErrorLog()
             Task(disposableBag: disposableBag) { @MainActor [weak self] in
                 // The effect can detach before this task runs.
                 guard !Task.isCancelled else { return }
                 self?.observeItemStatus()
-                self?.observeFailedToPlayToEnd()
-                self?.observeErrorLog()
             }
         }
 
@@ -75,13 +77,15 @@ extension HLSPlayer.Namespace {
         /// stream is cut. A failure that loading again cannot fix ends the
         /// attempts at once. Any other failure changes nothing here: the item
         /// status decides about the reload.
-        @MainActor
         private func observeFailedToPlayToEnd() {
             NotificationCenter.default
                 .publisher(for: .AVPlayerItemFailedToPlayToEndTime)
                 // The notification does not name a thread.
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] in self?.didFailToPlayToEnd($0) }
+                .sink { [weak self] notification in
+                    nonisolated(unsafe) let notification = notification
+                    MainActor.assumeIsolated { self?.didFailToPlayToEnd(notification) }
+                }
                 .store(in: disposableBag)
         }
 
@@ -89,13 +93,15 @@ extension HLSPlayer.Namespace {
         /// keeps the item unknown. AVFoundation only logs the error. A
         /// terminal one ends the attempts at once. The log of a ready item
         /// is not about the load.
-        @MainActor
         private func observeErrorLog() {
             NotificationCenter.default
                 .publisher(for: .AVPlayerItemNewErrorLogEntry)
                 // The notification does not name a thread.
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] in self?.didLogError($0) }
+                .sink { [weak self] notification in
+                    nonisolated(unsafe) let notification = notification
+                    MainActor.assumeIsolated { self?.didLogError(notification) }
+                }
                 .store(in: disposableBag)
         }
 
