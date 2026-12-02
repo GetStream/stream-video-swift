@@ -10,7 +10,7 @@ import XCTest
 final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
 
     private lazy var clock: HLSManualClock! = .init()
-    private lazy var player: MockHLSPlayer! = .init()
+    private lazy var player: MockAVPlayer! = .init()
     private var item: MockHLSPlayerItem!
     private var didSimulatePlay = false
     private lazy var subject: HLSStatsCollector! = {

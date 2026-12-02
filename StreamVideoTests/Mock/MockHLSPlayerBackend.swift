@@ -34,6 +34,9 @@ final class MockHLSPlayerBackend: NSObject, HLSPlayerBackend, @unchecked Sendabl
     /// What the time control status reports. A change notifies the observers.
     @objc dynamic nonisolated(unsafe) var timeControlStatus: AVPlayer.TimeControlStatus = .paused
 
+    /// Called when the player replaces its item.
+    nonisolated(unsafe) var onReplaceCurrentItem: (@Sendable (AVPlayerItem?) -> Void)?
+
     /// Emits what the app does with the rate.
     let userPauses = PassthroughSubject<Bool, Never>()
 
@@ -69,6 +72,7 @@ final class MockHLSPlayerBackend: NSObject, HLSPlayerBackend, @unchecked Sendabl
     nonisolated func replaceCurrentItem(with item: AVPlayerItem?) {
         replacedItems.append(item)
         currentItem = item
+        onReplaceCurrentItem?(item)
     }
 
     /// Changes `timeControlStatus` the way the system does.

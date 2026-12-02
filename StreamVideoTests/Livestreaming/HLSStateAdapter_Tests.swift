@@ -14,12 +14,25 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     private let otherURL = URL(string: "https://example.com/other.m3u8")!
     private let made = MadePlayers()
     private nonisolated(unsafe) var mockAPI: MockDefaultAPIEndpoints! = .init()
-    private lazy var call: MockCall! = .init(
-        .dummy(callController: MockCallController(defaultAPI: mockAPI))
-    )
+    private let madeStatsPlayers = MadeStatsPlayers()
+    private lazy var call: MockCall! = {
+        let callController = MockCallController(defaultAPI: mockAPI)
+        callController.makeStatsPlayer = { [madeStatsPlayers] in
+            let player = MockAVPlayer()
+            madeStatsPlayers.players.append(player)
+            return player
+        }
+        return MockCall(.dummy(callController: callController))
+    }()
+
+    private var playerConfiguration = HLSPlayer.Configuration()
+    private var playlistInspector = HLSPlaylistInspector()
     private lazy var mockAppState: MockAppStateAdapter! = .init()
-    private lazy var subject: HLSStateAdapter! = .init { [made] url in
-        let player = HLSPlayerHarness()
+    private lazy var subject: HLSStateAdapter! = .init { [made, unowned self] url in
+        let player = HLSPlayerHarness(
+            configuration: playerConfiguration,
+            playlistInspector: playlistInspector
+        )
         made.urls.append(url)
         made.players.append(player)
         return player.player
@@ -38,6 +51,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         call = nil
         made.players = []
         made.urls = []
+        madeStatsPlayers.players = []
         try await super.tearDown()
     }
 
@@ -293,8 +307,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         call.state.playbackType = .hls(url)
 
         _ = subject.player(for: call)
-        try XCTUnwrap(made.players.first).simulate(.playing)
-        subject.free()
+        try XCTUnwrap(madeStatsPlayers.players.first).simulate(.playing)
+        subject.releasePlayer()
         await wait(for: 0.2)
 
         XCTAssertTrue(sentReports().isEmpty)
@@ -303,12 +317,12 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playlistURLChanged_reportsTheNewPlaybackWithItsOwnSession() async throws {
         makeStatsCall()
         _ = subject.player(for: call)
-        made.players[0].simulate(.playing)
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
         call.state.playbackType = .hls(otherURL)
         _ = subject.player(for: call)
-        made.players[1].simulate(.playing)
+        madeStatsPlayers.players[1].simulate(.playing)
 
         await fulfillment {
             self.sentReports().filter { $0.type == .started }.count == 2
@@ -322,7 +336,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playbackTypeBecomesWebRTC_sendsEnded() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        made.players[0].simulate(.playing)
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
         call.state.playbackType = .webRTC
@@ -330,23 +344,22 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment { self.sentReports().last?.type == .ended }
     }
 
-    func test_free_sendsTheFinalStatsOfThePlayerItemWithEnded() async throws {
+    func test_releasePlayer_sendsTheFinalStatsOfThePlayerItemWithEnded() async throws {
         let item = MockHLSPlayerItem(url: url)
         item.size = CGSize(width: 1280, height: 720)
-        // Only `stubbedItem` holds the item, and `invalidate()` clears it. A
-        // final read after `invalidate()` finds no item.
-        subject = HLSStateAdapter { [made] _ in
-            let player = MockHLSPlayer()
-            player.stubbedItem = item
-            made.players.append(player)
-            return player
-        }
         makeStatsCall()
         _ = subject.player(for: call)
-        made.players[0].simulate(.playing)
+        // The stats player holds the item until the HLS player clears its
+        // item. A final read after `invalidate()` finds no item.
+        let statsPlayer = madeStatsPlayers.players[0]
+        statsPlayer.replaceCurrentItem(with: item)
+        made.players[0].backend.onReplaceCurrentItem = { [statsPlayer] in
+            statsPlayer.replaceCurrentItem(with: $0)
+        }
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
-        subject.free()
+        subject.releasePlayer()
 
         await fulfillment { self.sentReports().last?.type == .ended }
         let final = try XCTUnwrap(sentReports().last)
@@ -354,16 +367,16 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(final.stats?.height, 720)
     }
 
-    func test_free_whileTheStatsDeliveryHangs_stillStopsThePlayer() async {
+    func test_releasePlayer_whileTheStatsDeliveryHangs_stillStopsThePlayer() async {
         // The report never finishes in this test. A free that waits for it
         // leaves the player running, and the wait below times out.
         mockAPI.reportHLSStatsHandler = { try? await Task.sleep(nanoseconds: 60_000_000_000) }
         makeStatsCall()
         _ = subject.player(for: call)
-        made.players[0].simulate(.playing)
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
-        subject.free()
+        subject.releasePlayer()
 
         await fulfillment { [made] in made.players[0].pauseCount == 1 }
     }
@@ -371,7 +384,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_backstageBecomesTrue_sendsEnded() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        made.players[0].simulate(.playing)
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
         call.state.backstage = true
@@ -385,10 +398,10 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         // Let the stats start observing before the player fails.
         await wait(for: 0.2)
         let item = MockHLSPlayerItem(url: url)
-        made.players[0].replaceCurrentItem(with: item)
+        setItem(item)
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -12642))
 
-        made.players[0].onGiveUp?(nil)
+        made.players[0].player.onFailure?(nil)
 
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
@@ -402,7 +415,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         // Let the stats start observing before the player fails.
         await wait(for: 0.2)
         let item = MockHLSPlayerItem(url: url)
-        made.players[0].replaceCurrentItem(with: item)
+        setItem(item)
 
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
 
@@ -418,8 +431,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         _ = subject.player(for: call)
         await wait(for: 0.2)
         let item = MockHLSPlayerItem(url: url)
-        made.players[0].replaceCurrentItem(with: item)
-        made.players[0].simulate(.playing)
+        setItem(item)
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
         NotificationCenter.default.post(
@@ -447,8 +460,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         _ = subject.player(for: call)
         await wait(for: 0.2)
         let item = MockHLSPlayerItem(url: url)
-        made.players[0].replaceCurrentItem(with: item)
-        made.players[0].simulate(.playing)
+        setItem(item)
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
         NotificationCenter.default.post(
@@ -469,7 +482,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         _ = subject.player(for: call)
         await wait(for: 0.2)
         let item = MockHLSPlayerItem(url: url)
-        made.players[0].replaceCurrentItem(with: item)
+        setItem(item)
 
         // The item stays unknown, and AVFoundation only logs the error.
         item.log(domain: "CoreMediaErrorDomain", code: -12887)
@@ -485,13 +498,13 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_playerLoadsForever_withARecoverableLoggedError_givesUpAfterTheAttempts_sendsEndedWithTheLoggedCode() async {
         makeStatsCall()
+        playerConfiguration.loadTimeout = 0.05
+        playerConfiguration.initialReloadDelay = 0.01
         _ = subject.player(for: call)
         await wait(for: 0.2)
         let player = made.players[0]
-        player.loadTimeout = 0.05
-        player.initialReloadDelay = 0.01
         let item = MockHLSPlayerItem(url: url)
-        player.replaceCurrentItem(with: item)
+        setItem(item)
         item.log(domain: NSURLErrorDomain, code: -1005)
 
         await fulfillment { self.sentReports().count == 2 }
@@ -505,14 +518,14 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerLoadsAnEmptyMasterPlaylist_sendsEndedWithTheEmptyPlaylistCode() async {
         StubHLSPlaylistProtocol.reset()
         makeStatsCall()
+        playerConfiguration.loadTimeout = 0.05
+        playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
         _ = subject.player(for: call)
         await wait(for: 0.2)
         let player = made.players[0]
-        player.loadTimeout = 0.05
-        player.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
 
         // The item stays unknown. AVFoundation reports nothing.
-        player.replaceCurrentItem(with: MockHLSPlayerItem(url: url))
+        setItem(MockHLSPlayerItem(url: url))
 
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
@@ -529,7 +542,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         _ = subject.player(for: call)
         await wait(for: 0.2)
         let item = MockHLSPlayerItem(url: url)
-        made.players[0].replaceCurrentItem(with: item)
+        setItem(item)
 
         item.fail(with: NSError(domain: NSURLErrorDomain, code: -1005))
         await wait(for: 0.4)
@@ -543,7 +556,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         // Let the stats start observing before the player fails.
         await wait(for: 0.2)
         let item = MockHLSPlayerItem(url: url)
-        made.players[0].replaceCurrentItem(with: item)
+        setItem(item)
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -12642))
 
         call.state.backstage = true
@@ -556,10 +569,10 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerGivesUp_thenTheCallLeavesTheLive_sendsOneEnded() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        made.players[0].simulate(.playing)
+        madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
-        made.players[0].onGiveUp?(nil)
+        made.players[0].player.onFailure?(nil)
         call.state.backstage = true
         await wait(for: 0.3)
 
@@ -576,15 +589,15 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertTrue(sentReports().isEmpty)
     }
 
-    func test_free_withStats_mutesThePlayerAtOnce() {
+    func test_releasePlayer_withStats_mutesThePlayerAtOnce() {
         makeStatsCall()
         _ = subject.player(for: call)
 
-        subject.free()
+        subject.releasePlayer()
 
         // The final stats are read before the player stops. The old player
         // must not play audio over a new one meanwhile.
-        XCTAssertEqual(made.players.first?.isMuted, true)
+        XCTAssertEqual(made.players.first?.player.isMuted, true)
     }
 
     // MARK: - Private Helpers
@@ -623,6 +636,13 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     /// Gives the call a join response and a session, so it reports playback.
+    /// Gives the item to the HLS player, and to the player that the stats
+    /// watch.
+    private func setItem(_ item: AVPlayerItem?) {
+        made.players[0].backend.replaceCurrentItem(with: item)
+        madeStatsPlayers.players[0].replaceCurrentItem(with: item)
+    }
+
     private func makeStatsCall() {
         mockAPI.stub(for: .reportHLSStats, with: ReportHLSStatsResponse(duration: "1ms"))
         call.state.update(
