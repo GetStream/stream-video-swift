@@ -115,8 +115,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         call.state.playbackType = .webRTC
 
         await settlePlayers()
-        XCTAssertEqual(made.players.first?.pauseCount, 1)
-        XCTAssertEqual(made.players.first?.replacedItems.count, 1)
+        await fulfillment { [made] in made.players.first?.pauseCount == 1 }
+        await fulfillment { [made] in made.players.first?.replacedItems.count == 1 }
         XCTAssertNil(subject.player(for: call))
     }
 
@@ -151,8 +151,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         subject.releasePlayer()
 
         await settlePlayers()
-        XCTAssertEqual(made.players.first?.pauseCount, 1)
-        XCTAssertEqual(made.players.first?.replacedItems.count, 1)
+        await fulfillment { [made] in made.players.first?.pauseCount == 1 }
+        await fulfillment { [made] in made.players.first?.replacedItems.count == 1 }
     }
 
     func test_releasePlayer_withoutAPlayer_doesNothing() async {
@@ -184,8 +184,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         call.state.backstage = true
 
         await settlePlayers()
-        XCTAssertEqual(made.players.first?.pauseCount, 1)
-        XCTAssertEqual(made.players.first?.replacedItems.count, 1)
+        await fulfillment { [made] in made.players.first?.pauseCount == 1 }
+        await fulfillment { [made] in made.players.first?.replacedItems.count == 1 }
     }
 
     func test_player_whileTheCallIsBackstage_returnsNilAndCreatesNothing() async {
