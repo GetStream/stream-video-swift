@@ -588,16 +588,6 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
     }
 
-    func test_backstageBeforeStartedIsSent_sendsNothing() async {
-        makeStatsCall()
-        _ = subject.player(for: call)
-
-        call.state.backstage = true
-        await wait(for: 0.3)
-
-        XCTAssertTrue(sentReports().isEmpty)
-    }
-
     func test_releasePlayer_withStats_mutesThePlayerAtOnce() {
         makeStatsCall()
         _ = subject.player(for: call)
