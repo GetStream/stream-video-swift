@@ -30,13 +30,13 @@ jobs:
     name: Build Test App and Frameworks
     runs-on: { group: scaleway-macos }
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/ruby-cache
     - uses: ./.github/actions/xcode-cache
     - name: Build
       run: bundle exec fastlane build_test_app_and_frameworks ${{ env.VERBOSE }}
       timeout-minutes: 60
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: success()
       with:
         name: cache-derived-data
@@ -65,8 +65,8 @@ jobs:
       XCODE_VERSION: "26.1.1"
       IOS_SIMULATOR_DEVICE: "${{ matrix.device }} (${{ matrix.ios }})"
     steps:
-    - uses: actions/checkout@v4.1.1
-    - uses: actions/download-artifact@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: cache-derived-data
         path: derived_data/Build/
@@ -101,7 +101,7 @@ jobs:
       run: |
         brew install chargepoint/xcparse/xcparse
         xcparse logs fastlane/test_output/DemoApp.xcresult fastlane/test_output/logs/
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: Test Data E2E (iOS ${{ matrix.ios }})
@@ -129,7 +129,7 @@ jobs:
       XCODE_VERSION: "26.2"
       IOS_SIMULATOR_DEVICE: "${{ matrix.device }} (${{ matrix.ios }})"
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/bootstrap
       env:
         INSTALL_YEETD: true
@@ -148,7 +148,7 @@ jobs:
       run: |
         brew install chargepoint/xcparse/xcparse
         xcparse logs fastlane/test_output/StreamVideo.xcresult fastlane/test_output/logs/
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: Test Data LLC (iOS ${{ matrix.ios }})
@@ -161,8 +161,8 @@ jobs:
     runs-on: { group: scaleway-macos }
     needs: build-test-app-and-frameworks
     steps:
-    - uses: actions/checkout@v4.1.1
-    - uses: actions/download-artifact@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: cache-derived-data
         path: derived_data/Build/
@@ -182,7 +182,7 @@ jobs:
     env:
       XCODE_VERSION: "16.4"
     steps:
-    - uses: actions/checkout@v3.1.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/xcode-cache
     - uses: ./.github/actions/ruby-cache
     - name: List Xcode versions
@@ -200,7 +200,7 @@ jobs:
     name: Automated Code Review
     runs-on: { group: github-public-amd64 }
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/ruby-cache
     - run: ./Scripts/bootstrap.sh
     - run: bundle exec fastlane rubocop
@@ -212,7 +212,7 @@ jobs:
     needs: [build-and-test-debug, test-e2e-debug, build-test-app-and-frameworks, build-apps, build-old-xcode, automated-code-review]
     if: failure() && github.event_name == 'schedule'
     steps:
-      - uses: slackapi/slack-github-action@v4
+      - uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_NIGHTLY_CHECKS }}
           webhook-type: incoming-webhook
