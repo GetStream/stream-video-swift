@@ -81,7 +81,7 @@ final class HLSStatsAdapter: @unchecked Sendable {
     /// A snapshot is skipped before the first play, and while an earlier
     /// report is still on its way. A refused stats token stops the reporting,
     /// and the collector stops with it.
-    func publishCurrentSnapshot() async {
+    func reportSnapshot() async {
         guard !isStopped else { return }
         guard !reporter.isRejected else {
             await stopReporting()
@@ -96,27 +96,32 @@ final class HLSStatsAdapter: @unchecked Sendable {
     /// Stops the interval, then sends `ended` with the final snapshot and the
     /// pending events, when `started` was sent.
     ///
-    /// - Parameters:
-    ///   - gaveUp: Whether the player gave up loading the stream. Without a
-    ///     recorded error, the code is `LOAD_TIMEOUT`.
-    ///   - errorCode: The readable code of a failure that the player found
-    ///     itself. The adapter records it as an error, without a native code.
+    /// - Parameter failureCode: The readable code of the failure that ended
+    ///   the playback, or `nil` for a normal end. The adapter records a code
+    ///   that the player found itself as an error, without a native code. The
+    ///   load timeout is the default code of the end, so it has no error
+    ///   event.
     ///
     /// A second call does nothing. The call waits for the final read of the
     /// player, so the caller can clear the player after it. It does not wait
     /// for the network.
-    func stopReporting(gaveUp: Bool = false, errorCode: String? = nil) async {
+    func stopReporting(failureCode: String? = nil) async {
         guard let didStart = markStopped() else { return }
 
         // The collector stops after it records the code.
-        if let errorCode { collector.recordFailure(code: errorCode) }
+        if let failureCode, failureCode != HLSPlaybackErrorCodes.loadTimeout {
+            collector.recordFailure(code: failureCode)
+        }
         let sample = await collector.stop()
         guard didStart, let sample else { return }
-        let failedForGood = gaveUp || (!sample.didPlay && sample.errorCode != nil)
+        let failedForGood = failureCode != nil
+            || (!sample.didPlay && sample.errorCode != nil)
         reporter.reportPlaybackEnded(
             stats: sample.stats,
             events: sample.events,
-            errorCode: failedForGood ? (sample.errorCode ?? "LOAD_TIMEOUT") : nil
+            errorCode: failedForGood
+                ? (sample.errorCode ?? HLSPlaybackErrorCodes.loadTimeout)
+                : nil
         )
     }
 
@@ -148,7 +153,7 @@ final class HLSStatsAdapter: @unchecked Sendable {
             deliveryCancellable = DefaultTimer
                 .publish(every: interval)
                 .sinkTask(storeIn: disposableBag) { [weak self] _ in
-                    await self?.publishCurrentSnapshot()
+                    await self?.reportSnapshot()
                 }
         }
     }

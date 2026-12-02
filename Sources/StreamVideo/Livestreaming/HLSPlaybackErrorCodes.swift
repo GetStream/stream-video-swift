@@ -13,6 +13,9 @@ import Foundation
 /// `ERROR_CODE_` prefix.
 final class HLSPlaybackErrorCodes {
 
+    /// Our own code for a stream that did not load.
+    static let loadTimeout = "LOAD_TIMEOUT"
+
     /// The known codes by domain. A terminal error can never succeed on a new
     /// load.
     private static let known: [String: [Int: (name: String, isTerminal: Bool)]] = [

@@ -87,9 +87,10 @@ final class HLSStateAdapter: Sendable {
         let stats = call.callController.makeHLSStatsAdapter(player: player, call: call)
         if let stats {
             Task { await stats.startReporting() }
-            // A player that gives up ends the stats with an error.
-            player.onGiveUp = { [weak stats] code in
-                Task { await stats?.stopReporting(gaveUp: true, errorCode: code) }
+            // A player that fails ends the stats with an error.
+            player.onFailure = { [weak stats] code in
+                let failureCode = code ?? HLSPlaybackErrorCodes.loadTimeout
+                Task { await stats?.stopReporting(failureCode: failureCode) }
             }
         }
         // A new player has rate 0. Nothing else starts it.

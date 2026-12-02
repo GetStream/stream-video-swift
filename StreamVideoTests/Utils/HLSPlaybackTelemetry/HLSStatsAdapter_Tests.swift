@@ -10,7 +10,7 @@ import XCTest
 final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     private lazy var api: MockDefaultAPIEndpoints! = .init()
-    private lazy var player: MockHLSPlayer! = .init()
+    private lazy var player: MockAVPlayer! = .init()
     private var subject: HLSStatsAdapter!
 
     override func setUp() {
@@ -210,7 +210,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertLessThan(Date().timeIntervalSince(started), 2)
     }
 
-    func test_publishCurrentSnapshot_afterStop_sendsNothingMore() async {
+    func test_reportSnapshot_afterStop_sendsNothingMore() async {
         await makeSubject()
         await subject.startReporting()
         player.simulate(.playing)
@@ -219,7 +219,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.api.hlsStatsReports.last?.type == .ended }
         let count = api.hlsStatsReports.count
 
-        await subject.publishCurrentSnapshot()
+        await subject.reportSnapshot()
         await wait(for: 0.2)
 
         XCTAssertEqual(api.hlsStatsReports.count, count)
@@ -237,7 +237,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await subject.startReporting()
         item.fail(with: failure)
 
-        await subject.stopReporting(gaveUp: true)
+        await subject.stopReporting(failureCode: HLSPlaybackErrorCodes.loadTimeout)
 
         await fulfillment { self.api.hlsStatsReports.count == 2 }
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
@@ -291,7 +291,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.api.hlsStatsReports.count == 1 }
         item.fail(with: failure)
 
-        await subject.stopReporting(gaveUp: true)
+        await subject.stopReporting(failureCode: HLSPlaybackErrorCodes.loadTimeout)
         await subject.stopReporting()
 
         await fulfillment { self.api.hlsStatsReports.count == 2 }
@@ -306,7 +306,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await makeSubject()
         await subject.startReporting()
 
-        await subject.stopReporting(gaveUp: true, errorCode: "PARSING_MANIFEST_MALFORMED")
+        await subject.stopReporting(failureCode: "PARSING_MANIFEST_MALFORMED")
 
         await fulfillment { self.api.hlsStatsReports.count == 2 }
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])
@@ -321,7 +321,7 @@ final class HLSStatsAdapter_Tests: XCTestCase, @unchecked Sendable {
         await makeSubject()
         await subject.startReporting()
 
-        await subject.stopReporting(gaveUp: true)
+        await subject.stopReporting(failureCode: HLSPlaybackErrorCodes.loadTimeout)
 
         await fulfillment { self.api.hlsStatsReports.count == 2 }
         XCTAssertEqual(api.hlsStatsReports.map(\.type), [.started, .ended])

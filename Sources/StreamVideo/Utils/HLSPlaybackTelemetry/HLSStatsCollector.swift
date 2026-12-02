@@ -46,9 +46,9 @@ final class HLSStatsCollector: @unchecked Sendable {
     private var maxStallMs: Int = 0
     private var watchedMs: Int = 0
     private var playingSince: Date?
-    private var bankedDropped = 0
-    private var bankedMeasuredTime = 0.0
-    private var bankedWeightedBits = 0.0
+    private var runningDropped = 0
+    private var runningMeasuredTime = 0.0
+    private var runningWeightedBits = 0.0
     private var events: [HLSPlayerEvent] = []
     /// The last error that no recovery cleared. Our own codes have no native
     /// code.
@@ -140,7 +140,7 @@ final class HLSStatsCollector: @unchecked Sendable {
             player.observe(\.currentItem, options: [.old]) { [weak self] _, change in
                 guard let self, let replaced = change.oldValue ?? nil else { return }
                 let totals = logTotals(of: replaced)
-                enqueue { collector, _ in collector.bank(totals) }
+                enqueue { collector, _ in collector.addToRunningTotals(totals) }
             }
         )
         // A stream that cannot load or play fails on the item, not on the
@@ -339,10 +339,10 @@ final class HLSStatsCollector: @unchecked Sendable {
     }
 
     /// The totals of the item that the player replaced.
-    private func bank(_ totals: (dropped: Int, measuredTime: Double, weightedBits: Double)) {
-        bankedDropped += totals.dropped
-        bankedMeasuredTime += totals.measuredTime
-        bankedWeightedBits += totals.weightedBits
+    private func addToRunningTotals(_ totals: (dropped: Int, measuredTime: Double, weightedBits: Double)) {
+        runningDropped += totals.dropped
+        runningMeasuredTime += totals.measuredTime
+        runningWeightedBits += totals.weightedBits
     }
 
     /// What an access log has counted. A measurement of -1, no watched time,
@@ -377,9 +377,9 @@ final class HLSStatsCollector: @unchecked Sendable {
             stallDurationMs + openStallMs,
             max(maxStallMs, openStallMs),
             watchedMs + openWatchMs,
-            bankedDropped,
-            bankedMeasuredTime,
-            bankedWeightedBits
+            runningDropped,
+            runningMeasuredTime,
+            runningWeightedBits
         )
     }
 
