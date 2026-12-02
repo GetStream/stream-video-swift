@@ -323,19 +323,19 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
 
     /// Whether the player shows the error view: the call failed, or HLS
     /// playback failed.
-    var showsError: Bool {
+    private var showsError: Bool {
         livestreamState == .error || state.hlsPlaybackError != nil
     }
     
     /// Whether the controls show. An error keeps them on, so a viewer in full
     /// screen can leave.
-    func showsControls(inFullScreen fullScreen: Bool) -> Bool {
+    private func showsControls(inFullScreen fullScreen: Bool) -> Bool {
         controlsShown || !fullScreen || showsError
     }
 
     /// Whether the full-screen button shows. A viewer in full screen with an
     /// error needs it to return.
-    func showsFullScreenButton(inFullScreen fullScreen: Bool) -> Bool {
+    private func showsFullScreenButton(inFullScreen fullScreen: Bool) -> Bool {
         !showsError || fullScreen
     }
 

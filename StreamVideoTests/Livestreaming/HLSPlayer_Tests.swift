@@ -660,6 +660,8 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let subject = await makeLivePlayer()
         let states = StateRecorder(subject.player.playbackState)
 
+        // A stopped player seeks when it plays.
+        await subject.pause()
         await subject.play()
 
         await fulfillment("The state was not seeking.") { states.values.contains(.seeking) }
@@ -670,8 +672,11 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let subject = await makeLivePlayer()
         await fulfillment("The state stayed seeking.") { subject.player.store.state.playbackState != .seeking }
         subject.holdsSeeks = true
-        await subject.playFromLiveEdge()
-        await subject.playFromLiveEdge()
+        // A stopped player seeks when it plays.
+        await subject.pause()
+        await subject.play()
+        await subject.pause()
+        await subject.play()
         await fulfillment("The state was not seeking.") { subject.player.store.state.playbackState == .seeking }
 
         subject.backend.finishOldestSeek()
@@ -688,7 +693,8 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: subject.currentItem)
         await fulfillment("The state was not ended.") { subject.player.store.state.playbackState == .ended }
         subject.holdsSeeks = true
-        await subject.playFromLiveEdge()
+        await subject.pause()
+        await subject.play()
         await fulfillment("The state was not seeking.") { subject.player.store.state.playbackState == .seeking }
 
         subject.backend.finishOldestSeek()
@@ -772,10 +778,12 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_error_afterTenFailedAttempts_isTheLastRecordedFailure() async {
         let (subject, items) = await makeFailingPlayer()
 
-        for _ in 0..<12 {
-            items.items.last?.fail(with: NSError(domain: NSURLErrorDomain, code: -1005))
-            await wait(for: 0.1)
-        }
+        await failLatestItem(
+            of: subject,
+            items: items,
+            times: 12,
+            error: NSError(domain: NSURLErrorDomain, code: -1005)
+        )
 
         XCTAssertEqual(subject.player.store.state.playbackError?.code, "IO_NETWORK_CONNECTION_FAILED")
         XCTAssertEqual(subject.player.store.state.playbackError?.nativeCode, "NSURLErrorDomain -1005")
@@ -1131,10 +1139,19 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     /// Fails the latest item and gives the player time to replace it.
-    private func failLatestItem(of subject: HLSPlayerHarness, items: ItemBox, times: Int) async {
+    private func failLatestItem(
+        of subject: HLSPlayerHarness,
+        items: ItemBox,
+        times: Int,
+        error: Error? = nil
+    ) async {
         for _ in 0..<times {
             let failed = items.items.last
-            failed?.simulate(status: .failed)
+            if let error {
+                failed?.fail(with: error)
+            } else {
+                failed?.simulate(status: .failed)
+            }
             // The player loads a new item, or it fails after the last attempt.
             await fulfillment {
                 items.items.last !== failed || subject.player.store.state.failure != nil

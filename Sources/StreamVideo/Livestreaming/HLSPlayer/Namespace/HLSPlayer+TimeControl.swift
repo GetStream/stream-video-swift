@@ -11,12 +11,12 @@ extension HLSPlayer.Namespace {
     struct TimeControl: Equatable, Sendable {
 
         /// Whether the player plays, waits, or is paused.
-        var status: AVPlayer.TimeControlStatus
+        let status: AVPlayer.TimeControlStatus
 
         /// Why the player waits to play.
-        var reason: AVPlayer.WaitingReason?
+        let reason: AVPlayer.WaitingReason?
 
         /// Whether the player has an item to play.
-        var hasItem: Bool
+        let hasItem: Bool
     }
 }

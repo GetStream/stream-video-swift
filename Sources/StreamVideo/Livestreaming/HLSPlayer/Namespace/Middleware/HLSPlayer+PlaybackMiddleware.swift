@@ -80,7 +80,8 @@ extension HLSPlayer.Namespace {
             let disposableBag = disposableBag
             // The seek can end on any thread.
             backend.seek(to: target) { [weak self] in
-                Task(disposableBag: disposableBag) { @MainActor in
+                guard let self else { return }
+                Task(disposableBag: disposableBag) { @MainActor [weak self] in
                     self?.didEndSeeking()
                 }
             }

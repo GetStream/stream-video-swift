@@ -109,21 +109,30 @@ final class HLSStateAdapter: Sendable {
             }
         }
         callState = call.state
-        // The call state follows the player. The values apply at once.
-        playerObservers = [
-            player.playbackState.sink { [weak self] state in
-                MainActor.assumeIsolated { self?.callState?.hlsPlaybackState = state }
-            },
-            player.playbackError.sink { [weak self] error in
-                MainActor.assumeIsolated { self?.callState?.hlsPlaybackError = error }
-            }
-        ]
+        observePlaybackState(of: player)
         // A new player has rate 0. Nothing else starts it.
         player.play()
         self.player = player
         self.stats = stats
         self.url = url
         return player
+    }
+
+    /// The call state follows the player.
+    @MainActor
+    private func observePlaybackState(of player: HLSPlayer) {
+        playerObservers = [
+            player.playbackState.sink { [weak self] in self?.didChange(playbackState: $0) },
+            player.playbackError.sink { [weak self] in self?.didChange(playbackError: $0) }
+        ]
+    }
+
+    private nonisolated func didChange(playbackState: HLSPlaybackState?) {
+        MainActor.assumeIsolated { callState?.hlsPlaybackState = playbackState }
+    }
+
+    private nonisolated func didChange(playbackError: HLSPlaybackError?) {
+        MainActor.assumeIsolated { callState?.hlsPlaybackError = playbackError }
     }
 
     /// A change to WebRTC means the player has no use, and so does the end of

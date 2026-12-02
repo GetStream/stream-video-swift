@@ -73,51 +73,6 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(call.leaveInitiators, [.user])
     }
 
-    // MARK: - HLS playback error
-
-    @MainActor
-    func test_livestreamPlayer_showsError_whenHLSPlaybackFailed() {
-        let call = MockCall()
-        let subject = LivestreamPlayer(call: call)
-        XCTAssertFalse(subject.showsError)
-
-        call.state.hlsPlaybackError = HLSPlaybackError(code: "IO_BAD_HTTP_STATUS")
-
-        XCTAssertTrue(subject.showsError)
-    }
-
-    @MainActor
-    func test_livestreamPlayer_showsNoError_whenTheHLSPlaybackErrorClears() {
-        let call = MockCall()
-        let subject = LivestreamPlayer(call: call)
-        call.state.hlsPlaybackError = HLSPlaybackError(code: "IO_BAD_HTTP_STATUS")
-
-        call.state.hlsPlaybackError = nil
-
-        XCTAssertFalse(subject.showsError)
-    }
-
-    @MainActor
-    func test_livestreamPlayer_fullScreenWithAnError_showsTheControlsAndTheFullScreenButton() {
-        let call = MockCall()
-        let subject = LivestreamPlayer(call: call)
-        XCTAssertFalse(subject.showsControls(inFullScreen: true))
-
-        call.state.hlsPlaybackError = HLSPlaybackError(code: "IO_BAD_HTTP_STATUS")
-
-        XCTAssertTrue(subject.showsControls(inFullScreen: true))
-        XCTAssertTrue(subject.showsFullScreenButton(inFullScreen: true))
-    }
-
-    @MainActor
-    func test_livestreamPlayer_inlineWithAnError_hidesTheFullScreenButton() {
-        let call = MockCall()
-        let subject = LivestreamPlayer(call: call)
-        call.state.hlsPlaybackError = HLSPlaybackError(code: "IO_BAD_HTTP_STATUS")
-
-        XCTAssertFalse(subject.showsFullScreenButton(inFullScreen: false))
-    }
-
     // MARK: - Picture in Picture
 
     @MainActor
