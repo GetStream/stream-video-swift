@@ -871,12 +871,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     @MainActor
     func test_hlsPlaybackStage_participantCountsEvent_updatesParticipantCount() async throws {
         let call = Call.dummy(callController: subject)
-        subject.observeWebRTCStateUpdated()
-        mockWebRTCCoordinatorFactory
-            .mockCoordinatorStack
-            .coordinator
-            .stateMachine
-            .transition(MockTestOnlyStage(id: .hlsPlayback, context: .init()))
+        await enterStage(.hlsPlayback)
         await drainMainQueue()
 
         await call.onEvent(
