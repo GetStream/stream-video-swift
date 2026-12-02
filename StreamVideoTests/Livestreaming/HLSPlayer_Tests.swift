@@ -25,102 +25,102 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     // MARK: - play
 
-    func test_play_resumeFromLiveEnabled_seeksBehindTheEndByTheRecommendedOffset() {
-        let subject = makeSubject(
+    func test_play_resumeFromLiveEnabled_seeksBehindTheEndByTheRecommendedOffset() async {
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(10), duration: seconds(90))],
             offset: seconds(6)
         )
 
-        subject.play()
+        await subject.play()
 
         XCTAssertEqual(subject.seekTimes.last?.seconds, 94)
         XCTAssertEqual(subject.rate, 1)
     }
 
-    func test_play_whileAlreadyPlaying_doesNotSeek() {
-        let subject = makeSubject(
+    func test_play_whileAlreadyPlaying_doesNotSeek() async {
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(10), duration: seconds(90))],
             offset: seconds(6)
         )
-        subject.play()
+        await subject.play()
         let seeks = subject.seekTimes.count
 
-        subject.play()
+        await subject.play()
 
         XCTAssertEqual(subject.seekTimes.count, seeks)
     }
 
-    func test_play_resumeFromLiveDisabled_doesNotSeek() {
-        let subject = makeSubject(
+    func test_play_resumeFromLiveDisabled_doesNotSeek() async {
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(10), duration: seconds(90))],
             offset: seconds(6)
         )
-        subject.resumeFromLive = false
+        subject.player.resumeFromLive = false
 
-        subject.play()
+        await subject.play()
 
         XCTAssertTrue(subject.seekTimes.isEmpty)
         XCTAssertEqual(subject.rate, 1)
     }
 
-    func test_play_offsetLargerThanTheRange_clampsToTheStart() {
-        let subject = makeSubject(
+    func test_play_offsetLargerThanTheRange_clampsToTheStart() async {
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(10), duration: seconds(20))],
             offset: seconds(100)
         )
 
-        subject.play()
+        await subject.play()
 
         XCTAssertEqual(subject.seekTimes.last?.seconds, 10)
     }
 
-    func test_play_invalidOffset_seeksToTheEnd() {
-        let subject = makeSubject(
+    func test_play_invalidOffset_seeksToTheEnd() async {
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(0), duration: seconds(50))],
             offset: .invalid
         )
 
-        subject.play()
+        await subject.play()
 
         XCTAssertEqual(subject.seekTimes.last?.seconds, 50)
     }
 
-    func test_play_withoutAUsableRange_doesNotSeekAndPlays() {
-        let subject = makeSubject(ranges: [.invalid], offset: seconds(6))
+    func test_play_withoutAUsableRange_doesNotSeekAndPlays() async {
+        let subject = await makeSubject(ranges: [.invalid], offset: seconds(6))
 
-        subject.play()
+        await subject.play()
 
         XCTAssertTrue(subject.seekTimes.isEmpty)
         XCTAssertEqual(subject.rate, 1)
     }
 
-    func test_play_withoutAnItem_doesNotSeek() {
-        let subject = SeekRecordingHLSPlayer()
+    func test_play_withoutAnItem_doesNotSeek() async {
+        let subject = HLSPlayerHarness()
 
-        subject.play()
+        await subject.play()
 
         XCTAssertTrue(subject.seekTimes.isEmpty)
     }
 
     // MARK: - playFromLiveEdge
 
-    func test_playFromLiveEdge_resumeFromLiveDisabled_stillSeeks() {
-        let subject = makeSubject(
+    func test_playFromLiveEdge_resumeFromLiveDisabled_stillSeeks() async {
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(10), duration: seconds(90))],
             offset: seconds(6)
         )
-        subject.resumeFromLive = false
+        subject.player.resumeFromLive = false
 
-        subject.playFromLiveEdge()
+        await subject.playFromLiveEdge()
 
         XCTAssertEqual(subject.seekTimes.last?.seconds, 94)
         XCTAssertEqual(subject.rate, 1)
     }
 
-    func test_playFromLiveEdge_withoutAUsableRange_doesNotSeekAndPlays() {
-        let subject = makeSubject(ranges: [], offset: seconds(6))
+    func test_playFromLiveEdge_withoutAUsableRange_doesNotSeekAndPlays() async {
+        let subject = await makeSubject(ranges: [], offset: seconds(6))
 
-        subject.playFromLiveEdge()
+        await subject.playFromLiveEdge()
 
         XCTAssertTrue(subject.seekTimes.isEmpty)
         XCTAssertEqual(subject.rate, 1)
@@ -129,7 +129,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     // MARK: - stay at the live edge
 
     func test_stallRecovery_behindTheLiveEdge_seeksToTheLiveEdge() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         subject.simulate(.playing)
         await wait(for: 0.1)
         let seeks = subject.seekTimes.count
@@ -143,7 +143,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_stallRecovery_nearTheLiveEdge_doesNotSeek() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         subject.simulate(.playing)
         await wait(for: 0.1)
         let seeks = subject.seekTimes.count
@@ -157,7 +157,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_firstPlay_behindTheLiveEdge_doesNotSeekAgain() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         let seeks = subject.seekTimes.count
         subject.stubbedCurrentTime = seconds(20)
 
@@ -169,7 +169,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_stallRecovery_afterTheSeek_doesNotSeekAgain() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         subject.simulate(.playing)
         await wait(for: 0.1)
         subject.simulate(.waitingToPlayAtSpecifiedRate)
@@ -187,10 +187,10 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_stallRecovery_playerPausedByUser_doesNotSeek() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         subject.simulate(.playing)
         await wait(for: 0.1)
-        subject.pause()
+        await subject.pause()
         let seeks = subject.seekTimes.count
 
         subject.simulate(.waitingToPlayAtSpecifiedRate)
@@ -202,10 +202,10 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_stallRecovery_resumeFromLiveDisabled_doesNotSeek() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         subject.simulate(.playing)
         await wait(for: 0.1)
-        subject.resumeFromLive = false
+        subject.player.resumeFromLive = false
         let seeks = subject.seekTimes.count
 
         subject.simulate(.waitingToPlayAtSpecifiedRate)
@@ -217,7 +217,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_appBecomesActive_playingBehindTheLiveEdge_seeksToTheLiveEdge() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         let seeks = subject.seekTimes.count
         subject.stubbedCurrentTime = seconds(20)
 
@@ -229,7 +229,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_appBecomesActive_playingNearTheLiveEdge_doesNotSeek() async {
-        let subject = makeLivePlayer()
+        let subject = await makeLivePlayer()
         let seeks = subject.seekTimes.count
         subject.stubbedCurrentTime = seconds(92)
 
@@ -241,8 +241,8 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_appBecomesActive_resumeFromLiveDisabled_playingBehind_doesNotSeek() async {
-        let subject = makeLivePlayer()
-        subject.resumeFromLive = false
+        let subject = await makeLivePlayer()
+        subject.player.resumeFromLive = false
         let seeks = subject.seekTimes.count
         subject.stubbedCurrentTime = seconds(20)
 
@@ -256,7 +256,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     // MARK: - resume after the system pauses the player
 
     func test_appBecomesActive_playerNotPausedByUser_resumes() async {
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
 
         mockAppState.stubbedState = .background
         mockAppState.stubbedState = .foreground
@@ -265,8 +265,8 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_appBecomesActive_playerPlaying_doesNotResume() async {
-        let subject = makeObservedPlayer()
-        subject.stubbedRate = 1
+        let subject = await makeObservedPlayer()
+        subject.rate = 1
 
         mockAppState.stubbedState = .background
         mockAppState.stubbedState = .foreground
@@ -276,9 +276,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_playerPausedFromOutside_appBecomesActive_staysPaused() async {
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
 
-        postRateChange(of: subject, rate: 0, reason: .setRateCalled)
+        await postRateChange(of: subject, rate: 0, reason: .setRateCalled)
         mockAppState.stubbedState = .background
         mockAppState.stubbedState = .foreground
 
@@ -287,12 +287,12 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_userPlay_thenTheSystemPausesBeforeTheNotificationIsHandled_staysAUserPlay() async {
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
 
         // The user plays. The system pauses before the main thread handles
         // the notification, so a late read of the rate sees a pause.
-        postRateChange(of: subject, rate: 1, reason: .setRateCalled)
-        subject.stubbedRate = 0
+        await postRateChange(of: subject, rate: 1, reason: .setRateCalled)
+        subject.rate = 0
         await wait(for: 0.1)
         mockAppState.stubbedState = .background
         mockAppState.stubbedState = .foreground
@@ -301,14 +301,14 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_playerResumedFromOutsideAfterPausing_appBecomesActive_resumes() async {
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
         // The player reads its rate when it handles the notification on the
         // main thread, so let each one run.
-        postRateChange(of: subject, rate: 0, reason: .setRateCalled)
+        await postRateChange(of: subject, rate: 0, reason: .setRateCalled)
         await wait(for: 0.1)
-        postRateChange(of: subject, rate: 1, reason: .setRateCalled)
+        await postRateChange(of: subject, rate: 1, reason: .setRateCalled)
         await wait(for: 0.1)
-        subject.stubbedRate = 0
+        subject.rate = 0
 
         mockAppState.stubbedState = .background
         mockAppState.stubbedState = .foreground
@@ -317,16 +317,16 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_playerPausedByInterruption_interruptionEnded_resumes() async {
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
 
-        postRateChange(of: subject, rate: 0, reason: .audioSessionInterrupted)
+        await postRateChange(of: subject, rate: 0, reason: .audioSessionInterrupted)
         postInterruption(.ended, options: .shouldResume)
 
         await fulfillment("The player did not resume.") { subject.playCount == 1 }
     }
 
     func test_interruptionEnded_withoutShouldResume_doesNotResume() async {
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
 
         postInterruption(.ended, options: [])
 
@@ -335,7 +335,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_interruptionBegan_doesNotResume() async {
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
 
         postInterruption(.began, options: .shouldResume)
 
@@ -345,13 +345,13 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_pause_appBecomesActive_staysPaused() async {
         mockAppState.makeShared()
-        let subject = makeSubject(
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(10), duration: seconds(90))],
             offset: seconds(6)
         )
-        subject.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
-        subject.play()
-        subject.pause()
+        subject.player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        await subject.play()
+        await subject.pause()
         let seeks = subject.seekTimes.count
 
         mockAppState.stubbedState = .background
@@ -363,24 +363,17 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_rateChangeFromABackgroundThread_isHandledOnTheMainThread() async {
-        let subject = makeObservedPlayer()
-        subject.stubbedRate = 0
+        let subject = await makeObservedPlayer()
+        subject.rate = 0
 
-        // The constants are main-actor isolated, and the closure below is not.
-        let userInfo = [
-            AVPlayer.rateDidChangeReasonKey:
-                AVPlayer.RateDidChangeReason.setRateCalled.rawValue
-        ]
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                NotificationCenter.default.post(
-                    name: AVPlayer.rateDidChangeNotification,
-                    object: subject,
-                    userInfo: userInfo
-                )
+                subject.backend.userPauses.send(true)
                 continuation.resume()
             }
         }
+        await wait(for: 0.05)
+        await subject.settle()
         mockAppState.stubbedState = .background
         mockAppState.stubbedState = .foreground
 
@@ -390,30 +383,30 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     // MARK: - audio output
 
-    func test_audioOutputOff_mutesThePlayerAndOnAgainUnmutesIt() {
-        let subject = makeObservedPlayer()
+    func test_audioOutputOff_mutesThePlayerAndOnAgainUnmutesIt() async {
+        let subject = await makeObservedPlayer()
 
         audioOutputOn.send(false)
-        XCTAssertTrue(subject.isMuted)
+        XCTAssertTrue(subject.player.isMuted)
 
         audioOutputOn.send(true)
-        XCTAssertFalse(subject.isMuted)
+        XCTAssertFalse(subject.player.isMuted)
     }
 
-    func test_startObserving_audioOutputOff_mutesThePlayerAtOnce() {
+    func test_startObserving_audioOutputOff_mutesThePlayerAtOnce() async {
         audioOutputOn.send(false)
 
-        let subject = makeObservedPlayer()
+        let subject = await makeObservedPlayer()
 
-        XCTAssertTrue(subject.isMuted)
+        XCTAssertTrue(subject.player.isMuted)
     }
 
     // MARK: - invalidate
 
-    func test_invalidate_stopsAndEmptiesThePlayer() {
-        let subject = makeObservedPlayer()
+    func test_invalidate_stopsAndEmptiesThePlayer() async {
+        let subject = await makeObservedPlayer()
 
-        subject.invalidate()
+        await subject.invalidate()
 
         XCTAssertEqual(subject.pauseCount, 1)
         XCTAssertEqual(subject.replacedItems.count, 1)
@@ -421,8 +414,8 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_invalidate_thenAppBecomesActive_doesNotResume() async {
-        let subject = makeObservedPlayer()
-        subject.invalidate()
+        let subject = await makeObservedPlayer()
+        await subject.invalidate()
 
         mockAppState.stubbedState = .background
         mockAppState.stubbedState = .foreground
@@ -431,19 +424,19 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.playCount, 0)
     }
 
-    func test_invalidate_thenAudioOutputChanges_doesNotMute() {
-        let subject = makeObservedPlayer()
-        subject.invalidate()
+    func test_invalidate_thenAudioOutputChanges_doesNotMute() async {
+        let subject = await makeObservedPlayer()
+        await subject.invalidate()
 
         audioOutputOn.send(false)
 
-        XCTAssertFalse(subject.isMuted)
+        XCTAssertFalse(subject.player.isMuted)
     }
 
     // MARK: - load a stream that does not load
 
     func test_itemFailed_replacesItWithANewItemForTheSameURL() async {
-        let (subject, item) = makeLoadingPlayer()
+        let (subject, item) = await makeLoadingPlayer()
 
         item.simulate(status: .failed)
 
@@ -452,7 +445,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_itemFailedWithARecoverableError_replacesItWithANewItem() async {
-        let (subject, item) = makeFailablePlayer()
+        let (subject, item) = await makeFailablePlayer()
 
         item.fail(with: NSError(domain: NSURLErrorDomain, code: -1004))
 
@@ -460,9 +453,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_itemFailedWithATerminalError_isNotLoadedAgain() async {
-        let (subject, item) = makeFailablePlayer()
+        let (subject, item) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
 
@@ -473,7 +466,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_itemFailedWithATerminalError_afterAnUnknownHang_cancelsThePendingReload() async {
-        let (subject, item) = makeFailablePlayer(loadTimeout: 0.2)
+        let (subject, item) = await makeFailablePlayer(loadTimeout: 0.2)
 
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
 
@@ -482,7 +475,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_itemFailedWithoutAnError_replacesItWithANewItem() async {
-        let (subject, item) = makeLoadingPlayer()
+        let (subject, item) = await makeLoadingPlayer()
 
         item.simulate(status: .failed)
 
@@ -490,9 +483,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_failedToPlayToEnd_withATerminalError_givesUpOnce() async {
-        let (subject, item) = makeFailablePlayer()
+        let (subject, item) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         postFailedToPlayToEnd(of: item, error: NSError(
             domain: "AVFoundationErrorDomain",
@@ -508,9 +501,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_failedToPlayToEnd_withARecoverableError_doesNotGiveUp() async {
-        let (subject, item) = makeFailablePlayer()
+        let (subject, item) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         postFailedToPlayToEnd(of: item, error: NSError(domain: NSURLErrorDomain, code: -1005))
         await wait(for: 0.3)
@@ -520,9 +513,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_failedToPlayToEnd_ofAnotherItem_doesNotGiveUp() async {
-        let (subject, _) = makeFailablePlayer()
+        let (subject, _) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         postFailedToPlayToEnd(
             of: AVPlayerItem(url: url),
@@ -534,9 +527,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_errorLogEntry_withATerminalError_whileLoading_givesUpOnce() async {
-        let (subject, item) = makeFailablePlayer()
+        let (subject, item) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         item.log(domain: "CoreMediaErrorDomain", code: -12887)
         item.log(domain: "CoreMediaErrorDomain", code: -12887)
@@ -548,9 +541,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_errorLogEntry_withARecoverableError_doesNotGiveUp() async {
-        let (subject, item) = makeFailablePlayer()
+        let (subject, item) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         item.log(domain: NSURLErrorDomain, code: -1005)
         await wait(for: 0.3)
@@ -559,9 +552,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_errorLogEntry_afterTheItemIsReady_isIgnored() async {
-        let (subject, item) = makeFailablePlayer()
+        let (subject, item) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
         item.simulate(status: .readyToPlay)
 
         item.log(domain: "CoreMediaErrorDomain", code: -12660)
@@ -571,9 +564,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_errorLogEntry_ofAnotherItem_isIgnored() async {
-        let (subject, _) = makeFailablePlayer()
+        let (subject, _) = await makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         FailableHLSPlayerItem(url: url).log(domain: "CoreMediaErrorDomain", code: -12887)
         await wait(for: 0.3)
@@ -582,9 +575,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_loadTimeout_withATerminalErrorInTheLog_givesUpInsteadOfLoadingAgain() async {
-        let (subject, item) = makeFailablePlayer(loadTimeout: 0.2)
+        let (subject, item) = await makeFailablePlayer(loadTimeout: 0.2)
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
         // The log has the error, and the notification did not reach the
         // player.
         item.errorLogEvents = [MockHLSErrorLogEvent.make(domain: "CoreMediaErrorDomain", code: -12887)]
@@ -594,7 +587,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_loadTimeout_withARecoverableErrorInTheLog_loadsTheStreamAgain() async {
-        let (subject, item) = makeFailablePlayer(loadTimeout: 0.1)
+        let (subject, item) = await makeFailablePlayer(loadTimeout: 0.1)
         item.errorLogEvents = [MockHLSErrorLogEvent.make(domain: NSURLErrorDomain, code: -1005)]
 
         await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
@@ -603,10 +596,12 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     // MARK: - the watchdog fetches the playlist
 
     func test_loadTimeout_withAnEmptyPlaylist_givesUpWithItsCode() async {
-        let (subject, _) = makeFailablePlayer(loadTimeout: 0.1)
-        subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        let (subject, _) = await makeFailablePlayer(
+            loadTimeout: 0.1,
+            playlistInspector: HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        )
         let codes = Codes()
-        subject.onFailure = { codes.append($0) }
+        subject.player.onFailure = { codes.append($0) }
 
         await fulfillment("The player did not give up.") { codes.values == ["PARSING_MANIFEST_MALFORMED"] }
         await wait(for: 0.3)
@@ -617,10 +612,12 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_loadTimeout_withAPlaylist_loadsTheStreamAgain() async {
         StubHLSPlaylistProtocol.body = Data("#EXTM3U\n".utf8)
-        let (subject, _) = makeFailablePlayer(loadTimeout: 0.1)
-        subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        let (subject, _) = await makeFailablePlayer(
+            loadTimeout: 0.1,
+            playlistInspector: HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        )
         let codes = Codes()
-        subject.onFailure = { codes.append($0) }
+        subject.player.onFailure = { codes.append($0) }
 
         await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
         XCTAssertTrue(codes.values.isEmpty)
@@ -628,15 +625,20 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_loadTimeout_withAnErrorStatus_loadsTheStreamAgain() async {
         StubHLSPlaylistProtocol.statusCode = 503
-        let (subject, _) = makeFailablePlayer(loadTimeout: 0.1)
-        subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        let (subject, _) = await makeFailablePlayer(
+            loadTimeout: 0.1,
+            playlistInspector: HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        )
 
         await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
     }
 
     func test_itemFailed_withARecoverableError_doesNotFetchThePlaylist() async {
-        let (subject, item) = makeFailablePlayer()
-        subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        let (
+            subject,
+            item
+        ) =
+            await makeFailablePlayer(playlistInspector: HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession()))
 
         item.fail(with: NSError(domain: NSURLErrorDomain, code: -1004))
 
@@ -646,10 +648,12 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_loadTimeout_whileThePlaylistLoads_thenTheItemIsReady_cancelsTheFetch() async {
         StubHLSPlaylistProtocol.hangs = true
-        let (subject, item) = makeFailablePlayer(loadTimeout: 0.1)
-        subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        let (subject, item) = await makeFailablePlayer(
+            loadTimeout: 0.1,
+            playlistInspector: HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        )
         let codes = Codes()
-        subject.onFailure = { codes.append($0) }
+        subject.player.onFailure = { codes.append($0) }
         await fulfillment("The playlist was not fetched.") { !StubHLSPlaylistProtocol.requests.isEmpty }
 
         item.simulate(status: .readyToPlay)
@@ -661,29 +665,31 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_invalidate_whileThePlaylistLoads_cancelsTheFetch() async {
         StubHLSPlaylistProtocol.hangs = true
-        let (subject, _) = makeFailablePlayer(loadTimeout: 0.1)
-        subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        let (subject, _) = await makeFailablePlayer(
+            loadTimeout: 0.1,
+            playlistInspector: HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
+        )
         await fulfillment("The playlist was not fetched.") { !StubHLSPlaylistProtocol.requests.isEmpty }
 
-        subject.invalidate()
+        await subject.invalidate()
 
         await fulfillment("The fetch was not cancelled.") { StubHLSPlaylistProtocol.stopCount == 1 }
         XCTAssertTrue(subject.reloadedURLs.isEmpty)
     }
 
     func test_itemUnknownAfterTheTimeout_replacesItWithANewItemForTheSameURL() async {
-        let (subject, _) = makeLoadingPlayer(loadTimeout: 0.05)
+        let (subject, _) = await makeLoadingPlayer(loadTimeout: 0.05)
 
         await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
         // The new item stays unknown too, so it is loaded again until the
         // player gives up. Every attempt uses the same URL.
-        subject.invalidate()
+        await subject.invalidate()
         XCTAssertTrue(subject.reloadedURLs.dropLast().allSatisfy { $0 == self.url })
         XCTAssertGreaterThanOrEqual(subject.playCount, 1)
     }
 
     func test_itemReadyToPlayBeforeTheTimeout_isNotReplaced() async {
-        let (subject, item) = makeLoadingPlayer(loadTimeout: 0.2)
+        let (subject, item) = await makeLoadingPlayer(loadTimeout: 0.2)
 
         item.simulate(status: .readyToPlay)
 
@@ -692,27 +698,27 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_invalidateBeforeTheTimeout_doesNotReplaceTheItem() async {
-        let (subject, _) = makeLoadingPlayer(loadTimeout: 0.2)
+        let (subject, _) = await makeLoadingPlayer(loadTimeout: 0.2)
 
-        subject.invalidate()
+        await subject.invalidate()
 
         await wait(for: 0.5)
         XCTAssertTrue(subject.reloadedURLs.isEmpty)
     }
 
     func test_playerPausedByUser_itemUnknownAfterTheTimeout_isReloadedButNotPlayed() async {
-        let (subject, _) = makeLoadingPlayer(loadTimeout: 0.2)
-        postRateChange(of: subject, rate: 0, reason: .setRateCalled)
+        let (subject, _) = await makeLoadingPlayer(loadTimeout: 0.2)
+        await postRateChange(of: subject, rate: 0, reason: .setRateCalled)
 
         await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
-        subject.invalidate()
+        await subject.invalidate()
         XCTAssertEqual(subject.playCount, 0)
     }
 
     func test_itemReplacedByAnotherURLBeforeTheTimeout_doesNotLoadTheOldURLAgain() async {
-        let (subject, _) = makeLoadingPlayer(loadTimeout: 0.2)
+        let (subject, _) = await makeLoadingPlayer(loadTimeout: 0.2)
         let other = MockHLSPlayerItem(url: URL(string: "https://example.com/other.m3u8")!)
-        subject.replaceCurrentItem(with: other)
+        subject.backend.replaceCurrentItem(with: other)
         other.simulate(status: .readyToPlay)
 
         await wait(for: 0.5)
@@ -722,7 +728,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_itemFailedRepeatedly_givesUpAfterTenReloads() async {
-        let (subject, items) = makeFailingPlayer()
+        let (subject, items) = await makeFailingPlayer()
 
         await failLatestItem(of: subject, items: items, times: 12)
 
@@ -730,9 +736,9 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_itemFailedRepeatedly_tellsOnceThatItGaveUp() async {
-        let (subject, items) = makeFailingPlayer()
+        let (subject, items) = await makeFailingPlayer()
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
 
         await failLatestItem(of: subject, items: items, times: 9)
         XCTAssertEqual(gaveUp.value, 0)
@@ -742,11 +748,12 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_lastItemRecoversBeforeItsReload_doesNotGiveUp() async {
-        let (subject, items) = makeFailingPlayer()
-        subject.initialReloadDelay = 0.2
-        subject.maxReloadDelay = 0.2
+        let (subject, items) = await makeFailingPlayer(
+            initialReloadDelay: 0.2,
+            maxReloadDelay: 0.2
+        )
         let gaveUp = Counter(0)
-        subject.onFailure = { _ in gaveUp.increment() }
+        subject.player.onFailure = { _ in gaveUp.increment() }
         for count in 1...10 {
             items.items.last?.simulate(status: .failed)
             await fulfilmentInMainActor("Reload \(count) did not happen.") {
@@ -763,7 +770,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_itemReadyToPlay_resetsTheReloadCount() async {
-        let (subject, items) = makeFailingPlayer()
+        let (subject, items) = await makeFailingPlayer()
         await failLatestItem(of: subject, items: items, times: 10)
         XCTAssertEqual(subject.reloadedURLs.count, 10)
 
@@ -775,39 +782,55 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     // MARK: - Private Helpers
 
-    private func makeObservedPlayer() -> MockHLSPlayer {
+    private func makeObservedPlayer() async -> HLSPlayerHarness {
         mockAppState.makeShared()
-        let player = MockHLSPlayer()
-        player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        let player = HLSPlayerHarness()
+        player.player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        await player.settle()
         return player
     }
 
     /// A player that loads a stream that never plays. The timings are short.
     private func makeLoadingPlayer(
         loadTimeout: TimeInterval = 60
-    ) -> (MockHLSPlayer, MockHLSPlayerItem) {
-        mockAppState.makeShared()
+    ) async -> (HLSPlayerHarness, MockHLSPlayerItem) {
         let item = MockHLSPlayerItem(url: url)
-        let player = MockHLSPlayer()
-        player.stubbedItem = item
-        player.loadTimeout = loadTimeout
-        player.initialReloadDelay = 0.05
-        player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        let player = await makeHarness(item: item, loadTimeout: loadTimeout)
         return (player, item)
     }
 
     /// A player that loads a stream that fails with an error the test gives.
     private func makeFailablePlayer(
-        loadTimeout: TimeInterval = 60
-    ) -> (MockHLSPlayer, FailableHLSPlayerItem) {
-        mockAppState.makeShared()
+        loadTimeout: TimeInterval = 60,
+        playlistInspector: HLSPlaylistInspector = .init()
+    ) async -> (HLSPlayerHarness, FailableHLSPlayerItem) {
         let item = FailableHLSPlayerItem(url: url)
-        let player = MockHLSPlayer()
-        player.stubbedItem = item
-        player.loadTimeout = loadTimeout
-        player.initialReloadDelay = 0.05
-        player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        let player = await makeHarness(
+            item: item,
+            loadTimeout: loadTimeout,
+            playlistInspector: playlistInspector
+        )
         return (player, item)
+    }
+
+    private func makeHarness(
+        item: AVPlayerItem,
+        loadTimeout: TimeInterval = 60,
+        initialReloadDelay: TimeInterval = 0.05,
+        playlistInspector: HLSPlaylistInspector = .init()
+    ) async -> HLSPlayerHarness {
+        mockAppState.makeShared()
+        var configuration = HLSPlayer.Configuration()
+        configuration.loadTimeout = loadTimeout
+        configuration.initialReloadDelay = initialReloadDelay
+        let player = HLSPlayerHarness(
+            item: item,
+            configuration: configuration,
+            playlistInspector: playlistInspector
+        )
+        player.player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        await player.settle()
+        return player
     }
 
     private func postFailedToPlayToEnd(of item: AVPlayerItem, error: Error) {
@@ -819,26 +842,30 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     /// A player whose reloads create items that the test can fail.
-    private func makeFailingPlayer() -> (MockHLSPlayer, ItemBox) {
+    private func makeFailingPlayer(
+        initialReloadDelay: TimeInterval = 0.01,
+        maxReloadDelay: TimeInterval = 0.01
+    ) async -> (HLSPlayerHarness, ItemBox) {
         mockAppState.makeShared()
         let items = ItemBox()
         let first = MockHLSPlayerItem(url: url)
         items.items.append(first)
-        let player = MockHLSPlayer()
-        player.stubbedItem = first
-        player.initialReloadDelay = 0.01
-        player.maxReloadDelay = 0.01
-        player.makeItem = { [items] url in
+        var configuration = HLSPlayer.Configuration()
+        configuration.initialReloadDelay = initialReloadDelay
+        configuration.maxReloadDelay = maxReloadDelay
+        configuration.makeItem = { [items] url in
             let item = MockHLSPlayerItem(url: url)
             items.items.append(item)
             return item
         }
-        player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        let player = HLSPlayerHarness(item: first, configuration: configuration)
+        player.player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        await player.settle()
         return (player, items)
     }
 
     /// Fails the latest item and gives the player time to replace it.
-    private func failLatestItem(of _: MockHLSPlayer, items: ItemBox, times: Int) async {
+    private func failLatestItem(of _: HLSPlayerHarness, items: ItemBox, times: Int) async {
         for _ in 0..<times {
             items.items.last?.simulate(status: .failed)
             await wait(for: 0.1)
@@ -846,16 +873,16 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     private func postRateChange(
-        of player: MockHLSPlayer,
+        of player: HLSPlayerHarness,
         rate: Float,
         reason: AVPlayer.RateDidChangeReason
-    ) {
-        player.stubbedRate = rate
-        NotificationCenter.default.post(
-            name: AVPlayer.rateDidChangeNotification,
-            object: player,
-            userInfo: [AVPlayer.rateDidChangeReasonKey: reason.rawValue]
-        )
+    ) async {
+        player.rate = rate
+        // Only a call of the app changes the pause state of the user.
+        if reason == .setRateCalled { player.backend.userPauses.send(rate == 0) }
+        // The effect hops to the main queue, and the store applies the state.
+        await wait(for: 0.05)
+        await player.settle()
     }
 
     private func postInterruption(
@@ -878,26 +905,29 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     /// A player that plays a live stream, 94 s into a window of 10 to 100 s.
     /// The live edge target is 94 s, with the recommended offset of 6 s.
-    private func makeLivePlayer() -> SeekRecordingHLSPlayer {
+    private func makeLivePlayer() async -> HLSPlayerHarness {
         mockAppState.makeShared()
-        let subject = makeSubject(
+        let subject = await makeSubject(
             ranges: [CMTimeRange(start: seconds(10), duration: seconds(90))],
             offset: seconds(6)
         )
-        subject.play()
+        await subject.play()
         subject.stubbedCurrentTime = seconds(94)
-        subject.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
+        subject.player.startObserving(audioOutputOn: audioOutputOn.eraseToAnyPublisher())
         return subject
     }
 
     private func makeSubject(
         ranges: [CMTimeRange],
         offset: CMTime
-    ) -> SeekRecordingHLSPlayer {
+    ) async -> HLSPlayerHarness {
         let item = MockHLSPlayerItem(url: url)
         item.ranges = ranges
         item.liveOffset = offset
-        return SeekRecordingHLSPlayer(playerItem: item)
+        mockAppState.makeShared()
+        let subject = HLSPlayerHarness(item: item)
+        await subject.settle()
+        return subject
     }
 }
 

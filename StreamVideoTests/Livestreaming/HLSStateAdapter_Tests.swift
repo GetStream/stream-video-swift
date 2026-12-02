@@ -16,10 +16,10 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     private lazy var call: MockCall! = .init()
     private lazy var mockAppState: MockAppStateAdapter! = .init()
     private lazy var subject: HLSStateAdapter! = .init { [made] url in
-        let player = MockHLSPlayer()
+        let player = HLSPlayerHarness()
         made.urls.append(url)
         made.players.append(player)
-        return player
+        return player.player
     }
 
     override func setUp() async throws {
@@ -37,27 +37,33 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         try await super.tearDown()
     }
 
+    /// Waits until the players processed the commands that they received.
+    private func settlePlayers() async {
+        for player in made.players { await player.settle() }
+    }
+
     // MARK: - player(for:)
 
-    func test_player_whenTheCallPlaysHLS_createsAndStartsOnePlayer() {
+    func test_player_whenTheCallPlaysHLS_createsAndStartsOnePlayer() async {
         call.state.playbackType = .hls(url)
 
         let player = subject.player(for: call)
 
         XCTAssertNotNil(player)
-        XCTAssertTrue(player === made.players.first)
+        XCTAssertTrue(player === made.players.first?.player)
         XCTAssertEqual(made.urls, [url])
+        await settlePlayers()
         XCTAssertEqual(made.players.first?.playCount, 1)
     }
 
-    func test_player_whenTheCallDoesNotPlayHLS_returnsNilAndCreatesNothing() {
+    func test_player_whenTheCallDoesNotPlayHLS_returnsNilAndCreatesNothing() async {
         let player = subject.player(for: call)
 
         XCTAssertNil(player)
         XCTAssertTrue(made.players.isEmpty)
     }
 
-    func test_player_twice_returnsTheSamePlayer() {
+    func test_player_twice_returnsTheSamePlayer() async {
         call.state.playbackType = .hls(url)
 
         let first = subject.player(for: call)
@@ -78,20 +84,22 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertNotNil(second)
         XCTAssertFalse(first === second)
         XCTAssertEqual(made.urls, [url, otherURL])
+        await settlePlayers()
         XCTAssertEqual(made.players[0].pauseCount, 1)
     }
 
-    func test_playlistURLChanged_withAPlayer_swapsItWithoutARequest() {
+    func test_playlistURLChanged_withAPlayer_swapsItWithoutARequest() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
 
         call.state.playbackType = .hls(otherURL)
 
         XCTAssertEqual(made.urls, [url, otherURL])
+        await settlePlayers()
         XCTAssertEqual(made.players[0].pauseCount, 1)
     }
 
-    func test_playlistURLChanged_withoutAPlayer_createsNothing() {
+    func test_playlistURLChanged_withoutAPlayer_createsNothing() async {
         call.state.playbackType = .hls(url)
         call.state.playbackType = .hls(otherURL)
 
@@ -100,27 +108,29 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     // MARK: - releasePlayer
 
-    func test_playbackTypeBecomesWebRTC_stopsThePlayerAndReturnsNil() {
+    func test_playbackTypeBecomesWebRTC_stopsThePlayerAndReturnsNil() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
 
         call.state.playbackType = .webRTC
 
+        await settlePlayers()
         XCTAssertEqual(made.players.first?.pauseCount, 1)
         XCTAssertEqual(made.players.first?.replacedItems.count, 1)
         XCTAssertNil(subject.player(for: call))
     }
 
-    func test_playbackTypeBecomesWebRTCRightAfterARequest_leavesNoPlayerPlaying() {
+    func test_playbackTypeBecomesWebRTCRightAfterARequest_leavesNoPlayerPlaying() async {
         call.state.playbackType = .hls(url)
 
         _ = subject.player(for: call)
         call.state.playbackType = .webRTC
 
+        await settlePlayers()
         XCTAssertTrue(made.players.allSatisfy { $0.pauseCount == 1 })
     }
 
-    func test_playbackTypeReturnsToHLS_afterTheCallLeftHLS_createsANewPlayer() {
+    func test_playbackTypeReturnsToHLS_afterTheCallLeftHLS_createsANewPlayer() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
         call.state.playbackType = .webRTC
@@ -129,27 +139,29 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         let player = subject.player(for: call)
 
         XCTAssertEqual(made.players.count, 2)
-        XCTAssertTrue(player === made.players[1])
+        XCTAssertTrue(player === made.players[1].player)
+        await settlePlayers()
         XCTAssertEqual(made.players[1].pauseCount, 0)
     }
 
-    func test_releasePlayer_stopsThePlayer() {
+    func test_releasePlayer_stopsThePlayer() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
 
         subject.releasePlayer()
 
+        await settlePlayers()
         XCTAssertEqual(made.players.first?.pauseCount, 1)
         XCTAssertEqual(made.players.first?.replacedItems.count, 1)
     }
 
-    func test_releasePlayer_withoutAPlayer_doesNothing() {
+    func test_releasePlayer_withoutAPlayer_doesNothing() async {
         subject.releasePlayer()
 
         XCTAssertTrue(made.players.isEmpty)
     }
 
-    func test_player_afterFree_whileTheCallPlaysHLS_neverReturnsTheFreedPlayer() {
+    func test_player_afterFree_whileTheCallPlaysHLS_neverReturnsTheFreedPlayer() async {
         call.state.playbackType = .hls(url)
         let freed = subject.player(for: call)
         subject.releasePlayer()
@@ -158,23 +170,25 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         XCTAssertFalse(freed === player)
         XCTAssertEqual(made.players.count, 2)
-        XCTAssertTrue(player === made.players[1])
+        XCTAssertTrue(player === made.players[1].player)
+        await settlePlayers()
         XCTAssertEqual(made.players[1].pauseCount, 0)
     }
 
     // MARK: - the host stops and starts the live
 
-    func test_backstageBecomesTrue_stopsThePlayer() {
+    func test_backstageBecomesTrue_stopsThePlayer() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
 
         call.state.backstage = true
 
+        await settlePlayers()
         XCTAssertEqual(made.players.first?.pauseCount, 1)
         XCTAssertEqual(made.players.first?.replacedItems.count, 1)
     }
 
-    func test_player_whileTheCallIsBackstage_returnsNilAndCreatesNothing() {
+    func test_player_whileTheCallIsBackstage_returnsNilAndCreatesNothing() async {
         call.state.playbackType = .hls(url)
         call.state.backstage = true
 
@@ -184,7 +198,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertTrue(made.players.isEmpty)
     }
 
-    func test_backstageBecomesFalse_withTheSameURL_createsANewPlayerOnTheNextRequest() {
+    func test_backstageBecomesFalse_withTheSameURL_createsANewPlayerOnTheNextRequest() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
         call.state.backstage = true
@@ -193,22 +207,24 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         let player = subject.player(for: call)
 
         XCTAssertEqual(made.urls, [url, url])
-        XCTAssertTrue(player === made.players[1])
+        XCTAssertTrue(player === made.players[1].player)
+        await settlePlayers()
         XCTAssertEqual(made.players[1].pauseCount, 0)
     }
 
-    func test_hlsBroadcastingStopped_keepsThePlayerOfTheCall() {
+    func test_hlsBroadcastingStopped_keepsThePlayerOfTheCall() async {
         call.state.playbackType = .hls(url)
         let player = subject.player(for: call)
 
         call.state.updateState(from: makeHLSStoppedEvent())
 
+        await settlePlayers()
         XCTAssertEqual(made.players.first?.pauseCount, 0)
         XCTAssertTrue(subject.player(for: call) === player)
         XCTAssertEqual(made.players.count, 1)
     }
 
-    func test_hlsBroadcastingStarted_afterAStop_withANewURL_swapsToANewPlayer() {
+    func test_hlsBroadcastingStarted_afterAStop_withANewURL_swapsToANewPlayer() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
         call.state.updateState(from: makeHLSStoppedEvent())
@@ -217,16 +233,17 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         let player = subject.player(for: call)
 
         XCTAssertEqual(made.urls, [url, otherURL])
-        XCTAssertTrue(player === made.players[1])
+        XCTAssertTrue(player === made.players[1].player)
     }
 
-    func test_hlsBroadcastingStarted_withANewURL_swapsThePlayerOfTheCall() {
+    func test_hlsBroadcastingStarted_withANewURL_swapsThePlayerOfTheCall() async {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
 
         call.state.updateState(from: makeHLSStartedEvent(otherURL))
 
         XCTAssertEqual(made.urls, [url, otherURL])
+        await settlePlayers()
         XCTAssertEqual(made.players[0].pauseCount, 1)
     }
 
@@ -235,13 +252,13 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_audioOutputOff_mutesThePlayerAndOnAgainUnmutesIt() async {
         let call = await makeCallWithAudioOutputOff()
         _ = subject.player(for: call)
-        XCTAssertEqual(made.players.first?.isMuted, true)
+        XCTAssertEqual(made.players.first?.player.isMuted, true)
 
         call.state.update(callSettings: .init(audioOutputOn: true))
-        XCTAssertEqual(made.players.first?.isMuted, false)
+        XCTAssertEqual(made.players.first?.player.isMuted, false)
 
         call.state.update(callSettings: .init(audioOutputOn: false))
-        XCTAssertEqual(made.players.first?.isMuted, true)
+        XCTAssertEqual(made.players.first?.player.isMuted, true)
     }
 
     func test_audioOutputChange_afterFree_doesNotTouchThePlayer() async {
@@ -251,7 +268,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         call.state.update(callSettings: .init(audioOutputOn: true))
 
-        XCTAssertEqual(made.players.first?.isMuted, true)
+        XCTAssertEqual(made.players.first?.player.isMuted, true)
     }
 
     // MARK: - Private Helpers

@@ -28,9 +28,9 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     )
     private let madeHLSPlayers = MadePlayers()
     private lazy var hlsStateAdapter: HLSStateAdapter! = .init { [madeHLSPlayers] _ in
-        let player = MockHLSPlayer()
+        let player = HLSPlayerHarness()
         madeHLSPlayers.players.append(player)
-        return player
+        return player.player
     }
 
     private lazy var subject: CallController! = .init(

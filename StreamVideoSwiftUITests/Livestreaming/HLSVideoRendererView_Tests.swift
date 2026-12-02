@@ -43,7 +43,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         subject.attach(to: view)
         await fulfilmentInMainActor { self.view.player != nil }
 
-        XCTAssertTrue(view.player === made.players.first)
+        XCTAssertTrue(view.player === made.players.first?.player)
     }
 
     func test_attach_webRTCCall_showsNothing() async {
@@ -60,7 +60,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         call.state.playbackType = .hls(url)
         await fulfilmentInMainActor { self.view.player != nil }
 
-        XCTAssertTrue(view.player === made.players.first)
+        XCTAssertTrue(view.player === made.players.first?.player)
     }
 
     func test_playbackTypeReturnsToWebRTC_removesThePlayer() async {
@@ -82,7 +82,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         call.state.playbackType = .hls(URL(string: "https://example.com/other.m3u8")!)
 
         await fulfilmentInMainActor {
-            self.made.players.count == 2 && self.view.player === self.made.players[1]
+            self.made.players.count == 2 && self.view.player === self.made.players[1].player
         }
     }
 
@@ -107,7 +107,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         call.state.backstage = false
 
         await fulfilmentInMainActor {
-            self.made.players.count == 2 && self.view.player === self.made.players[1]
+            self.made.players.count == 2 && self.view.player === self.made.players[1].player
         }
     }
 
@@ -129,7 +129,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         ))
 
         await fulfilmentInMainActor {
-            self.made.players.count == 2 && self.view.player === self.made.players[1]
+            self.made.players.count == 2 && self.view.player === self.made.players[1].player
         }
     }
 
@@ -144,11 +144,11 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
 
         subject.update(call: other)
         await fulfilmentInMainActor {
-            self.made.players.count == 2 && self.view.player === self.made.players[1]
+            self.made.players.count == 2 && self.view.player === self.made.players[1].player
         }
         let newPlayer = await other.hlsPlayer()
 
-        XCTAssertTrue(newPlayer === made.players[1])
+        XCTAssertTrue(newPlayer === made.players[1].player)
     }
 
     func test_updateCall_anotherCall_stopsFollowingTheOldCall() async {
@@ -183,7 +183,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         subject.update(call: call)
 
         XCTAssertEqual(made.players.count, 1)
-        XCTAssertTrue(view.player === made.players.first)
+        XCTAssertTrue(view.player === made.players.first?.player)
     }
 
     func test_updateCall_whileThePlayerRequestIsInFlight_showsThePlayerOfTheNewCall() async {
@@ -211,7 +211,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
 
         XCTAssertNil(view.player)
         let player = await call.hlsPlayer()
-        XCTAssertTrue(player === made.players.first)
+        XCTAssertTrue(player === made.players.first?.player)
         XCTAssertEqual(made.players.first?.pauseCount, 0)
     }
 
@@ -248,9 +248,9 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         callId: String = .unique
     ) -> MockCall {
         let adapter = HLSStateAdapter { [made] _ in
-            let player = MockHLSPlayer()
+            let player = HLSPlayerHarness()
             made.players.append(player)
-            return player
+            return player.player
         }
         return MockCall(
             .dummy(

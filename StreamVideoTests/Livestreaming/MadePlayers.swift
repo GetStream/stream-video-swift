@@ -7,5 +7,5 @@ import Foundation
 /// The URLs and players an adapter built, in order.
 final class MadePlayers: @unchecked Sendable {
     var urls: [URL] = []
-    var players: [MockHLSPlayer] = []
+    var players: [HLSPlayerHarness] = []
 }

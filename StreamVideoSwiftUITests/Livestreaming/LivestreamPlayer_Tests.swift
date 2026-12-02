@@ -111,12 +111,15 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_livestreamPlayer_setStreamPaused_hls_pausesAndResumesThePlayer() async throws {
         let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
         await fixture.subject.startHLSPlayback()
+        await fixture.player.settle()
         let playCount = fixture.player.playCount
 
         await fixture.subject.setStreamPaused(true)
+        await fixture.player.settle()
         XCTAssertEqual(fixture.player.pauseCount, 1)
 
         await fixture.subject.setStreamPaused(false)
+        await fixture.player.settle()
         XCTAssertEqual(fixture.player.playCount, playCount + 1)
     }
 
@@ -127,7 +130,9 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         await fixture.subject.setStreamPaused(true)
 
+        await fixture.player.settle()
         XCTAssertEqual(fixture.player.pauseCount, 0)
+        await fixture.player.settle()
         XCTAssertEqual(fixture.player.playCount, 0)
     }
 
@@ -137,6 +142,7 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         await fixture.subject.startHLSPlayback()
 
+        await fixture.player.settle()
         XCTAssertEqual(fixture.player.pauseCount, 1)
     }
 
@@ -146,27 +152,35 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         await fixture.subject.startHLSPlayback()
 
+        await fixture.player.settle()
         XCTAssertEqual(fixture.player.pauseCount, 0)
     }
 
     @MainActor
     func test_livestreamPlayer_followRate_playerPausedAndResumedFromOutside_updatesStreamPaused() async throws {
         let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
-        fixture.player.stubbedItem = AVPlayerItem(url: hlsURL)
-        fixture.player.stubbedRate = 1
+        fixture.player.player.replaceCurrentItem(with: AVPlayerItem(url: hlsURL))
+        fixture.player.player.rate = 1
         let streamPaused = Atomic<Bool>(wrappedValue: true)
         let binding = Binding(
             get: { streamPaused.wrappedValue },
             set: { streamPaused.wrappedValue = $0 }
         )
-        let observer = fixture.subject.followRate(of: fixture.player, into: binding)
+        let observer = fixture.subject.followRate(of: fixture.player.player, into: binding)
 
-        await fulfillment { !streamPaused.wrappedValue }
-        fixture.player.rate = 0
+        // The item never loads, so the player can reset the rate.
+        await fulfillment { [player = fixture.player.player] in
+            player.rate = 1
+            return !streamPaused.wrappedValue
+        }
+        fixture.player.player.rate = 0
         await fulfillment { streamPaused.wrappedValue }
-        fixture.player.rate = 1
-        await fulfillment { !streamPaused.wrappedValue }
+        await fulfillment { [player = fixture.player.player] in
+            player.rate = 1
+            return !streamPaused.wrappedValue
+        }
 
+        await fixture.player.settle()
         XCTAssertEqual(fixture.player.pauseCount, 0)
         observer.cancel()
     }
@@ -174,17 +188,17 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     @MainActor
     func test_livestreamPlayer_followRate_invalidatedPlayer_doesNotPauseTheButton() async throws {
         let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
-        fixture.player.stubbedItem = AVPlayerItem(url: hlsURL)
-        fixture.player.stubbedRate = 1
+        fixture.player.player.replaceCurrentItem(with: AVPlayerItem(url: hlsURL))
+        fixture.player.player.rate = 1
         let streamPaused = Atomic<Bool>(wrappedValue: false)
         let binding = Binding(
             get: { streamPaused.wrappedValue },
             set: { streamPaused.wrappedValue = $0 }
         )
-        let observer = fixture.subject.followRate(of: fixture.player, into: binding)
+        let observer = fixture.subject.followRate(of: fixture.player.player, into: binding)
 
-        fixture.player.invalidate()
-        fixture.player.rate = 0
+        fixture.player.player.replaceCurrentItem(with: nil)
+        fixture.player.player.rate = 0
 
         await wait(for: 0.3)
         XCTAssertFalse(streamPaused.wrappedValue)
@@ -196,10 +210,10 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let made = MadePlayers()
         let callController = MockCallController(
             hlsStateAdapter: HLSStateAdapter { _ in
-                let player = MockHLSPlayer()
-                player.stubbedItem = AVPlayerItem(url: self.hlsURL)
+                let player = HLSPlayerHarness()
+                player.player.replaceCurrentItem(with: AVPlayerItem(url: self.hlsURL))
                 made.players.append(player)
-                return player
+                return player.player
             }
         )
         let call = MockCall(.dummy(callController: callController))
@@ -207,32 +221,24 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let window = host(LivestreamPlayer(call: call, joinPolicy: .none))
         defer { window.isHidden = true }
         await fulfilmentInMainActor { made.players.count == 1 }
-        let player = try XCTUnwrap(made.players.first)
-        await wait(for: 0.3)
-        // The observer of the rate reads the item when the rate changes.
-        let readsWhileFollowing = player.currentItemReadCount
-        player.rate = player.rate == 0 ? 1 : 0
-        await wait(for: 0.2)
-        XCTAssertGreaterThan(player.currentItemReadCount, readsWhileFollowing)
+        let player = try XCTUnwrap(made.players.first).player
+        await fulfillment { player.observationInfo != nil }
 
         call.state.playbackType = .webRTC
-        await wait(for: 0.2)
-        let reads = player.currentItemReadCount
-        player.rate = player.rate == 0 ? 1 : 0
-        await wait(for: 0.3)
 
-        XCTAssertEqual(player.currentItemReadCount, reads)
+        // Nothing observes the rate of the player anymore.
+        await fulfillment { player.observationInfo == nil }
     }
 
     @MainActor
     func test_livestreamPlayer_startHLSPlayback_afterAURLSwap_doesNotPauseTheNewPlayer() async throws {
-        let players = [MockHLSPlayer(), MockHLSPlayer()]
+        let players = [HLSPlayerHarness(), HLSPlayerHarness()]
         let made = MadePlayers()
         let callController = MockCallController(
             hlsStateAdapter: HLSStateAdapter { _ in
                 let player = players[made.players.count]
                 made.players.append(player)
-                return player
+                return player.player
             }
         )
         let call = MockCall(.dummy(callController: callController))
@@ -364,9 +370,9 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         muted: Bool = false,
         streamPaused: Bool = false
     ) async -> HLSFixture {
-        let player = MockHLSPlayer()
+        let player = HLSPlayerHarness()
         let callController = MockCallController(
-            hlsStateAdapter: HLSStateAdapter { _ in player }
+            hlsStateAdapter: HLSStateAdapter { _ in player.player }
         )
         let call = MockCall(.dummy(callController: callController))
         call.state.playbackType = playbackType

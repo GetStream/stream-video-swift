@@ -10,6 +10,6 @@ import Foundation
 /// player is a mock.
 struct HLSFixture {
     let subject: LivestreamPlayer<DefaultViewFactory>
-    let player: MockHLSPlayer
+    let player: HLSPlayerHarness
     let callController: MockCallController
 }
