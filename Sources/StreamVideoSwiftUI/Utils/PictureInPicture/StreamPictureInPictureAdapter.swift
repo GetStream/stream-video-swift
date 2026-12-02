@@ -29,7 +29,7 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
 
     /// The HLS layer set before the store existed. The store gets it when it
     /// is created, like the call.
-    @MainActor private var pendingPlayerLayer: (layer: AVPlayerLayer, cId: String)?
+    @MainActor private var pendingPlayerLayer: (layer: AVPlayerLayer, callId: String)?
 
     private let disposableBag = DisposableBag()
     private var pictureInPictureController: Any?
@@ -56,7 +56,7 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
             }
 
             if let pendingPlayerLayer {
-                store.dispatch(.setPlayerLayer(pendingPlayerLayer.layer, cId: pendingPlayerLayer.cId))
+                store.dispatch(.setPlayerLayer(pendingPlayerLayer.layer, callId: pendingPlayerLayer.callId))
             }
             pendingPlayerLayer = nil
             self.store = store
@@ -99,14 +99,14 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
     // MARK: - State updaters
 
     /// Lets Picture in Picture show the layer of an HLS player for the call
-    /// with `cId`.
+    /// with `callId`.
     @MainActor
-    func setPlayerLayer(_ layer: AVPlayerLayer, cId: String) {
+    func setPlayerLayer(_ layer: AVPlayerLayer, callId: String) {
         guard let store else {
-            pendingPlayerLayer = (layer, cId)
+            pendingPlayerLayer = (layer, callId)
             return
         }
-        store.dispatch(.setPlayerLayer(layer, cId: cId))
+        store.dispatch(.setPlayerLayer(layer, callId: callId))
     }
 
     /// Clears the layer, unless Picture in Picture shows another one now.

@@ -135,7 +135,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         await activatePictureInPictureAndWaitForTheView(
             of: subject.playerLayer,
-            cId: "other:call",
+            callId: "other:call",
             in: store
         )
         mockAppStateAdapter.stubbedState = .background
@@ -147,12 +147,12 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     private func activatePictureInPicture(
         of layer: AVPlayerLayer?,
-        cId: String? = nil,
+        callId: String? = nil,
         in store: PictureInPictureStore
     ) {
         guard let layer else { return XCTFail("The view has no player layer.") }
         store.dispatch(.setCall(call))
-        store.dispatch(.setPlayerLayer(layer, cId: cId ?? call.cId))
+        store.dispatch(.setPlayerLayer(layer, callId: callId ?? call.cId))
         store.dispatch(.setActive(true))
     }
 
@@ -161,14 +161,14 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// hops to the main queue. This delivery then comes after the view's.
     private func activatePictureInPictureAndWaitForTheView(
         of layer: AVPlayerLayer?,
-        cId: String? = nil,
+        callId: String? = nil,
         in store: PictureInPictureStore
     ) async {
         let delivered = expectation(description: "The state reached the view.")
         let observer = store.publisher(for: \.isActive)
             .filter { $0 }
             .sink { _ in delivered.fulfill() }
-        activatePictureInPicture(of: layer, cId: cId, in: store)
+        activatePictureInPicture(of: layer, callId: callId, in: store)
         await fulfillment(of: [delivered], timeout: defaultTimeout)
         observer.cancel()
     }

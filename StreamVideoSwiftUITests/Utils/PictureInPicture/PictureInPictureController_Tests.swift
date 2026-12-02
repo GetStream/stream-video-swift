@@ -66,7 +66,7 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
         let configured = await makeConfiguredSubject(callFirst: true, call: call)
         let layer = AVPlayerLayer()
 
-        configured.store.dispatch(.setPlayerLayer(layer, cId: call.cId))
+        configured.store.dispatch(.setPlayerLayer(layer, callId: call.cId))
 
         await fulfilmentInMainActor {
             configured.factory.latestContentSource?.playerLayer === layer
@@ -85,7 +85,7 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
         let configured = await makeConfiguredSubject(callFirst: true, call: call)
         let layer = AVPlayerLayer()
 
-        configured.store.dispatch(.setPlayerLayer(layer, cId: call.cId))
+        configured.store.dispatch(.setPlayerLayer(layer, callId: call.cId))
 
         await fulfilmentInMainActor { configured.factory.controllers.count == 2 }
         XCTAssertTrue(configured.factory.contentSources.last?.playerLayer === layer)
@@ -97,7 +97,7 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
         let call = makeHLSCall()
         let configured = await makeConfiguredSubject(callFirst: true, call: call)
         let layer = AVPlayerLayer()
-        configured.store.dispatch(.setPlayerLayer(layer, cId: call.cId))
+        configured.store.dispatch(.setPlayerLayer(layer, callId: call.cId))
         await fulfilmentInMainActor { configured.factory.controllers.count == 2 }
 
         configured.store.dispatch(.removePlayerLayer(layer))
@@ -158,12 +158,12 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
             store: PictureInPictureStore,
             factory: Factory
         ),
-        afterRegistering cId: String,
+        afterRegistering callId: String,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
         let marker = UIView()
-        configured.store.dispatch(.setPlayerLayer(AVPlayerLayer(), cId: cId))
+        configured.store.dispatch(.setPlayerLayer(AVPlayerLayer(), callId: callId))
         configured.store.dispatch(.setSourceView(marker))
 
         await fulfilmentInMainActor(filePath: file, line: line) {

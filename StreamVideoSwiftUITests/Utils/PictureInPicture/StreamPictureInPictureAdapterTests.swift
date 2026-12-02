@@ -41,7 +41,7 @@ final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable 
         let layer = AVPlayerLayer()
 
         // The store is created a moment after the adapter.
-        subject.setPlayerLayer(layer, cId: "call-1")
+        subject.setPlayerLayer(layer, callId: "call-1")
 
         await fulfilmentInMainActor { self.subject.store?.state.playerLayer === layer }
         XCTAssertEqual(subject.store?.state.playerLayerCallId, "call-1")
@@ -50,7 +50,7 @@ final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable 
     @MainActor
     func test_removePlayerLayer_beforeTheStoreExists_keepsTheStoreEmpty() async {
         let layer = AVPlayerLayer()
-        subject.setPlayerLayer(layer, cId: "call-1")
+        subject.setPlayerLayer(layer, callId: "call-1")
 
         subject.removePlayerLayer(layer)
 
@@ -64,7 +64,7 @@ final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable 
         let layer = AVPlayerLayer()
         await fulfilmentInMainActor { self.subject.store != nil }
 
-        subject.setPlayerLayer(layer, cId: "call-1")
+        subject.setPlayerLayer(layer, callId: "call-1")
 
         await fulfilmentInMainActor { self.subject.store?.state.playerLayer === layer }
     }

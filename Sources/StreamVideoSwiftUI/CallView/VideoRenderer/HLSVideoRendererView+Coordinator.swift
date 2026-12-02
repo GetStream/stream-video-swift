@@ -102,7 +102,7 @@ extension HLSVideoRendererView {
         private func registerPlayerLayer(callId: String) {
             guard let layer = view?.playerLayer else { return }
             registeredLayer = layer
-            pictureInPictureAdapter.setPlayerLayer(layer, cId: callId)
+            pictureInPictureAdapter.setPlayerLayer(layer, callId: callId)
         }
 
         /// Clears the layer, unless Picture in Picture shows another one now.

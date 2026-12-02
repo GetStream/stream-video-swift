@@ -102,7 +102,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         // never goes empty in between.
         XCTAssertTrue(view.player === oldPlayer)
         await fulfilmentInMainActor {
-            self.made.players.count == 2 && self.view.player === self.made.players[1]
+            self.made.players.count == 2 && self.view.player === self.made.players[1].player
         }
     }
 
@@ -341,7 +341,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         subject.attach(to: view)
         await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
         let other = AVPlayerLayer()
-        adapter.store?.dispatch(.setPlayerLayer(other, cId: call.cId))
+        adapter.store?.dispatch(.setPlayerLayer(other, callId: call.cId))
 
         subject.dismantle()
         await wait(for: 0.2)
