@@ -19,20 +19,17 @@ extension HLSPlayer.Namespace {
             var updatedState = state
 
             switch action {
-            case .play, .playFromLiveEdge:
+            case .play:
                 updatedState.isPausedByUser = false
 
-            case .pause, .invalidate:
+            case .pause:
                 updatedState.isPausedByUser = true
 
-            case .resume, .seekToLiveEdgeIfBehind:
+            case .resume, .seekToLiveEdgeIfBehind, .invalidate:
                 break
 
             case let .setPausedByUser(value):
                 updatedState.isPausedByUser = value
-
-            case let .setResumesFromLive(value):
-                updatedState.resumesFromLive = value
 
             case .didReload:
                 updatedState.reloadCount += 1

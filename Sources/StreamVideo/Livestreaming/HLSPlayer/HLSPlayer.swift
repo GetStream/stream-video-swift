@@ -29,19 +29,6 @@ import Foundation
 /// or calling `playImmediately(atRate:)` does not seek.
 public final class HLSPlayer: AVPlayer, @unchecked Sendable {
 
-    /// Whether the player stays at the live edge. The SDK keeps it `true`.
-    ///
-    /// When `true`, `play()` on a stopped player first seeks to the
-    /// recommended offset from the live edge, inside the seekable range. The
-    /// player also seeks there after a stall, and when the app returns to the
-    /// foreground, if it is behind by more than that offset. A paused player
-    /// never seeks on its own. When `false`, the player continues where the
-    /// stream stopped, like `AVPlayer`. The default is `true`.
-    nonisolated var resumeFromLive: Bool {
-        get { store.state.resumesFromLive }
-        set { store.dispatch(.setResumesFromLive(newValue)) }
-    }
-
     /// Called once when the player fails to load the stream: the error cannot
     /// be fixed by loading again, or the attempts ran out. The argument is
     /// the code of a failure that AVFoundation did not report, or nil.
@@ -59,15 +46,12 @@ public final class HLSPlayer: AVPlayer, @unchecked Sendable {
     ///   - playlistInspector: Fetches the playlist of a load that hangs.
     ///   - applicationStateAdapter: Tells when the app returns to the
     ///     foreground.
-    ///   - store: The store of the player. The default store drives the
-    ///     backend.
     init(
         playerItem: AVPlayerItem?,
         backend: HLSPlayerBackend? = nil,
         configuration: Configuration = .init(),
         playlistInspector: HLSPlaylistInspector = .init(),
-        applicationStateAdapter: AppStateProviding = InjectedValues[\.applicationStateAdapter],
-        store: Store<Namespace>? = nil
+        applicationStateAdapter: AppStateProviding = InjectedValues[\.applicationStateAdapter]
     ) {
         let nativeBackend = NativeBackend()
         let backend = backend ?? nativeBackend
@@ -85,7 +69,7 @@ public final class HLSPlayer: AVPlayer, @unchecked Sendable {
             )
         ]
         self.effects = effects
-        self.store = store ?? Namespace.store(
+        store = Namespace.store(
             initialState: .init(),
             middleware: [Namespace.PlaybackMiddleware(backend: backend)],
             effects: Set(effects)
@@ -115,9 +99,15 @@ public final class HLSPlayer: AVPlayer, @unchecked Sendable {
         store.dispatch(.pause)
     }
 
-    /// Restarts near the live edge and plays.
-    func playFromLiveEdge() {
-        store.dispatch(.playFromLiveEdge)
+    /// Whether the user paused the player. The player follows the pause of the
+    /// user, and the calls that bypass `pause()`, like the pause of the
+    /// Picture-in-Picture window. The end of the stream and the stop by the
+    /// SDK are not pauses of the user. It changes on the main thread.
+    public var isPausedByUser: AnyPublisher<Bool, Never> {
+        store
+            .publisher(\.isPausedByUser)
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
     }
 
     /// Mutes the player while the audio output is off. The current value
@@ -157,8 +147,8 @@ public final class HLSPlayer: AVPlayer, @unchecked Sendable {
             .publisher(\.failure)
             // The store publishes on its own queue.
             .receive(on: DispatchQueue.main)
-            .compactMap { $0 }
             .removeDuplicates()
+            .compactMap { $0 }
             .sink { [weak self] in self?.didFail(with: $0) }
             .store(in: disposableBag)
     }

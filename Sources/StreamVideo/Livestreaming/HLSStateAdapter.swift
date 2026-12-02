@@ -82,22 +82,28 @@ final class HLSStateAdapter: Sendable {
             call.state
                 .$playbackType
                 .removeDuplicates()
-                .sink { [weak self, weak call] playbackType in
-                    MainActor.assumeIsolated {
-                        switch playbackType {
-                        case .webRTC:
-                            self?.releasePlayer()
-                        case let .hls(url):
-                            guard let self, let call, self.player != nil else { return }
-                            _ = self.player(for: url, call: call)
-                        }
-                    }
-                },
+                .sink { [weak self, weak call] in self?.didChange(playbackType: $0, of: call) },
             call.state
                 .$backstage
                 .removeDuplicates()
                 .filter { $0 }
-                .sink { [weak self] _ in MainActor.assumeIsolated { self?.releasePlayer() } }
+                .sink { [weak self] _ in self?.didGoBackstage() }
         ]
+    }
+
+    private nonisolated func didChange(playbackType: PlaybackType, of call: Call?) {
+        MainActor.assumeIsolated {
+            switch playbackType {
+            case .webRTC:
+                releasePlayer()
+            case let .hls(url):
+                guard let call, player != nil else { return }
+                _ = player(for: url, call: call)
+            }
+        }
+    }
+
+    private nonisolated func didGoBackstage() {
+        MainActor.assumeIsolated { releasePlayer() }
     }
 }

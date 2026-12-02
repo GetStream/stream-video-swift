@@ -42,11 +42,31 @@ final class HLSPlayerHarness: @unchecked Sendable {
         backend.simulate(status)
     }
 
-    /// Waits until the store processed every action that it received, and
-    /// the effects started to observe.
+    /// Waits until the player is idle: a round of the store and of the main
+    /// actor changes neither the state nor what the backend recorded. An
+    /// action can dispatch the next one, so one round is not enough.
     @MainActor
     func settle() async {
-        try? await player.store.dispatch([HLSPlayer.Namespace.Action]()).result()
+        var previous = fingerprint()
+        var stableRounds = 0
+        while stableRounds < 2 {
+            try? await player.store.dispatch([HLSPlayer.Namespace.Action]()).result()
+            // The middleware calls the player on the main actor, in order.
+            await Task { @MainActor in }.value
+            let current = fingerprint()
+            stableRounds = current == previous ? stableRounds + 1 : 0
+            previous = current
+        }
+    }
+
+    private func fingerprint() -> [AnyHashable] {
+        [
+            AnyHashable("\(player.store.state)"),
+            backend.playCount,
+            backend.pauseCount,
+            backend.seekTimes.count,
+            backend.replacedItems.count
+        ]
     }
 
     @MainActor
@@ -58,12 +78,6 @@ final class HLSPlayerHarness: @unchecked Sendable {
     @MainActor
     func pause() async {
         player.pause()
-        await settle()
-    }
-
-    @MainActor
-    func playFromLiveEdge() async {
-        player.playFromLiveEdge()
         await settle()
     }
 

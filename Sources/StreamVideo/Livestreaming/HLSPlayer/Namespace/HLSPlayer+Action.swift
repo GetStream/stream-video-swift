@@ -18,9 +18,6 @@ extension HLSPlayer.Namespace {
         /// Pauses the stream, and keeps it paused.
         case pause
 
-        /// Restarts near the live edge and plays.
-        case playFromLiveEdge
-
         /// Seeks to the live edge when the player is behind it, unless the
         /// player stays where it is.
         case seekToLiveEdgeIfBehind
@@ -30,9 +27,6 @@ extension HLSPlayer.Namespace {
 
         /// The app paused or played the player.
         case setPausedByUser(Bool)
-
-        /// Sets whether the player stays at the live edge.
-        case setResumesFromLive(Bool)
 
         /// The player loaded the same stream again.
         case didReload

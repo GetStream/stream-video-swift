@@ -12,9 +12,6 @@ extension HLSPlayer.Namespace {
         /// Whether the user paused the player.
         var isPausedByUser = false
 
-        /// Whether the player stays at the live edge.
-        var resumesFromLive = true
-
         /// How many times the player loaded the same stream again since the
         /// stream was last ready to play.
         var reloadCount = 0
@@ -31,6 +28,6 @@ extension HLSPlayer.Namespace.StoreState {
     struct Failure: Equatable {
 
         /// The code of a failure that AVFoundation did not report, or `nil`.
-        var code: String?
+        let code: String?
     }
 }

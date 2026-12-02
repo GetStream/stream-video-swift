@@ -79,7 +79,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     @State var recordings: [CallRecording]?
 
     /// Keeps `streamPaused` in step with the shared HLS player.
-    @State var rateObserver: AnyCancellable?
+    @State var pauseObserver: AnyCancellable?
 
     private let disposableBag = DisposableBag()
 
@@ -174,16 +174,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         })
         // Not on the HLS renderer: it is gone when the call leaves HLS, so a
         // modifier there never sees the change that frees the player.
-        .onChange(of: state.playbackType) { playbackType in
-            guard case .hls = playbackType else {
-                // Cancel it: the state can keep the old value alive.
-                rateObserver?.cancel()
-                rateObserver = nil
-                return
-            }
-            guard livestreamState == .live else { return }
-            Task { await startHLSPlayback() }
-        }
+        .onChange(of: state.playbackType) { didChange(playbackType: $0) }
         .onChange(of: call.state.backstage) { _ in
             livestreamState = LivestreamState(call: call)
             if
@@ -250,6 +241,19 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
     
+    /// Follows the playback type. A call that leaves HLS stops following the
+    /// player, and a call that starts HLS applies the state of the controls.
+    private func didChange(playbackType: PlaybackType) {
+        guard case .hls = playbackType else {
+            // Cancel it: the state can keep the old value alive.
+            pauseObserver?.cancel()
+            pauseObserver = nil
+            return
+        }
+        guard livestreamState == .live else { return }
+        Task(disposableBag: disposableBag) { await startHLSPlayback() }
+    }
+
     /// Applies the mute and pause state to the shared HLS player. The player
     /// follows the audio output of the call. A player starts playing on
     /// creation, so a paused stream is paused again.
@@ -258,8 +262,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         if muted { muteLivestreamOnJoin() }
         guard let player = await call.hlsPlayer() else { return }
         if streamPaused { player.pause() }
-        rateObserver?.cancel()
-        rateObserver = followRate(of: player, into: $streamPaused)
+        pauseObserver?.cancel()
+        pauseObserver = followPause(of: player, into: $streamPaused)
     }
 
     /// Applies the pause state of the player controls to the HLS player.
@@ -275,18 +279,16 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
 
     /// Follows a pause or play that did not come from the controls, such as
     /// one from the Picture-in-Picture window. It only reads the player, so
-    /// it does not pause or resume it again. A player without an item was
-    /// stopped by the SDK, so its rate does not count.
+    /// it does not pause or resume it again. The end of the stream and the
+    /// stop by the SDK are not pauses of the user.
     @MainActor
-    func followRate(
+    func followPause(
         of player: HLSPlayer,
         into streamPaused: Binding<Bool>
     ) -> AnyCancellable {
         player
-            .publisher(for: \.rate)
-            .receive(on: DispatchQueue.main)
-            .filter { [weak player] _ in player?.currentItem != nil }
-            .sink { streamPaused.wrappedValue = $0 == 0 }
+            .isPausedByUser
+            .sink { streamPaused.wrappedValue = $0 }
     }
     
     func muteLivestreamOnJoin() {
@@ -404,7 +406,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         )
         // The player is created after the view appears, so the mute and
         // pause state is applied once it exists.
-        .onAppear { Task { await startHLSPlayback() } }
+        .onAppear { Task(disposableBag: disposableBag) { await startHLSPlayback() } }
         .onTapGesture {
             controlsShown = true
         }
@@ -412,7 +414,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             controlsShown ? LivestreamPlayPauseButton(
                 streamPaused: $streamPaused
             ) {
-                Task { await setStreamPaused(streamPaused) }
+                Task(disposableBag: disposableBag) { await setStreamPaused(streamPaused) }
                 if !streamPaused {
                     controlsShown = false
                 }

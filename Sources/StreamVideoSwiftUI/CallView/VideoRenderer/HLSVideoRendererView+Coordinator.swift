@@ -20,6 +20,7 @@ extension HLSVideoRendererView {
         private var call: Call
         private weak var view: HLSPlayerView?
         private var playbackTypeObserver: AnyCancellable?
+        private let disposableBag = DisposableBag()
         /// The latest request for the player. A result that comes after
         /// another change is dropped.
         private var playerRequest: Task<Void, Never>?
@@ -69,7 +70,7 @@ extension HLSVideoRendererView {
             clear()
             guard case .hls = playbackType, isLive else { return }
             let call = call
-            playerRequest = Task { [weak self] in
+            playerRequest = Task(disposableBag: disposableBag) { @MainActor [weak self] in
                 let player = await call.hlsPlayer()
                 guard !Task.isCancelled else { return }
                 self?.view?.player = player

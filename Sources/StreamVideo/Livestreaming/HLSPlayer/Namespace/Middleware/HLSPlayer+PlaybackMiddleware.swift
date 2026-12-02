@@ -7,9 +7,14 @@ import Foundation
 extension HLSPlayer.Namespace {
 
     /// Plays, pauses, and seeks the `AVPlayer` for the commands of the player.
+    ///
+    /// Apple does not document the threads that `AVPlayer` accepts, and
+    /// reports show crashes and rendering faults off the main thread. So the
+    /// middleware calls the player on the main actor.
     final class PlaybackMiddleware: Middleware<HLSPlayer.Namespace>, @unchecked Sendable {
 
         private let backend: HLSPlayerBackend
+        private let disposableBag = DisposableBag()
 
         init(backend: HLSPlayerBackend) {
             self.backend = backend
@@ -23,24 +28,29 @@ extension HLSPlayer.Namespace {
             function: StaticString,
             line: UInt
         ) {
+            Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                self?.handle(action, state: state)
+            }
+        }
+
+        // MARK: - Private Helpers
+
+        @MainActor
+        private func handle(_ action: Action, state: State) {
             switch action {
             case .play:
-                play(resumesFromLive: state.resumesFromLive)
+                play()
 
             case .resume:
                 guard !state.isPausedByUser else { return }
-                play(resumesFromLive: state.resumesFromLive)
+                play()
 
             case .seekToLiveEdgeIfBehind:
-                guard state.resumesFromLive, !state.isPausedByUser else { return }
+                guard !state.isPausedByUser else { return }
                 backend.seekToLiveEdgeIfBehind()
 
             case .pause:
                 backend.pause()
-
-            case .playFromLiveEdge:
-                backend.seekToLiveEdge()
-                backend.play()
 
             case .invalidate:
                 backend.pause()
@@ -51,12 +61,11 @@ extension HLSPlayer.Namespace {
             }
         }
 
-        // MARK: - Private Helpers
-
-        private func play(resumesFromLive: Bool) {
+        @MainActor
+        private func play() {
             // A player that already plays does not seek, because a seek
             // during playback would stall it.
-            if resumesFromLive, backend.rate == 0 {
+            if backend.rate == 0 {
                 backend.seekToLiveEdge()
             }
             backend.play()

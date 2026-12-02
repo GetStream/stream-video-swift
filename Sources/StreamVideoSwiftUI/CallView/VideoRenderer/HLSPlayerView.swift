@@ -58,10 +58,12 @@ final class HLSPlayerView: UIView {
             .statePublisher
             .map { $0 == .background }
             .removeDuplicates()
-            .sink { [weak self] in
-                self?.isInBackground = $0
-                self?.updateLayerPlayer()
-            }
+            .sink { [weak self] in self?.didChange(isInBackground: $0) }
+    }
+
+    private func didChange(isInBackground: Bool) {
+        self.isInBackground = isInBackground
+        updateLayerPlayer()
     }
 
     private func updateLayerPlayer() {

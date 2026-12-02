@@ -45,10 +45,14 @@ extension HLSPlayer.Namespace {
         ) {
             disposableBag.removeAll()
             guard statePublisher != nil else {
-                Task { @MainActor [weak self] in self?.cancelReload() }
+                Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                    self?.cancelReload()
+                }
                 return
             }
-            Task { @MainActor [weak self] in
+            Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                // The effect can detach before this task runs.
+                guard !Task.isCancelled else { return }
                 self?.observeItemStatus()
                 self?.observeFailedToPlayToEnd()
                 self?.observeErrorLog()
@@ -184,9 +188,11 @@ extension HLSPlayer.Namespace {
         /// stopped.
         @MainActor
         private func scheduleReload(after delay: TimeInterval) {
-            guard let url = backend.currentItemURL else { return }
+            // A failed player does not load the stream again until the stream
+            // is ready.
+            guard state?.failure == nil, let url = backend.currentItemURL else { return }
             cancelReload()
-            reloadTask = Task { @MainActor [weak self] in
+            reloadTask = Task(disposableBag: disposableBag) { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 await self?.reloadItem(at: url, after: delay)
             }

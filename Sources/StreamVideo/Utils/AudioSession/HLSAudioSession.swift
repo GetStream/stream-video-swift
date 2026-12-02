@@ -32,9 +32,9 @@ actor HLSAudioSession {
     /// released it.
     private var isActive = false
 
-    /// The last activation or release. The next one waits for it, because
-    /// both suspend, and a release that overlaps an activation would undo it.
-    private var lastOperation: Task<Void, Never>?
+    /// Runs the activations and the releases one at a time, because both
+    /// suspend, and a release that overlaps an activation would undo it.
+    private let processingQueue = OperationQueue(maxConcurrentOperationCount: 1)
 
     /// - Parameter dispatch: Sends the actions to the audio store. Pass a
     ///   replacement to observe or fail the dispatches. The store has no
@@ -48,13 +48,9 @@ actor HLSAudioSession {
     /// call is a no-op. It waits for a release that is still running.
     func activate() async throws {
         try Task.checkCancellation()
-        let previous = lastOperation
-        let operation = Task { () throws in
-            await previous?.value
-            try await performActivation()
+        try await processingQueue.addSynchronousTaskOperation { [weak self] in
+            try await self?.performActivation()
         }
-        lastOperation = Task { _ = try? await operation.value }
-        try await operation.value
     }
 
     /// Releases the session. A call without a matching activation is a no-op.
@@ -64,13 +60,9 @@ actor HLSAudioSession {
     /// later owner keeps its configuration. `StoreTask` stops a batch at the
     /// first thrown action, so each step is its own dispatch.
     func deactivate() async {
-        let previous = lastOperation
-        let operation = Task {
-            await previous?.value
-            await performRelease()
+        try? await processingQueue.addSynchronousTaskOperation { [weak self] in
+            await self?.performRelease()
         }
-        lastOperation = operation
-        await operation.value
     }
 
     // MARK: - Private Helpers

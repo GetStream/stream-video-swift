@@ -30,7 +30,11 @@ extension HLSPlayer.Namespace {
         ) {
             disposableBag.removeAll()
             guard statePublisher != nil else { return }
-            Task { @MainActor [weak self] in self?.observeUserPauses() }
+            Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                // The effect can detach before this task runs.
+                guard !Task.isCancelled else { return }
+                self?.observeUserPauses()
+            }
         }
 
         // MARK: - Private Helpers
