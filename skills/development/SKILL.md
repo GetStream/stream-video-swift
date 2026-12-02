@@ -30,6 +30,7 @@ For prose-only changes, use structural and link checks.
 3. Make the smallest change that passes the test.
    Rerun the same test without weakening its assertions.
    Reuse existing helpers and dependencies. Fix the shared owner once.
+   Follow the [antislop rules](references/antislop.md) for scope, reuse, types, concurrency, and names.
    Enforce request preconditions in the owning public method, such as
    `Call.ring()`. Do not classify encoded requests in middleware.
    Check cancellation, stale completions, teardown, and error paths when
@@ -39,6 +40,7 @@ For prose-only changes, use structural and link checks.
    Check `Package.swift` for package resources and module changes.
    Follow the [documentation decision](#public-interface-documentation) for public interface changes.
 5. Refactor only while the relevant tests pass. Rerun them after refactoring.
+   Before handoff, run the [antislop review pass](references/antislop.md#review-pass) on your own diff.
    Use the [test skill](../test/SKILL.md) for repeated runs and broader checks.
 
 ## Public interface documentation
@@ -83,6 +85,9 @@ If measurement cannot run, report size impact as unverified.
 - Keep sources and tests building with the old Xcode in the `build-old-xcode`
   job of `.github/workflows/smoke-checks.yml`.
   Avoid newer Swift syntax, such as `weak let` from Swift 6.2.
+  Unwrap an implicitly unwrapped optional before you capture it in a closure.
+  The old compiler captures it as a plain optional, and the code fails to compile.
+- Follow the [antislop rules](references/antislop.md) for all new Swift code.
 
 ## Result
 
