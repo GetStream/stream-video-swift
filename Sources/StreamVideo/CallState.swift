@@ -117,15 +117,11 @@ public class CallState: ObservableObject {
     ///
     /// It can be stale after a failure. Check ``hlsPlaybackError`` first.
     /// The SDK does not leave the call on a failure.
-    ///
-    /// - Important: This API is in beta, like ``PlaybackType``.
     @Published public internal(set) var hlsPlaybackState: HLSPlaybackState?
 
     /// The error that stopped HLS playback. It is `nil` unless
     /// ``playbackType`` is ``PlaybackType/hls(_:)``. It clears when playback
     /// resumes.
-    ///
-    /// - Important: This API is in beta, like ``PlaybackType``.
     @Published public internal(set) var hlsPlaybackError: HLSPlaybackError?
 
     /// Indicates whether the current user is speaking while their microphone is muted.

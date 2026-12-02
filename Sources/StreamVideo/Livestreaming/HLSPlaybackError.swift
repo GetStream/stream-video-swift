@@ -15,8 +15,6 @@ import Foundation
 /// `AVPlayerItem.error` is often a generic `AVFoundationErrorDomain` error,
 /// and the cause sits in `NSUnderlyingErrorKey`. The error is immutable: the
 /// inits set the values once.
-///
-/// - Important: This API is in beta, like ``PlaybackType``.
 public final class HLSPlaybackError: Equatable, Sendable {
 
     /// The kind of failure.

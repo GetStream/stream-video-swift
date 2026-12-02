@@ -6,8 +6,6 @@ import Foundation
 
 /// What the HLS player of a call is doing. ``CallState/hlsPlaybackState``
 /// publishes it.
-///
-/// - Important: This API is in beta, like ``PlaybackType``.
 public enum HLSPlaybackState: Equatable, Sendable {
     /// The player loads the stream, before the first play.
     case loading
