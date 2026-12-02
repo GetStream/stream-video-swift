@@ -24,6 +24,7 @@ final class HLSStateAdapter: Sendable {
     @MainActor private var stats: HLSStatsAdapter?
     @MainActor private var url: URL?
     @MainActor private var observers: [AnyCancellable] = []
+    private let disposableBag = DisposableBag()
 
     /// - Parameter makePlayer: Builds the player for a playlist URL.
     init(
@@ -65,7 +66,7 @@ final class HLSStateAdapter: Sendable {
         // The player keeps its item while the final stats are read. Mute it
         // so a new player does not play over it.
         player?.isMuted = true
-        Task {
+        Task(disposableBag: disposableBag) {
             await stats.stopReporting()
             player?.invalidate()
         }
@@ -86,11 +87,14 @@ final class HLSStateAdapter: Sendable {
         // can start after the player plays. Creation does not wait for it.
         let stats = call.callController.makeHLSStatsAdapter(player: player, call: call)
         if let stats {
-            Task { await stats.startReporting() }
+            Task(disposableBag: disposableBag) { await stats.startReporting() }
             // A player that fails ends the stats with an error.
+            let disposableBag = disposableBag
             player.onFailure = { [weak stats] code in
                 let failureCode = code ?? HLSPlaybackErrorCodes.loadTimeout
-                Task { await stats?.stopReporting(failureCode: failureCode) }
+                Task(disposableBag: disposableBag) {
+                    await stats?.stopReporting(failureCode: failureCode)
+                }
             }
         }
         // A new player has rate 0. Nothing else starts it.

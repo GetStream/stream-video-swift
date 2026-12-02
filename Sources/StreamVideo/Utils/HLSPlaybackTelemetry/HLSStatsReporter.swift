@@ -28,7 +28,7 @@ final class HLSStatsReporter: @unchecked Sendable {
     private let maxEventsPerReport = 100
     private let maxBufferedEvents = 1000
     private let queue = UnfairQueue()
-    // `queue` guards the properties below and the order of `sendQueue`.
+    /// `queue` guards the properties below and the order of `sendQueue`.
     private var bufferedEvents: [HLSPlayerEvent] = []
     private var didEnd = false
     private var pendingReports = 0
@@ -136,9 +136,9 @@ final class HLSStatsReporter: @unchecked Sendable {
         queue.sync { Array(bufferedEvents.prefix(maxEventsPerReport)) }
     }
 
-    // An overflow while a report is in flight shifts the buffer, so
-    // the ack can drop newer events. Only possible at the 1,000 cap, where
-    // events are being dropped anyway.
+    /// An overflow while a report is in flight shifts the buffer, so the
+    /// acknowledgement can drop newer events. Only possible at the 1,000 cap,
+    /// where events are being dropped anyway.
     private func acknowledgeEvents(_ sent: Int) {
         queue.sync {
             bufferedEvents.removeFirst(min(sent, bufferedEvents.count))

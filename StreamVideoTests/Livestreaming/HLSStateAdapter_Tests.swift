@@ -395,8 +395,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerFailsBeforePlaying_thenGivesUp_sendsStartedThenEndedWithTheError() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        // Let the stats start observing before the player fails.
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -12642))
@@ -412,8 +412,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerFailsWithATerminalError_sendsStartedThenEndedWithTheErrorCode() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        // Let the stats start observing before the player fails.
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
 
@@ -429,7 +429,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerFailsToPlayToEnd_withATerminalError_afterPlaying_sendsEndedWithTheInnermostCode() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
         madeStatsPlayers.players[0].simulate(.playing)
@@ -458,7 +459,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerFailsToPlayToEnd_withARecoverableError_afterPlaying_sendsNothingMore() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
         madeStatsPlayers.players[0].simulate(.playing)
@@ -480,7 +482,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerLoadsAnEmptyPlaylist_withATerminalLoggedError_sendsEndedWithTheLoggedCode() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
 
@@ -498,10 +501,10 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_playerLoadsForever_withARecoverableLoggedError_givesUpAfterTheAttempts_sendsEndedWithTheLoggedCode() async {
         makeStatsCall()
-        playerConfiguration.loadTimeout = 0.05
-        playerConfiguration.initialReloadDelay = 0.01
+        playerConfiguration = .init(loadTimeout: 0.05, initialReloadDelay: 0.01)
         _ = subject.player(for: call)
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let player = made.players[0]
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
@@ -518,10 +521,11 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerLoadsAnEmptyMasterPlaylist_sendsEndedWithTheEmptyPlaylistCode() async {
         StubHLSPlaylistProtocol.reset()
         makeStatsCall()
-        playerConfiguration.loadTimeout = 0.05
+        playerConfiguration = .init(loadTimeout: 0.05)
         playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
         _ = subject.player(for: call)
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let player = made.players[0]
 
         // The item stays unknown. AVFoundation reports nothing.
@@ -540,7 +544,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerFailsWithARecoverableError_sendsNothingYet() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
 
@@ -553,8 +558,8 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_playerFailsBeforePlaying_thenTheCallLeavesTheLive_sendsStartedThenEndedWithTheError() async {
         makeStatsCall()
         _ = subject.player(for: call)
-        // Let the stats start observing before the player fails.
-        await wait(for: 0.2)
+        // The stats observe the player once they sent `started`.
+        await fulfillment { self.sentReports().count == 1 }
         let item = MockHLSPlayerItem(url: url)
         setItem(item)
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -12642))
