@@ -220,7 +220,7 @@ extension HLSPlayer.Namespace {
             log.debug("HLS stream did not load after \(delay)s. Loading it again.")
             backend.replaceCurrentItem(with: configuration.makeItem(url))
             // The user's pause stays: a reload does not play the stream.
-            if self.state?.isPausedByUser != true { dispatcher?.dispatch(.play) }
+            dispatcher?.dispatch(.resume)
         }
 
         /// Whether the reload of `url` still applies: it was not cancelled,

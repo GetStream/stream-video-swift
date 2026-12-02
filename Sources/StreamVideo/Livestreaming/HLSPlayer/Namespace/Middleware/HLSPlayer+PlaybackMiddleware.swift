@@ -25,12 +25,15 @@ extension HLSPlayer.Namespace {
         ) {
             switch action {
             case .play:
-                // A player that already plays does not seek, because a seek
-                // during playback would stall it.
-                if state.resumesFromLive, backend.rate == 0 {
-                    backend.seekToLiveEdge()
-                }
-                backend.play()
+                play(resumesFromLive: state.resumesFromLive)
+
+            case .resume:
+                guard !state.isPausedByUser else { return }
+                play(resumesFromLive: state.resumesFromLive)
+
+            case .seekToLiveEdgeIfBehind:
+                guard state.resumesFromLive, !state.isPausedByUser else { return }
+                backend.seekToLiveEdgeIfBehind()
 
             case .pause:
                 backend.pause()
@@ -46,6 +49,17 @@ extension HLSPlayer.Namespace {
             default:
                 break
             }
+        }
+
+        // MARK: - Private Helpers
+
+        private func play(resumesFromLive: Bool) {
+            // A player that already plays does not seek, because a seek
+            // during playback would stall it.
+            if resumesFromLive, backend.rate == 0 {
+                backend.seekToLiveEdge()
+            }
+            backend.play()
         }
     }
 }

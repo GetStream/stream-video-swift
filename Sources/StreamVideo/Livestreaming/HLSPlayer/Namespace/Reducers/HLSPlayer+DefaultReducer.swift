@@ -25,6 +25,9 @@ extension HLSPlayer.Namespace {
             case .pause, .invalidate:
                 updatedState.isPausedByUser = true
 
+            case .resume, .seekToLiveEdgeIfBehind:
+                break
+
             case let .setPausedByUser(value):
                 updatedState.isPausedByUser = value
 

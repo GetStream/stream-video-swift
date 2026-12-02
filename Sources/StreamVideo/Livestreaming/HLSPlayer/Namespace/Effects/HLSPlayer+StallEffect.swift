@@ -53,12 +53,7 @@ extension HLSPlayer.Namespace {
             case .playing:
                 guard didStall else { return }
                 didStall = false
-                guard
-                    let state,
-                    state.resumesFromLive,
-                    !state.isPausedByUser
-                else { return }
-                backend.seekToLiveEdgeIfBehind()
+                dispatcher?.dispatch(.seekToLiveEdgeIfBehind)
             default:
                 didStall = false
             }

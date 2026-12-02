@@ -12,11 +12,18 @@ extension HLSPlayer.Namespace {
         /// Plays the stream. A stopped player continues near the live edge.
         case play
 
+        /// Plays the stream, unless the user paused it.
+        case resume
+
         /// Pauses the stream, and keeps it paused.
         case pause
 
         /// Restarts near the live edge and plays.
         case playFromLiveEdge
+
+        /// Seeks to the live edge when the player is behind it, unless the
+        /// player stays where it is.
+        case seekToLiveEdgeIfBehind
 
         /// Stops the stream and empties the player.
         case invalidate

@@ -66,15 +66,10 @@ extension HLSPlayer.Namespace {
         }
 
         private func didRequestResume() {
-            // Read right before it acts, so a pause that arrives in between
-            // is not undone.
-            guard let state, !state.isPausedByUser else { return }
-            if backend.rate == 0 {
-                dispatcher?.dispatch(.play)
-            } else if state.resumesFromLive {
-                // The system did not pause it, but time passed.
-                backend.seekToLiveEdgeIfBehind()
-            }
+            // The store decides whether the user paused the player, so a
+            // pause that arrives in between is not undone. A player that
+            // plays was not paused by the system, but time passed.
+            dispatcher?.dispatch(backend.rate == 0 ? .resume : .seekToLiveEdgeIfBehind)
         }
     }
 }
