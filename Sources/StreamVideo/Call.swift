@@ -1759,7 +1759,6 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ///
     /// - Returns: The player, or `nil` while the call does not play HLS, and
     ///   after the call has left.
-    /// - Important: This API is in beta, like ``PlaybackType``.
     public func hlsPlayer() async -> HLSPlayer? {
         await callController.hlsPlayer()
     }

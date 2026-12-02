@@ -32,8 +32,6 @@ import Foundation
 /// initializer is not managed. The live-edge seek belongs to `play()` and to
 /// the cases above. Setting `rate` or calling `playImmediately(atRate:)` does
 /// not seek.
-///
-/// - Important: This API is in beta, like ``PlaybackType``.
 public class HLSPlayer: AVPlayer, @unchecked Sendable {
 
     /// Whether the player stays at the live edge. The SDK keeps it `true`.

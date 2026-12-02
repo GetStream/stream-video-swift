@@ -10,9 +10,6 @@ import Foundation
 /// `webRTC` when the call ends. Read it from ``CallState/playbackType``.
 ///
 /// When the backend does not grant HLS, the client joins over WebRTC.
-///
-/// - Important: This API is in beta. Future releases can add cases, so keep a
-///   `default` when you switch over it.
 public enum PlaybackType: Equatable, Sendable {
 
     /// The client is connected to the call through WebRTC.
