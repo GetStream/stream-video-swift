@@ -344,7 +344,11 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         adapter.store?.dispatch(.setPlayerLayer(other, callId: call.cId))
 
         subject.dismantle()
-        await wait(for: 0.2)
+        // The store applies the actions in order, so the marker shows that it
+        // handled the removal.
+        let marker = UIView()
+        adapter.store?.dispatch(.setSourceView(marker))
+        await fulfilmentInMainActor { adapter.store?.state.sourceView === marker }
 
         XCTAssertTrue(adapter.store?.state.playerLayer === other)
     }

@@ -55,7 +55,11 @@ final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable 
         subject.removePlayerLayer(layer)
 
         await fulfilmentInMainActor { self.subject.store != nil }
-        await wait(for: 0.2)
+        // The store applies the actions in order, so the marker shows that it
+        // handled the removal.
+        let marker = UIView()
+        subject.store?.dispatch(.setSourceView(marker))
+        await fulfilmentInMainActor { self.subject.store?.state.sourceView === marker }
         XCTAssertNil(subject.store?.state.playerLayer)
     }
 
