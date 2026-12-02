@@ -98,7 +98,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertTrue(made.players.isEmpty)
     }
 
-    // MARK: - free
+    // MARK: - releasePlayer
 
     func test_playbackTypeBecomesWebRTC_stopsThePlayerAndReturnsNil() {
         call.state.playbackType = .hls(url)
@@ -133,18 +133,18 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(made.players[1].pauseCount, 0)
     }
 
-    func test_free_stopsThePlayer() {
+    func test_releasePlayer_stopsThePlayer() {
         call.state.playbackType = .hls(url)
         _ = subject.player(for: call)
 
-        subject.free()
+        subject.releasePlayer()
 
         XCTAssertEqual(made.players.first?.pauseCount, 1)
         XCTAssertEqual(made.players.first?.replacedItems.count, 1)
     }
 
-    func test_free_withoutAPlayer_doesNothing() {
-        subject.free()
+    func test_releasePlayer_withoutAPlayer_doesNothing() {
+        subject.releasePlayer()
 
         XCTAssertTrue(made.players.isEmpty)
     }
@@ -152,7 +152,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_player_afterFree_whileTheCallPlaysHLS_neverReturnsTheFreedPlayer() {
         call.state.playbackType = .hls(url)
         let freed = subject.player(for: call)
-        subject.free()
+        subject.releasePlayer()
 
         let player = subject.player(for: call)
 
@@ -247,7 +247,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_audioOutputChange_afterFree_doesNotTouchThePlayer() async {
         let call = await makeCallWithAudioOutputOff()
         _ = subject.player(for: call)
-        subject.free()
+        subject.releasePlayer()
 
         call.state.update(callSettings: .init(audioOutputOn: true))
 

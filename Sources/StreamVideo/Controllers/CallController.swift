@@ -833,7 +833,7 @@ class CallController: @unchecked Sendable {
             if call.state.playbackType != .webRTC {
                 call.state.playbackType = .webRTC
             }
-            hlsStateAdapter.free()
+            hlsStateAdapter.releasePlayer()
         }
     }
 

@@ -264,7 +264,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
 
     /// Applies the pause state of the player controls to the HLS player.
     @MainActor
-    func applyStreamPaused(_ paused: Bool) async {
+    func setStreamPaused(_ paused: Bool) async {
         guard let player = await call.hlsPlayer() else { return }
         if paused {
             player.pause()
@@ -412,7 +412,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             controlsShown ? LivestreamPlayPauseButton(
                 streamPaused: $streamPaused
             ) {
-                Task { await applyStreamPaused(streamPaused) }
+                Task { await setStreamPaused(streamPaused) }
                 if !streamPaused {
                     controlsShown = false
                 }

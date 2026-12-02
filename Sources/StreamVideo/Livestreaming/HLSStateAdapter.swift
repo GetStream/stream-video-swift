@@ -47,7 +47,7 @@ final class HLSStateAdapter: Sendable {
 
     /// Stops and forgets the player.
     @MainActor
-    func free() {
+    func releasePlayer() {
         player?.invalidate()
         player = nil
         url = nil
@@ -59,7 +59,7 @@ final class HLSStateAdapter: Sendable {
     @MainActor
     private func player(for url: URL, call: Call) -> HLSPlayer {
         if let player, self.url == url { return player }
-        free()
+        releasePlayer()
         let player = makePlayer(url)
         player.startObserving(
             audioOutputOn: call.state.$callSettings.map(\.audioOutputOn).eraseToAnyPublisher()
@@ -86,7 +86,7 @@ final class HLSStateAdapter: Sendable {
                     MainActor.assumeIsolated {
                         switch playbackType {
                         case .webRTC:
-                            self?.free()
+                            self?.releasePlayer()
                         case let .hls(url):
                             guard let self, let call, self.player != nil else { return }
                             _ = self.player(for: url, call: call)
@@ -97,7 +97,7 @@ final class HLSStateAdapter: Sendable {
                 .$backstage
                 .removeDuplicates()
                 .filter { $0 }
-                .sink { [weak self] _ in MainActor.assumeIsolated { self?.free() } }
+                .sink { [weak self] _ in MainActor.assumeIsolated { self?.releasePlayer() } }
         ]
     }
 }

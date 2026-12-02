@@ -108,24 +108,24 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     @MainActor
-    func test_livestreamPlayer_applyStreamPaused_hls_pausesAndResumesThePlayer() async throws {
+    func test_livestreamPlayer_setStreamPaused_hls_pausesAndResumesThePlayer() async throws {
         let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
         await fixture.subject.startHLSPlayback()
         let playCount = fixture.player.playCount
 
-        await fixture.subject.applyStreamPaused(true)
+        await fixture.subject.setStreamPaused(true)
         XCTAssertEqual(fixture.player.pauseCount, 1)
 
-        await fixture.subject.applyStreamPaused(false)
+        await fixture.subject.setStreamPaused(false)
         XCTAssertEqual(fixture.player.playCount, playCount + 1)
     }
 
     @MainActor
-    func test_livestreamPlayer_applyStreamPaused_webRTC_doesNotTouchThePlayer() async throws {
+    func test_livestreamPlayer_setStreamPaused_webRTC_doesNotTouchThePlayer() async throws {
         let fixture = await makeHLSFixture(playbackType: .webRTC)
         await fixture.subject.startHLSPlayback()
 
-        await fixture.subject.applyStreamPaused(true)
+        await fixture.subject.setStreamPaused(true)
 
         XCTAssertEqual(fixture.player.pauseCount, 0)
         XCTAssertEqual(fixture.player.playCount, 0)

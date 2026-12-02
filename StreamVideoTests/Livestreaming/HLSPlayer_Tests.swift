@@ -462,7 +462,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_itemFailedWithATerminalError_isNotLoadedAgain() async {
         let (subject, item) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
 
@@ -492,7 +492,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_failedToPlayToEnd_withATerminalError_givesUpOnce() async {
         let (subject, item) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         postFailedToPlayToEnd(of: item, error: NSError(
             domain: "AVFoundationErrorDomain",
@@ -510,7 +510,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_failedToPlayToEnd_withARecoverableError_doesNotGiveUp() async {
         let (subject, item) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         postFailedToPlayToEnd(of: item, error: NSError(domain: NSURLErrorDomain, code: -1005))
         await wait(for: 0.3)
@@ -522,7 +522,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_failedToPlayToEnd_ofAnotherItem_doesNotGiveUp() async {
         let (subject, _) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         postFailedToPlayToEnd(
             of: AVPlayerItem(url: url),
@@ -536,7 +536,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_errorLogEntry_withATerminalError_whileLoading_givesUpOnce() async {
         let (subject, item) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         item.log(domain: "CoreMediaErrorDomain", code: -12887)
         item.log(domain: "CoreMediaErrorDomain", code: -12887)
@@ -550,7 +550,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_errorLogEntry_withARecoverableError_doesNotGiveUp() async {
         let (subject, item) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         item.log(domain: NSURLErrorDomain, code: -1005)
         await wait(for: 0.3)
@@ -561,7 +561,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_errorLogEntry_afterTheItemIsReady_isIgnored() async {
         let (subject, item) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
         item.simulate(status: .readyToPlay)
 
         item.log(domain: "CoreMediaErrorDomain", code: -12660)
@@ -573,7 +573,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_errorLogEntry_ofAnotherItem_isIgnored() async {
         let (subject, _) = makeFailablePlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         FailableHLSPlayerItem(url: url).log(domain: "CoreMediaErrorDomain", code: -12887)
         await wait(for: 0.3)
@@ -584,7 +584,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_loadTimeout_withATerminalErrorInTheLog_givesUpInsteadOfLoadingAgain() async {
         let (subject, item) = makeFailablePlayer(loadTimeout: 0.2)
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
         // The log has the error, and the notification did not reach the
         // player.
         item.errorLogEvents = [MockHLSErrorLogEvent.make(domain: "CoreMediaErrorDomain", code: -12887)]
@@ -606,7 +606,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let (subject, _) = makeFailablePlayer(loadTimeout: 0.1)
         subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
         let codes = Codes()
-        subject.onGiveUp = { codes.append($0) }
+        subject.onFailure = { codes.append($0) }
 
         await fulfillment("The player did not give up.") { codes.values == ["PARSING_MANIFEST_MALFORMED"] }
         await wait(for: 0.3)
@@ -620,7 +620,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let (subject, _) = makeFailablePlayer(loadTimeout: 0.1)
         subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
         let codes = Codes()
-        subject.onGiveUp = { codes.append($0) }
+        subject.onFailure = { codes.append($0) }
 
         await fulfilmentInMainActor("The item was not loaded again.") { subject.reloadedURLs.first == self.url }
         XCTAssertTrue(codes.values.isEmpty)
@@ -649,7 +649,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         let (subject, item) = makeFailablePlayer(loadTimeout: 0.1)
         subject.playlistInspector = HLSPlaylistInspector(session: StubHLSPlaylistProtocol.makeSession())
         let codes = Codes()
-        subject.onGiveUp = { codes.append($0) }
+        subject.onFailure = { codes.append($0) }
         await fulfillment("The playlist was not fetched.") { !StubHLSPlaylistProtocol.requests.isEmpty }
 
         item.simulate(status: .readyToPlay)
@@ -732,7 +732,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_itemFailedRepeatedly_tellsOnceThatItGaveUp() async {
         let (subject, items) = makeFailingPlayer()
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
 
         await failLatestItem(of: subject, items: items, times: 9)
         XCTAssertEqual(gaveUp.value, 0)
@@ -746,7 +746,7 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         subject.initialReloadDelay = 0.2
         subject.maxReloadDelay = 0.2
         let gaveUp = Counter(0)
-        subject.onGiveUp = { _ in gaveUp.increment() }
+        subject.onFailure = { _ in gaveUp.increment() }
         for count in 1...10 {
             items.items.last?.simulate(status: .failed)
             await fulfilmentInMainActor("Reload \(count) did not happen.") {

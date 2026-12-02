@@ -78,7 +78,7 @@ final class HLSPlaybackErrorCodes {
 
     /// The name and the choice of a code. `NSOSStatusErrorDomain` carries the
     /// CoreMedia codes too, so both domains share the entries.
-    func entry(domain: String, code: Int) -> (name: String, isTerminal: Bool)? {
+    func entry(forDomain domain: String, code: Int) -> (name: String, isTerminal: Bool)? {
         let domain = domain == "NSOSStatusErrorDomain" ? "CoreMediaErrorDomain" : domain
         return known[domain]?[code]
     }

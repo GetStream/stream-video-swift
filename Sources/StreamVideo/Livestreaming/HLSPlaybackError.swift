@@ -37,7 +37,7 @@ final class HLSPlaybackError: Equatable, Sendable {
             chain.append(nsError)
             current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
         }
-        let entries = chain.map { codes.entry(domain: $0.domain, code: $0.code) }
+        let entries = chain.map { codes.entry(forDomain: $0.domain, code: $0.code) }
         code = entries.reversed().lazy.compactMap { $0?.name }.first ?? "UNSPECIFIED"
         nativeCode = chain.last.map { String("\($0.domain) \($0.code)".prefix(128)) }
         isFatal = entries.contains { $0?.isTerminal == true }

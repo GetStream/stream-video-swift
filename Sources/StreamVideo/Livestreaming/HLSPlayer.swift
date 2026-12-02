@@ -270,7 +270,7 @@ public class HLSPlayer: AVPlayer, @unchecked Sendable {
             // stop, or a ready item cancels it.
             if currentItem?.status == .unknown {
                 guard !giveUpOnLoggedError() else { return }
-                if let failure = await playlistInspector.failure(for: url) {
+                if let failure = await playlistInspector.inspectPlaylist(at: url) {
                     guard isCurrent(url) else { return }
                     log.warning("HLS playlist cannot play (\(failure.code)). Giving up.")
                     giveUp(code: failure.code)

@@ -109,11 +109,11 @@ actor HLSAudioSession {
         guard isActive else { return }
         isActive = false
 
-        await attempt(.conditioned(owned, action: .setActive(false)))
+        await dispatchIgnoringFailure(.conditioned(owned, action: .setActive(false)))
         // CallKit activates a call with the category it finds. A call that
         // starts after HLS needs the call configuration in place, so it
         // comes back before the release.
-        await attempt(
+        await dispatchIgnoringFailure(
             .conditioned(
                 owned,
                 action: .avAudioSession(
@@ -125,7 +125,7 @@ actor HLSAudioSession {
                 )
             )
         )
-        await attempt(.conditioned(owned, action: .setActiveSessionIdentifier("")))
+        await dispatchIgnoringFailure(.conditioned(owned, action: .setActiveSessionIdentifier("")))
     }
 
     private var owned: RTCAudioStore.Namespace.Action.Condition {
@@ -140,7 +140,7 @@ actor HLSAudioSession {
         }
     }
 
-    private func attempt(_ action: RTCAudioStore.Namespace.Action) async {
+    private func dispatchIgnoringFailure(_ action: RTCAudioStore.Namespace.Action) async {
         do {
             try await dispatch([action])
         } catch {

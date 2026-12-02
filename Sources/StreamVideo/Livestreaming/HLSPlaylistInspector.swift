@@ -18,7 +18,7 @@ final class HLSPlaylistInspector: Sendable {
     /// - Returns: A failure with the code `PARSING_MANIFEST_MALFORMED` when
     ///   the playlist is empty or is not a playlist. Nil for any other
     ///   result, so the caller loads the stream again.
-    func failure(for url: URL) async -> HLSPlaybackError? {
+    func inspectPlaylist(at url: URL) async -> HLSPlaybackError? {
         // A cancelled fetch throws too.
         guard
             let (data, response) = try? await session.data(
