@@ -127,12 +127,14 @@ final class HLSStateAdapter: Sendable {
         ]
     }
 
-    private nonisolated func didChange(playbackState: HLSPlaybackState?) {
-        MainActor.assumeIsolated { callState?.hlsPlaybackState = playbackState }
+    @MainActor
+    private func didChange(playbackState: HLSPlaybackState?) {
+        callState?.hlsPlaybackState = playbackState
     }
 
-    private nonisolated func didChange(playbackError: HLSPlaybackError?) {
-        MainActor.assumeIsolated { callState?.hlsPlaybackError = playbackError }
+    @MainActor
+    private func didChange(playbackError: HLSPlaybackError?) {
+        callState?.hlsPlaybackError = playbackError
     }
 
     /// A change to WebRTC means the player has no use, and so does the end of
@@ -155,19 +157,19 @@ final class HLSStateAdapter: Sendable {
         ]
     }
 
-    private nonisolated func didChange(playbackType: PlaybackType, of call: Call?) {
-        MainActor.assumeIsolated {
-            switch playbackType {
-            case .webRTC:
-                releasePlayer()
-            case let .hls(url):
-                guard let call, player != nil else { return }
-                _ = player(for: url, call: call)
-            }
+    @MainActor
+    private func didChange(playbackType: PlaybackType, of call: Call?) {
+        switch playbackType {
+        case .webRTC:
+            releasePlayer()
+        case let .hls(url):
+            guard let call, player != nil else { return }
+            _ = player(for: url, call: call)
         }
     }
 
-    private nonisolated func didGoBackstage() {
-        MainActor.assumeIsolated { releasePlayer() }
+    @MainActor
+    private func didGoBackstage() {
+        releasePlayer()
     }
 }
