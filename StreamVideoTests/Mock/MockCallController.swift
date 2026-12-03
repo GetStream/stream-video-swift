@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 @testable import StreamVideo
 
 final class MockCallController: CallController, Mockable, @unchecked Sendable {
@@ -110,12 +111,18 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
     var setAudioBitrateProfileHandler: (@Sendable (AudioBitrateProfile) async throws -> Void)?
     var sessionIDHandler: (@Sendable () async -> Void)?
 
+    /// Makes the player that the stats of an HLS player watch, instead of the
+    /// HLS player. An HLS player cannot report a time control status that a
+    /// test controls.
+    nonisolated(unsafe) var makeStatsPlayer: (@MainActor () -> AVPlayer)?
+
     convenience init(
+        defaultAPI: DefaultAPIEndpoints = MockDefaultAPIEndpoints(),
         initialCallSettings: CallSettings = .default,
         hlsStateAdapter: HLSStateAdapter = .init()
     ) {
         self.init(
-            defaultAPI: MockDefaultAPIEndpoints(),
+            defaultAPI: defaultAPI,
             user: .dummy(),
             callId: .unique,
             callType: .unique,
@@ -184,6 +191,11 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
                 coordinatorJoinAttemptCount: coordinatorJoinAttemptCount
             )
         }
+    }
+
+    @MainActor
+    override func makeHLSStatsAdapter(player: AVPlayer, call: Call) -> HLSStatsAdapter? {
+        super.makeHLSStatsAdapter(player: makeStatsPlayer?() ?? player, call: call)
     }
 
     override func sessionID() async -> String {
