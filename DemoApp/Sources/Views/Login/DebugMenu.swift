@@ -106,13 +106,12 @@ struct DebugMenu: View {
         didSet { AppEnvironment.preferredVideoCodec = preferredVideoCodec }
     }
 
-    @State private var customPreferredCallType: String = ""
     @State private var presentsCustomPreferredCallType = false
     @State private var preferredCallType = AppEnvironment.preferredCallType {
         didSet { AppEnvironment.preferredCallType = preferredCallType?.isEmpty == true ? nil : preferredCallType }
     }
 
-    @State private var availableCallTypes: [String] = AppEnvironment.availableCallTypes {
+    @State private var availableCallTypes = AppEnvironment.availableCallTypes {
         didSet { AppEnvironment.availableCallTypes = availableCallTypes }
     }
 
@@ -278,7 +277,7 @@ struct DebugMenu: View {
             ) { self.disconnectionTimeout = $0 }
 
             makeMenu(
-                for: availableCallTypes,
+                for: availableCallTypes.map(\.name),
                 currentValue: preferredCallType ?? "",
                 additionalItems: {
                     Divider()
@@ -392,17 +391,15 @@ struct DebugMenu: View {
             transformer: { TimeInterval($0) ?? 0 },
             action: { self.disconnectionTimeout = .custom(customDisconnectionTimeoutValue) }
         )
-        .alertWithTextField(
-            title: "Enter call type",
-            placeholder: "Call Type",
-            presentationBinding: $presentsCustomPreferredCallType,
-            valueBinding: $customPreferredCallType,
-            transformer: { $0 },
-            action: {
-                self.availableCallTypes.append(customPreferredCallType)
-                self.preferredCallType = customPreferredCallType
+        .sheet(isPresented: $presentsCustomPreferredCallType) {
+            NavigationView {
+                DemoAddCallTypeView { callType in
+                    availableCallTypes.removeAll { $0.name == callType.name }
+                    availableCallTypes.append(callType)
+                    preferredCallType = callType.name
+                }
             }
-        )
+        }
         .alertWithTextField(
             title: "Enter moderation policy duration in seconds",
             placeholder: "Duration",

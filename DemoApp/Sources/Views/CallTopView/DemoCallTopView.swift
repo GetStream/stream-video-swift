@@ -68,7 +68,7 @@ struct DemoCallTopView<Factory: ViewFactory>: View {
 
     private var isCallLivestream: Bool {
         guard let call = viewModel.call else { return false }
-        return call.callType == .livestream
+        return AppEnvironment.isCallTypeLivestream(call.callType)
     }
 
     private var isEncrypted: Bool {
@@ -89,9 +89,9 @@ struct DemoCallTopView<Factory: ViewFactory>: View {
             )
         } else {
             if let call = viewModel.call {
-                if call.callType == .livestream, call.currentUserHasCapability(.startBroadcastCall) {
+                if isCallLivestream, call.currentUserHasCapability(.startBroadcastCall) {
                     viewFactory.makePermissionsPromptView(call: call)
-                } else if call.callType != .livestream {
+                } else if !isCallLivestream {
                     viewFactory.makePermissionsPromptView(call: call)
                 } else {
                     EmptyView()
@@ -102,7 +102,7 @@ struct DemoCallTopView<Factory: ViewFactory>: View {
 
     @ViewBuilder
     private var livestreamControlsView: some View {
-        if let call = viewModel.call, call.callType == .livestream, call.currentUserHasCapability(.startBroadcastCall) {
+        if let call = viewModel.call, isCallLivestream, call.currentUserHasCapability(.startBroadcastCall) {
             Menu {
                 Button {
                     Task {
