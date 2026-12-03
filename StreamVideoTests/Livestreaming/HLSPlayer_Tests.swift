@@ -315,6 +315,45 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.playCount, 0)
     }
 
+    // MARK: - isPausedByUser
+
+    func test_isPausedByUser_pausedAndResumedFromOutside_followsWithoutPausingAgain() async {
+        let subject = await makeObservedPlayer()
+        let paused = PauseRecorder(subject.player.isPausedByUser)
+        await subject.settle()
+
+        subject.backend.userPauses.send(true)
+        await fulfillment { paused.last == true }
+        subject.backend.userPauses.send(false)
+        await fulfillment { paused.last == false }
+
+        await subject.settle()
+        XCTAssertEqual(subject.pauseCount, 0)
+    }
+
+    func test_isPausedByUser_streamPlaysToItsEnd_staysFalse() async {
+        let subject = await makeObservedPlayer()
+        let paused = PauseRecorder(subject.player.isPausedByUser)
+        await subject.settle()
+
+        // The rate falls to 0 while the item stays, like at the end of a stream.
+        subject.rate = 1
+        subject.rate = 0
+        await subject.settle()
+
+        XCTAssertFalse(paused.values.contains(true))
+    }
+
+    func test_isPausedByUser_invalidatedPlayer_staysFalse() async {
+        let subject = await makeObservedPlayer()
+        let paused = PauseRecorder(subject.player.isPausedByUser)
+        await subject.settle()
+
+        await subject.invalidate()
+
+        XCTAssertFalse(paused.values.contains(true))
+    }
+
     // MARK: - audio output
 
     func test_audioOutputOff_mutesThePlayerAndOnAgainUnmutesIt() async {
@@ -915,4 +954,19 @@ private final class Codes: @unchecked Sendable {
 
 private final class ItemBox: @unchecked Sendable {
     nonisolated(unsafe) var items: [MockHLSPlayerItem] = []
+}
+
+private final class PauseRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var states: [Bool] = []
+    private var cancellable: AnyCancellable?
+    var values: [Bool] { lock.withLock { states } }
+    var last: Bool? { values.last }
+
+    init(_ publisher: AnyPublisher<Bool, Never>) {
+        cancellable = publisher.sink { [weak self] value in
+            guard let self else { return }
+            lock.withLock { self.states.append(value) }
+        }
+    }
 }

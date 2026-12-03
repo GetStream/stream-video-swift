@@ -157,65 +157,6 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     @MainActor
-    func test_livestreamPlayer_followPause_playerPausedAndResumedFromOutside_updatesStreamPaused() async throws {
-        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
-        let streamPaused = Atomic<Bool>(wrappedValue: false)
-        let binding = Binding(
-            get: { streamPaused.wrappedValue },
-            set: { streamPaused.wrappedValue = $0 }
-        )
-        let observer = fixture.subject.followPause(of: fixture.player.player, into: binding)
-        await fixture.player.settle()
-
-        fixture.player.backend.userPauses.send(true)
-        await fulfillment { streamPaused.wrappedValue }
-        fixture.player.backend.userPauses.send(false)
-        await fulfillment { !streamPaused.wrappedValue }
-
-        await fixture.player.settle()
-        XCTAssertEqual(fixture.player.pauseCount, 0)
-        observer.cancel()
-    }
-
-    @MainActor
-    func test_livestreamPlayer_followPause_streamPlaysToItsEnd_doesNotPauseTheButton() async throws {
-        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
-        fixture.player.player.replaceCurrentItem(with: AVPlayerItem(url: hlsURL))
-        let streamPaused = Atomic<Bool>(wrappedValue: false)
-        let binding = Binding(
-            get: { streamPaused.wrappedValue },
-            set: { streamPaused.wrappedValue = $0 }
-        )
-        let observer = fixture.subject.followPause(of: fixture.player.player, into: binding)
-        await fixture.player.settle()
-
-        // The rate falls to 0 while the item stays, like at the end of a stream.
-        fixture.player.player.rate = 1
-        fixture.player.player.rate = 0
-        await fixture.player.settle()
-
-        XCTAssertFalse(streamPaused.wrappedValue)
-        observer.cancel()
-    }
-
-    @MainActor
-    func test_livestreamPlayer_followPause_invalidatedPlayer_doesNotPauseTheButton() async throws {
-        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
-        let streamPaused = Atomic<Bool>(wrappedValue: false)
-        let binding = Binding(
-            get: { streamPaused.wrappedValue },
-            set: { streamPaused.wrappedValue = $0 }
-        )
-        let observer = fixture.subject.followPause(of: fixture.player.player, into: binding)
-        await fixture.player.settle()
-
-        await fixture.player.invalidate()
-
-        XCTAssertFalse(streamPaused.wrappedValue)
-        observer.cancel()
-    }
-
-    @MainActor
     func test_livestreamPlayer_startHLSPlayback_afterAURLSwap_doesNotPauseTheNewPlayer() async throws {
         let players = [HLSPlayerHarness(), HLSPlayerHarness()]
         let made = MadePlayers()
