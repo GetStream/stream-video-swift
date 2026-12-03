@@ -8,7 +8,7 @@ import Foundation
 extension HLSPlayer.Namespace {
 
     /// What the `AVPlayer` reports about its time control.
-    struct TimeControl: Equatable, Sendable {
+    final class TimeControl: Equatable, Sendable {
 
         /// Whether the player plays, waits, or is paused.
         let status: AVPlayer.TimeControlStatus
@@ -18,5 +18,21 @@ extension HLSPlayer.Namespace {
 
         /// Whether the player has an item to play.
         let hasItem: Bool
+
+        init(
+            status: AVPlayer.TimeControlStatus,
+            reason: AVPlayer.WaitingReason?,
+            hasItem: Bool
+        ) {
+            self.status = status
+            self.reason = reason
+            self.hasItem = hasItem
+        }
+
+        static func == (lhs: TimeControl, rhs: TimeControl) -> Bool {
+            lhs.status == rhs.status
+                && lhs.reason == rhs.reason
+                && lhs.hasItem == rhs.hasItem
+        }
     }
 }
