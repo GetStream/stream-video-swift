@@ -101,7 +101,8 @@ struct DemoCallingViewModifier: ViewModifier {
                     viewModel.joinCall(
                         callType: callType,
                         callId: callId,
-                        encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest
+                        encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
+                        enableHLSPlayback: callType == .livestream && AppEnvironment.hlsPlaybackIntegration == .enabled
                     )
                 }.result
             } catch {

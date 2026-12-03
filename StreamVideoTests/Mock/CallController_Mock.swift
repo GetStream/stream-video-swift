@@ -21,6 +21,7 @@ class CallController_Mock: CallController, @unchecked Sendable {
         notify: Bool = false,
         source: JoinSource,
         policy: WebRTCJoinPolicy = .default,
+        enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
         mockResponseBuilder.makeJoinCallResponse(cid: super.call?.cId ?? "default:\(String.unique)")
