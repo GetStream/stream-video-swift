@@ -8,8 +8,7 @@ import Foundation
 /// An error that stopped the HLS playback of a call.
 /// ``CallState/hlsPlaybackError`` publishes it.
 ///
-/// Branch on ``reason``. The ``code`` is for logs and support, and its values
-/// can change between SDK versions.
+/// Branch on ``reason``.
 ///
 /// The values follow the innermost error that the SDK knows.
 /// `AVPlayerItem.error` is often a generic `AVFoundationErrorDomain` error,
@@ -46,12 +45,12 @@ public final class HLSPlaybackError: Equatable, Sendable {
     /// ExoPlayer gives to the same failure, without the `ERROR_CODE_`
     /// prefix, for example `PARSING_MANIFEST_MALFORMED`. `UNSPECIFIED` is the
     /// name of an error that the SDK does not know.
-    public let code: String
+    let code: String
 
     /// The code of the innermost AVFoundation error, as
     /// `"<domain> <code>"`, up to 128 characters. It is `nil` for a failure
     /// that the SDK found itself.
-    public let nativeCode: String?
+    let nativeCode: String?
 
     /// Whether loading the stream again cannot fix the error. One known
     /// terminal error in the chain makes it fatal. Any other error can

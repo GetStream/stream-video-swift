@@ -67,7 +67,7 @@ private func content() {
                     }
                     if let error = state.hlsPlaybackError {
                         VStack {
-                            Text("The stream stopped: \(error.code)")
+                            Text("The stream stopped: \(error.reason.rawValue)")
                             Button("Leave") { call.leave() }
                         }
                     }
