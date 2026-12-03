@@ -693,12 +693,7 @@ final class HLSStatsCollector_Tests: XCTestCase, @unchecked Sendable {
         return try XCTUnwrap(sample.value)
     }
 
-    private func stopped() async throws -> (
-        stats: HLSPlaybackStats,
-        events: [HLSPlayerEvent],
-        errorCode: String?,
-        didPlay: Bool
-    ) {
+    private func stopped() async throws -> HLSStatsCollector.Report {
         let result = await subject.stop()
         return try XCTUnwrap(result)
     }

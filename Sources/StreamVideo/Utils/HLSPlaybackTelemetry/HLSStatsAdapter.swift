@@ -158,3 +158,17 @@ final class HLSStatsAdapter: @unchecked Sendable {
         }
     }
 }
+
+extension HLSStatsAdapter {
+
+    /// What the reporting needs from the join response.
+    final class Configuration: Sendable {
+        let token: String
+        let interval: TimeInterval
+
+        init(token: String, interval: TimeInterval) {
+            self.token = token
+            self.interval = interval
+        }
+    }
+}

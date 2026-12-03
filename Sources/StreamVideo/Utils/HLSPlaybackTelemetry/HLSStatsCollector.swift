@@ -103,12 +103,7 @@ final class HLSStatsCollector: @unchecked Sendable {
     ///
     /// The final read of the player is done when this returns, so the caller
     /// can clear the player after it. A second call returns nil.
-    func stop() async -> (
-        stats: HLSPlaybackStats,
-        events: [HLSPlayerEvent],
-        errorCode: String?,
-        didPlay: Bool
-    )? {
+    func stop() async -> Report? {
         try? await playbackQueue.addSynchronousTaskOperation { [weak self] in
             guard let self, !didStop else { return nil }
             didStop = true
@@ -118,7 +113,12 @@ final class HLSStatsCollector: @unchecked Sendable {
             let now = currentDate()
             endStallIfOneIsOpen(at: now)
             let (stats, _) = await readPlaybackStats(counters: counters(at: now))
-            return (stats, drainEvents(), lastFailure?.code, sawFirstPlay)
+            return Report(
+                stats: stats,
+                events: drainEvents(),
+                errorCode: lastFailure?.code,
+                didPlay: sawFirstPlay
+            )
         }
     }
 
@@ -361,25 +361,17 @@ final class HLSStatsCollector: @unchecked Sendable {
 
     /// The counters of the serial queue at `date`. The time of an open stall
     /// and of the current play counts, without closing them.
-    private func counters(at date: Date) -> (
-        stallCount: Int,
-        stallDurationMs: Int,
-        maxStallMs: Int,
-        watchedMs: Int,
-        dropped: Int,
-        measuredTime: Double,
-        weightedBits: Double
-    ) {
+    private func counters(at date: Date) -> Counters {
         let openStallMs = stallBegan.map { milliseconds(date.timeIntervalSince($0)) } ?? 0
         let openWatchMs = playingSince.map { milliseconds(date.timeIntervalSince($0)) } ?? 0
-        return (
-            stallCount,
-            stallDurationMs + openStallMs,
-            max(maxStallMs, openStallMs),
-            watchedMs + openWatchMs,
-            runningDropped,
-            runningMeasuredTime,
-            runningWeightedBits
+        return Counters(
+            stallCount: stallCount,
+            stallDurationMs: stallDurationMs + openStallMs,
+            maxStallMs: max(maxStallMs, openStallMs),
+            watchedMs: watchedMs + openWatchMs,
+            dropped: runningDropped,
+            measuredTime: runningMeasuredTime,
+            weightedBits: runningWeightedBits
         )
     }
 
@@ -393,15 +385,7 @@ final class HLSStatsCollector: @unchecked Sendable {
     /// hop must not read them again from the main actor.
     @MainActor
     private func readPlaybackStats(
-        counters: (
-            stallCount: Int,
-            stallDurationMs: Int,
-            maxStallMs: Int,
-            watchedMs: Int,
-            dropped: Int,
-            measuredTime: Double,
-            weightedBits: Double
-        )
+        counters: Counters
     ) -> (stats: HLSPlaybackStats, renditionKbps: Int) {
         let item = player.currentItem
         let renditionKbps = max(
@@ -448,5 +432,60 @@ final class HLSStatsCollector: @unchecked Sendable {
     private func milliseconds(_ seconds: TimeInterval) -> Int {
         guard seconds.isFinite, seconds > 0 else { return 0 }
         return Int((seconds * 1000).rounded())
+    }
+}
+
+extension HLSStatsCollector {
+
+    /// What ``HLSStatsCollector/stop()`` returns.
+    final class Report: Sendable {
+        let stats: HLSPlaybackStats
+        let events: [HLSPlayerEvent]
+        /// The playback error code that no later recovery cleared.
+        let errorCode: String?
+        /// Whether the player ever played.
+        let didPlay: Bool
+
+        init(
+            stats: HLSPlaybackStats,
+            events: [HLSPlayerEvent],
+            errorCode: String?,
+            didPlay: Bool
+        ) {
+            self.stats = stats
+            self.events = events
+            self.errorCode = errorCode
+            self.didPlay = didPlay
+        }
+    }
+
+    /// The counters of the serial queue. The queue reads them, and the main
+    /// actor gets this copy.
+    final class Counters: Sendable {
+        let stallCount: Int
+        let stallDurationMs: Int
+        let maxStallMs: Int
+        let watchedMs: Int
+        let dropped: Int
+        let measuredTime: Double
+        let weightedBits: Double
+
+        init(
+            stallCount: Int,
+            stallDurationMs: Int,
+            maxStallMs: Int,
+            watchedMs: Int,
+            dropped: Int,
+            measuredTime: Double,
+            weightedBits: Double
+        ) {
+            self.stallCount = stallCount
+            self.stallDurationMs = stallDurationMs
+            self.maxStallMs = maxStallMs
+            self.watchedMs = watchedMs
+            self.dropped = dropped
+            self.measuredTime = measuredTime
+            self.weightedBits = weightedBits
+        }
     }
 }
