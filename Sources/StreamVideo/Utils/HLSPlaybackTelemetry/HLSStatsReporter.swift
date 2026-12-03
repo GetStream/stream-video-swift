@@ -27,6 +27,12 @@ final class HLSStatsReporter: @unchecked Sendable {
     private let sendQueue = OperationQueue(maxConcurrentOperationCount: 1)
     private let maxEventsPerReport = 100
     private let maxBufferedEvents = 1000
+    /// The longest `sdk` and `sdk_version` that a report carries.
+    private static let maxSDKLength = 50
+    /// The longest OS name and OS version that a report carries.
+    private static let maxOSLength = 64
+    /// The longest error code that a report carries.
+    private static let maxErrorCodeLength = 128
     private let queue = UnfairQueue()
     /// `queue` guards the properties below and the order of `sendQueue`.
     private var bufferedEvents: [HLSPlayerEvent] = []
@@ -59,8 +65,8 @@ final class HLSStatsReporter: @unchecked Sendable {
         self.retryPolicy = retryPolicy
         self.currentDate = currentDate
         // The backend allows 50 characters for `sdk` and `sdk_version`.
-        sdk = String(SystemEnvironment.sdkName.prefix(50))
-        sdkVersion = String(SystemEnvironment.version.prefix(50))
+        sdk = String(SystemEnvironment.sdkName.prefix(Self.maxSDKLength))
+        sdkVersion = String(SystemEnvironment.version.prefix(Self.maxSDKLength))
     }
 
     // MARK: - Reporting
@@ -87,7 +93,7 @@ final class HLSStatsReporter: @unchecked Sendable {
         events: [HLSPlayerEvent],
         errorCode: String?
     ) {
-        let code = errorCode.map { String($0.prefix(128)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let code = errorCode.map { String($0.prefix(Self.maxErrorCodeLength)) }.flatMap { $0.isEmpty ? nil : $0 }
         enqueue(
             type: .ended,
             stats: stats,
@@ -161,8 +167,8 @@ final class HLSStatsReporter: @unchecked Sendable {
             endReason: endReason,
             errorCode: errorCode,
             events: events.isEmpty ? nil : events,
-            os: String(SystemEnvironment.clientDetails.os.name.prefix(64)),
-            osVersion: String(SystemEnvironment.clientDetails.os.version.prefix(64)),
+            os: String(SystemEnvironment.clientDetails.os.name.prefix(Self.maxOSLength)),
+            osVersion: String(SystemEnvironment.clientDetails.os.version.prefix(Self.maxOSLength)),
             sdk: sdk,
             sdkVersion: sdkVersion,
             stats: stats,
