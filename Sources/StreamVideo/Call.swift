@@ -1744,6 +1744,17 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         proximity.remove(policy)
     }
 
+    // MARK: - HLS playback
+
+    /// The player of the call while it plays HLS.
+    ///
+    /// Use it when ``CallState/playbackType`` is ``PlaybackType/hls(_:)``.
+    ///
+    /// - Returns: The player, or `nil` while the call does not play HLS.
+    public func hlsPlayer() async -> HLSPlayer? {
+        await callController.hlsPlayer()
+    }
+
     // MARK: - Client Capabilities
 
     /// Enables a set of client capabilities for the call.

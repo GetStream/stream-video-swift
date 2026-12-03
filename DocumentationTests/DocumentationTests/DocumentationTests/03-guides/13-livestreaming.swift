@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 private func content() {
     container {
-        struct HLSPlayerView: View {
+        struct HLSStreamView: View {
             let hlsURL: URL
 
             var body: some View {
@@ -24,6 +24,59 @@ private func content() {
     asyncContainer {
         let response = try await call.startHLS()
         let hlsPlaylistURL = response.playlistUrl
+    }
+
+    asyncContainer {
+        try await call.join(enableHLSPlayback: true)
+
+        if case .hls = call.state.playbackType {
+            print("This viewer plays HLS")
+        }
+    }
+
+    viewContainer {
+        HLSVideoRendererView(call: call)
+    }
+
+    container {
+        struct LivestreamView: View {
+            let call: Call
+            @ObservedObject var state: CallState
+
+            var body: some View {
+                switch state.playbackType {
+                case .hls:
+                    HLSVideoRendererView(call: call)
+                default:
+                    WebRTCLivestreamView(call: call)
+                }
+            }
+        }
+    }
+
+    container {
+        struct CustomHLSView: View {
+            let call: Call
+            @ObservedObject var state: CallState
+            @State private var player: HLSPlayer?
+
+            var body: some View {
+                VideoPlayer(player: player)
+                    .task(id: state.playbackType) {
+                        player = await call.hlsPlayer()
+                    }
+            }
+        }
+    }
+
+    asyncContainer {
+        try await call.speaker.disableAudioOutput()
+    }
+
+    asyncContainer {
+        let player = await call.hlsPlayer()
+        player?.pause()
+        player?.play()
     }
 
     container {
@@ -157,5 +210,14 @@ private func content() {
                 state.members.filter { $0.role == "host" }.map(\.id)
             }
         }
+    }
+}
+
+/// The WebRTC view of an existing app. The HLS examples use it as a stand-in.
+private struct WebRTCLivestreamView: View {
+    let call: Call
+
+    var body: some View {
+        EmptyView()
     }
 }

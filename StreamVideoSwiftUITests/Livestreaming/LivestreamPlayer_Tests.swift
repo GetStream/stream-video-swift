@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import SnapshotTesting
 @preconcurrency import StreamSwiftTestHelpers
 @testable import StreamVideo
@@ -66,6 +67,116 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         subject.leaveLivestream()
 
         XCTAssertEqual(call.leaveInitiators, [.user])
+    }
+
+    // MARK: - HLS playback
+
+    @MainActor
+    func test_livestreamPlayer_toggleAudioOutput_hls_usesTheSpeaker() async throws {
+        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
+
+        fixture.subject.toggleAudioOutput()
+
+        await fulfillment { fixture.callController.timesCalled(.changeSoundState) == 1 }
+    }
+
+    @MainActor
+    func test_livestreamPlayer_toggleAudioOutput_webRTC_usesTheSpeaker() async throws {
+        let fixture = await makeHLSFixture(playbackType: .webRTC)
+
+        fixture.subject.toggleAudioOutput()
+
+        await fulfillment { fixture.callController.timesCalled(.changeSoundState) == 1 }
+    }
+
+    @MainActor
+    func test_livestreamPlayer_startHLSPlayback_mutedOnStart_turnsTheAudioOutputOff() async throws {
+        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL), muted: true)
+
+        await fixture.subject.startHLSPlayback()
+
+        await fulfillment { fixture.callController.timesCalled(.changeSoundState) == 1 }
+    }
+
+    @MainActor
+    func test_livestreamPlayer_startHLSPlayback_notMutedOnStart_keepsTheAudioOutput() async throws {
+        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
+
+        await fixture.subject.startHLSPlayback()
+
+        XCTAssertEqual(fixture.callController.timesCalled(.changeSoundState), 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_setStreamPaused_hls_pausesAndResumesThePlayer() async throws {
+        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
+        await fixture.subject.startHLSPlayback()
+        await fixture.player.settle()
+        let playCount = fixture.player.playCount
+
+        await fixture.subject.setStreamPaused(true)
+        await fixture.player.settle()
+        XCTAssertEqual(fixture.player.pauseCount, 1)
+
+        await fixture.subject.setStreamPaused(false)
+        await fixture.player.settle()
+        XCTAssertEqual(fixture.player.playCount, playCount + 1)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_setStreamPaused_webRTC_doesNotTouchThePlayer() async throws {
+        let fixture = await makeHLSFixture(playbackType: .webRTC)
+        await fixture.subject.startHLSPlayback()
+
+        await fixture.subject.setStreamPaused(true)
+
+        await fixture.player.settle()
+        XCTAssertEqual(fixture.player.pauseCount, 0)
+        await fixture.player.settle()
+        XCTAssertEqual(fixture.player.playCount, 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_startHLSPlayback_streamPaused_pausesThePlayerAgain() async throws {
+        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL), streamPaused: true)
+
+        await fixture.subject.startHLSPlayback()
+
+        await fixture.player.settle()
+        XCTAssertEqual(fixture.player.pauseCount, 1)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_startHLSPlayback_streamNotPaused_doesNotPauseThePlayer() async throws {
+        let fixture = await makeHLSFixture(playbackType: .hls(hlsURL))
+
+        await fixture.subject.startHLSPlayback()
+
+        await fixture.player.settle()
+        XCTAssertEqual(fixture.player.pauseCount, 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_startHLSPlayback_afterAURLSwap_doesNotPauseTheNewPlayer() async throws {
+        let players = [HLSPlayerHarness(), HLSPlayerHarness()]
+        let made = MadePlayers()
+        let callController = MockCallController(
+            hlsStateAdapter: HLSStateAdapter { _ in
+                let player = players[made.players.count]
+                made.players.append(player)
+                return player.player
+            }
+        )
+        let call = MockCall(.dummy(callController: callController))
+        call.state.playbackType = .hls(hlsURL)
+        let subject = LivestreamPlayer(call: call, joinPolicy: .none)
+        await subject.startHLSPlayback()
+
+        call.state.playbackType = .hls(URL(string: "https://example.com/other.m3u8")!)
+        await fulfillment { players[0].pauseCount == 1 }
+        await subject.startHLSPlayback()
+
+        XCTAssertEqual(players[1].pauseCount, 0)
     }
 
     @MainActor
@@ -163,5 +274,44 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         
         // Then
         AssertSnapshot(player, variants: [.defaultLight, .defaultDark])
+    }
+
+    // MARK: - Private Helpers
+
+    @MainActor
+    private func host(_ view: some View) -> UIWindow {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    private var hlsURL: URL { URL(string: "https://example.com/live.m3u8")! }
+
+    /// Builds a player whose call reports `playbackType` and whose HLS player
+    /// is a mock.
+    @MainActor
+    private func makeHLSFixture(
+        playbackType: PlaybackType,
+        muted: Bool = false,
+        streamPaused: Bool = false
+    ) async -> HLSFixture {
+        let player = HLSPlayerHarness()
+        let callController = MockCallController(
+            hlsStateAdapter: HLSStateAdapter { _ in player.player }
+        )
+        let call = MockCall(.dummy(callController: callController))
+        call.state.playbackType = playbackType
+        let subject = LivestreamPlayer(
+            call: call,
+            muted: muted,
+            joinPolicy: .none,
+            streamPaused: streamPaused
+        )
+        return .init(
+            subject: subject,
+            player: player,
+            callController: callController
+        )
     }
 }

@@ -105,6 +105,10 @@ public class CallState: ObservableObject {
     ///
     /// It is ``PlaybackType/webRTC`` until the join response grants HLS. It
     /// returns to ``PlaybackType/webRTC`` when the call ends.
+    ///
+    /// Observe it to pick a renderer: HLS viewers have no participants or
+    /// tracks. Like the other published properties, it changes on the main
+    /// actor.
     @Published public internal(set) var playbackType: PlaybackType = .webRTC
 
     /// Indicates whether the current user is speaking while their microphone is muted.
@@ -183,8 +187,9 @@ public class CallState: ObservableObject {
             blockUser(id: event.user.id)
         case let .typeCallAcceptedEvent(event):
             update(from: event.call)
-        case .typeCallHLSBroadcastingStartedEvent:
+        case let .typeCallHLSBroadcastingStartedEvent(event):
             updateEgress(broadcasting: true)
+            followHLSPlaylist(event.hlsPlaylistUrl)
         case .typeCallHLSBroadcastingStoppedEvent:
             updateEgress(broadcasting: false)
         case let .typeCallCreatedEvent(event):
@@ -737,9 +742,26 @@ public class CallState: ObservableObject {
         )
     }
 
+    /// A new HLS broadcast has a new playlist URL. While the call plays HLS,
+    /// follow it, so the viewer plays the new stream.
+    private func followHLSPlaylist(_ playlistUrl: String?) {
+        guard
+            case let .hls(current) = playbackType,
+            let url = playlistUrl?.hlsPlaylistURL,
+            url != current
+        else { return }
+        playbackType = .hls(url)
+    }
+
     private func didUpdate(_ egress: EgressResponse?) {
         broadcasting = egress?.broadcasting ?? false
         let runningStatus = "running"
+        // A starting broadcast has empty playlists until its first segment,
+        // and an empty variant playlist fails the stream at once. Like web,
+        // follow the egress URL only while the egress is running.
+        if egress?.hls?.status == runningStatus {
+            followHLSPlaylist(egress?.hls?.playlistUrl)
+        }
         rawRecordingStatus = egress?.rawRecording?.status == runningStatus
         individualRecordingStatus = egress?.individualRecording?.status == runningStatus
         compositeRecordingStatus = egress?.compositeRecording?.status == runningStatus
