@@ -45,7 +45,7 @@ jobs:
 
   merge-main-to-develop:
     name: Merge main to develop
-    runs-on: { group: github-public-amd64 } # ubuntu-latest (26.04) had no ruby/setup-ruby build for the Ruby in use when this was pinned
+    runs-on: { group: github-public-amd64 }
     needs: release
     steps:
       - name: Generate release bot token
