@@ -105,6 +105,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - showParticipantCount: Whether to show the count of participants. Defaults to `true`.
     ///   - joinPolicy: The policy dictating how users join the livestream. Defaults to `.auto`.
     ///   - showsLeaveCallButton: Whether to show a button to leave the call. Defaults to `false`.
+    ///     The button always shows while the player shows an error.
     ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
     ///     it joins. The backend may then send the viewer to HLS. Defaults to
     ///     `false`.
@@ -523,7 +524,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                         }
                     }
 
-                    if showsLeaveCallButton {
+                    // An error leaves the viewer no other way out.
+                    if showsLeaveCallButton || showsError {
                         LivestreamButton(
                             imageName: "phone.down.fill"
                         ) {
