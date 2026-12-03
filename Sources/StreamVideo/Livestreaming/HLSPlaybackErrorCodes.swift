@@ -15,7 +15,7 @@ final class HLSPlaybackErrorCodes {
 
     /// The known codes by domain. A terminal error can never succeed on a new
     /// load.
-    private let known: [String: [Int: (name: String, isTerminal: Bool)]] = [
+    private static let known: [String: [Int: (name: String, isTerminal: Bool)]] = [
         NSURLErrorDomain: [
             -1000: ("IO_UNSPECIFIED", true), // Malformed URL.
             -1001: ("IO_NETWORK_CONNECTION_TIMEOUT", false), // Timed out.
@@ -80,6 +80,6 @@ final class HLSPlaybackErrorCodes {
     /// CoreMedia codes too, so both domains share the entries.
     func entry(forDomain domain: String, code: Int) -> (name: String, isTerminal: Bool)? {
         let domain = domain == "NSOSStatusErrorDomain" ? "CoreMediaErrorDomain" : domain
-        return known[domain]?[code]
+        return Self.known[domain]?[code]
     }
 }
