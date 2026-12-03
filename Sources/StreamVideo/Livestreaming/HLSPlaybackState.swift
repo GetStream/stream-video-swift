@@ -6,17 +6,24 @@ import Foundation
 
 /// What the HLS player of a call is doing. ``CallState/hlsPlaybackState``
 /// publishes it.
-public enum HLSPlaybackState: Equatable, Sendable {
+public struct HLSPlaybackState: Equatable, Sendable {
     /// The player loads the stream, before the first play.
-    case loading
+    public static let loading: Self = .init(rawValue: "loading")
     /// The stream plays.
-    case playing
+    public static let playing: Self = .init(rawValue: "playing")
     /// The player waits for data, after it played.
-    case buffering
+    public static let buffering: Self = .init(rawValue: "buffering")
     /// The player seeks to the live edge.
-    case seeking
+    public static let seeking: Self = .init(rawValue: "seeking")
     /// The player is paused.
-    case paused
+    public static let paused: Self = .init(rawValue: "paused")
     /// The stream played to its end.
-    case ended
+    public static let ended: Self = .init(rawValue: "ended")
+
+    /// The name of the state.
+    public let rawValue: String
+
+    init(rawValue: String) {
+        self.rawValue = rawValue
+    }
 }

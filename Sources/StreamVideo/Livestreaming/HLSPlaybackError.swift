@@ -18,16 +18,23 @@ import Foundation
 public final class HLSPlaybackError: Equatable, Sendable {
 
     /// The kind of failure.
-    public enum Reason: Equatable, Sendable {
+    public struct Reason: Equatable, Sendable {
         /// The playlist or a segment could not be loaded over the network.
-        case network
+        public static let network: Self = .init(rawValue: "network")
         /// The playlist or the segments are unavailable or invalid, for
         /// example an HTTP error status or a malformed playlist.
-        case source
+        public static let source: Self = .init(rawValue: "source")
         /// The device could not decode or play the media.
-        case decoder
+        public static let decoder: Self = .init(rawValue: "decoder")
         /// Any other failure.
-        case other
+        public static let other: Self = .init(rawValue: "other")
+
+        /// The name of the reason.
+        public let rawValue: String
+
+        init(rawValue: String) {
+            self.rawValue = rawValue
+        }
     }
 
     /// What kind of failure stopped playback. It follows the code, like the
