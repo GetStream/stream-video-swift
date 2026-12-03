@@ -27,9 +27,9 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
 
     private(set) var store: PictureInPictureStore?
 
-    /// The HLS layer set before the store existed. The store gets it when it
+    /// The HLS view set before the store existed. The store gets it when it
     /// is created, like the call.
-    @MainActor private var pendingPlayerLayer: (layer: AVPlayerLayer, callId: String)?
+    @MainActor private var pendingPlayerView: (view: HLSPlayerView, callId: String)?
 
     private let disposableBag = DisposableBag()
     private var pictureInPictureController: Any?
@@ -55,10 +55,10 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
                 store.dispatch(.setCall(call))
             }
 
-            if let pendingPlayerLayer {
-                store.dispatch(.setPlayerLayer(pendingPlayerLayer.layer, callId: pendingPlayerLayer.callId))
+            if let pendingPlayerView {
+                store.dispatch(.setPlayerView(pendingPlayerView.view, callId: pendingPlayerView.callId))
             }
-            pendingPlayerLayer = nil
+            pendingPlayerView = nil
             self.store = store
             self.pictureInPictureController = PictureInPictureController(store: store)
 
@@ -101,19 +101,19 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
     /// Lets Picture in Picture show the layer of an HLS player for the call
     /// with `callId`.
     @MainActor
-    func setPlayerLayer(_ layer: AVPlayerLayer, callId: String) {
+    func setPlayerView(_ view: HLSPlayerView, callId: String) {
         guard let store else {
-            pendingPlayerLayer = (layer, callId)
+            pendingPlayerView = (view, callId)
             return
         }
-        store.dispatch(.setPlayerLayer(layer, callId: callId))
+        store.dispatch(.setPlayerView(view, callId: callId))
     }
 
     /// Clears the layer, unless Picture in Picture shows another one now.
     @MainActor
-    func removePlayerLayer(_ layer: AVPlayerLayer) {
-        if pendingPlayerLayer?.layer === layer { pendingPlayerLayer = nil }
-        store?.dispatch(.removePlayerLayer(layer))
+    func removePlayerView(_ view: HLSPlayerView) {
+        if pendingPlayerView?.view === view { pendingPlayerView = nil }
+        store?.dispatch(.removePlayerView(view))
     }
 
     /// Updates the ViewFactory instance the will be used by Picture-in-Picture to create UI components.

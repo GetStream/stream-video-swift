@@ -19,10 +19,10 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
         var isActive: Bool
         var call: Call?
         var sourceView: UIView?
-        /// The layer of the HLS player that Picture-in-Picture can show.
-        var playerLayer: AVPlayerLayer?
-        /// The id of the call that the player layer shows.
-        var playerLayerCallId: String?
+        /// The view of the HLS player that Picture-in-Picture can show.
+        var playerView: HLSPlayerView?
+        /// The id of the call that the player view shows.
+        var playerViewCallId: String?
         var viewFactory: PictureInPictureViewFactory
         var content: PictureInPictureContent
         var preferredContentSize: CGSize
@@ -49,10 +49,10 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
         case setCall(Call?)
         /// Sets the source view for Picture-in-Picture.
         case setSourceView(UIView?)
-        /// Sets the layer of the HLS player and the id of its call.
-        case setPlayerLayer(AVPlayerLayer, callId: String)
-        /// Clears the layer of the HLS player, if the state still holds it.
-        case removePlayerLayer(AVPlayerLayer)
+        /// Sets the view of the HLS player and the id of its call.
+        case setPlayerView(HLSPlayerView, callId: String)
+        /// Clears the view of the HLS player, if the state still holds it.
+        case removePlayerView(HLSPlayerView)
         /// Updates the view factory for creating content.
         case setViewFactory(PictureInPictureViewFactory)
         /// Changes the current content being displayed.
@@ -92,13 +92,13 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
                 updatedState.call = value
             case let .setSourceView(value):
                 updatedState.sourceView = value
-            case let .setPlayerLayer(value, callId):
-                updatedState.playerLayer = value
-                updatedState.playerLayerCallId = callId
-            case let .removePlayerLayer(value):
-                if updatedState.playerLayer === value {
-                    updatedState.playerLayer = nil
-                    updatedState.playerLayerCallId = nil
+            case let .setPlayerView(value, callId):
+                updatedState.playerView = value
+                updatedState.playerViewCallId = callId
+            case let .removePlayerView(value):
+                if updatedState.playerView === value {
+                    updatedState.playerView = nil
+                    updatedState.playerViewCallId = nil
                 }
             case let .setViewFactory(value):
                 updatedState.viewFactory = value

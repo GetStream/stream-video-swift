@@ -64,12 +64,12 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
     func test_hlsCall_playerLayerOfTheCall_controllerShowsThePlayerLayer() async {
         let call = makeHLSCall()
         let configured = await makeConfiguredSubject(callFirst: true, call: call)
-        let layer = AVPlayerLayer()
+        let view = HLSPlayerView()
 
-        configured.store.dispatch(.setPlayerLayer(layer, callId: call.cId))
+        configured.store.dispatch(.setPlayerView(view, callId: call.cId))
 
         await fulfilmentInMainActor {
-            configured.factory.latestContentSource?.playerLayer === layer
+            configured.factory.latestContentSource?.playerLayer === view.playerLayer
         }
         withExtendedLifetime(configured.subject) {}
     }
@@ -83,12 +83,12 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
     func test_hlsCall_playerLayerAfterTheVideoCall_newControllerIsCreatedForThePlayerLayer() async {
         let call = makeHLSCall()
         let configured = await makeConfiguredSubject(callFirst: true, call: call)
-        let layer = AVPlayerLayer()
+        let view = HLSPlayerView()
 
-        configured.store.dispatch(.setPlayerLayer(layer, callId: call.cId))
+        configured.store.dispatch(.setPlayerView(view, callId: call.cId))
 
         await fulfilmentInMainActor { configured.factory.controllers.count == 2 }
-        XCTAssertTrue(configured.factory.contentSources.last?.playerLayer === layer)
+        XCTAssertTrue(configured.factory.contentSources.last?.playerLayer === view.playerLayer)
         withExtendedLifetime(configured.subject) {}
     }
 
@@ -96,11 +96,11 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
     func test_hlsCall_playerLayerRemoved_newControllerIsCreatedForTheVideoCall() async {
         let call = makeHLSCall()
         let configured = await makeConfiguredSubject(callFirst: true, call: call)
-        let layer = AVPlayerLayer()
-        configured.store.dispatch(.setPlayerLayer(layer, callId: call.cId))
+        let view = HLSPlayerView()
+        configured.store.dispatch(.setPlayerView(view, callId: call.cId))
         await fulfilmentInMainActor { configured.factory.controllers.count == 2 }
 
-        configured.store.dispatch(.removePlayerLayer(layer))
+        configured.store.dispatch(.removePlayerView(view))
 
         await fulfilmentInMainActor { configured.factory.controllers.count == 3 }
         XCTAssertNotNil(configured.factory.contentSources.last?.activeVideoCallSourceView)
@@ -163,7 +163,7 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
         line: UInt = #line
     ) async {
         let marker = UIView()
-        configured.store.dispatch(.setPlayerLayer(AVPlayerLayer(), callId: callId))
+        configured.store.dispatch(.setPlayerView(HLSPlayerView(), callId: callId))
         configured.store.dispatch(.setSourceView(marker))
 
         await fulfilmentInMainActor(filePath: file, line: line) {

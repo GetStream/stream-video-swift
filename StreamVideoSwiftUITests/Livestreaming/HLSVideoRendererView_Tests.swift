@@ -269,79 +269,76 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
 
         subject.attach(to: view)
 
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer === self.view.playerLayer }
-        XCTAssertEqual(adapter.store?.state.playerLayerCallId, call.cId)
+        await fulfilmentInMainActor { adapter.store?.state.playerView === self.view }
+        XCTAssertEqual(adapter.store?.state.playerViewCallId, call.cId)
     }
 
     func test_playbackTypeReturnsToWebRTC_clearsTheLayer() async {
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)
         subject.attach(to: view)
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
 
         call.state.playbackType = .webRTC
 
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
     }
 
     func test_playerRequestReturnsNoPlayer_clearsTheLayer() async {
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)
         subject.attach(to: view)
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
         // A controller that lost its call has no player to give.
         call.callController.call = nil
 
         call.state.playbackType = .hls(URL(string: "https://example.com/other.m3u8")!)
 
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
     }
 
     func test_dismantle_clearsTheLayer() async {
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)
         subject.attach(to: view)
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
 
         subject.dismantle()
 
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
     }
 
-    func test_dismantle_viewAlreadyReleased_clearsTheLayer() async {
+    func test_dismantle_callerDroppedTheView_clearsTheView() async {
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)
-        var released: HLSPlayerView? = HLSPlayerView()
-        // A weak reference that the test never writes to.
-        let isReleased = { [weak released] in released == nil }
-        subject.attach(to: released!)
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
+        var dropped: HLSPlayerView? = HLSPlayerView()
+        subject.attach(to: dropped!)
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
 
-        released = nil
-        XCTAssertTrue(isReleased())
+        dropped = nil
         subject.dismantle()
 
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
     }
 
     func test_updateCall_anotherCall_clearsTheLayerOfTheOldCall() async {
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)
         subject.attach(to: view)
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
 
         subject.update(call: MockCall())
 
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer == nil }
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
     }
 
     func test_dismantle_anotherLayerIsRegistered_leavesItAlone() async {
         let adapter = await injectAdapter()
         call.state.playbackType = .hls(url)
         subject.attach(to: view)
-        await fulfilmentInMainActor { adapter.store?.state.playerLayer != nil }
-        let other = AVPlayerLayer()
-        adapter.store?.dispatch(.setPlayerLayer(other, callId: call.cId))
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
+        let other = HLSPlayerView()
+        adapter.store?.dispatch(.setPlayerView(other, callId: call.cId))
 
         subject.dismantle()
         // The store applies the actions in order, so the marker shows that it
@@ -350,7 +347,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         adapter.store?.dispatch(.setSourceView(marker))
         await fulfilmentInMainActor { adapter.store?.state.sourceView === marker }
 
-        XCTAssertTrue(adapter.store?.state.playerLayer === other)
+        XCTAssertTrue(adapter.store?.state.playerView === other)
     }
 
     // MARK: - Private Helpers

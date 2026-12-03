@@ -90,7 +90,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
         subject.player = player
         mockAppStateAdapter.stubbedState = .background
 
-        activatePictureInPicture(of: subject.playerLayer, in: store)
+        activatePictureInPicture(of: subject, in: store)
 
         await fulfilmentInMainActor { self.layerPlayer === self.player }
     }
@@ -99,7 +99,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
         let store = await injectPictureInPictureStore()
         subject.player = player
         mockAppStateAdapter.stubbedState = .background
-        activatePictureInPicture(of: subject.playerLayer, in: store)
+        activatePictureInPicture(of: subject, in: store)
         await fulfilmentInMainActor { self.layerPlayer === self.player }
 
         store.dispatch(.setActive(false))
@@ -121,7 +121,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
         subject.player = player
 
         await activatePictureInPictureAndWaitForTheView(
-            of: HLSPlayerView().playerLayer,
+            of: HLSPlayerView(),
             in: store
         )
         mockAppStateAdapter.stubbedState = .background
@@ -134,7 +134,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
         subject.player = player
 
         await activatePictureInPictureAndWaitForTheView(
-            of: subject.playerLayer,
+            of: subject,
             callId: "other:call",
             in: store
         )
@@ -146,13 +146,12 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
     // MARK: - Private Helpers
 
     private func activatePictureInPicture(
-        of layer: AVPlayerLayer?,
+        of view: HLSPlayerView,
         callId: String? = nil,
         in store: PictureInPictureStore
     ) {
-        guard let layer else { return XCTFail("The view has no player layer.") }
         store.dispatch(.setCall(call))
-        store.dispatch(.setPlayerLayer(layer, callId: callId ?? call.cId))
+        store.dispatch(.setPlayerView(view, callId: callId ?? call.cId))
         store.dispatch(.setActive(true))
     }
 
@@ -160,7 +159,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// The store sends a change to the subscribers in order, and each one
     /// hops to the main queue. This delivery then comes after the view's.
     private func activatePictureInPictureAndWaitForTheView(
-        of layer: AVPlayerLayer?,
+        of view: HLSPlayerView,
         callId: String? = nil,
         in store: PictureInPictureStore
     ) async {
@@ -168,7 +167,7 @@ final class HLSPlayerView_Tests: StreamVideoTestCase, @unchecked Sendable {
         let observer = store.publisher(for: \.isActive)
             .filter { $0 }
             .sink { _ in delivered.fulfill() }
-        activatePictureInPicture(of: layer, callId: callId, in: store)
+        activatePictureInPicture(of: view, callId: callId, in: store)
         await fulfillment(of: [delivered], timeout: defaultTimeout)
         observer.cancel()
     }

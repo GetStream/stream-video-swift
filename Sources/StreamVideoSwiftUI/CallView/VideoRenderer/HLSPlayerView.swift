@@ -86,8 +86,8 @@ final class HLSPlayerView: UIView {
             .publisher(for: \.self)
             .map { [weak self] state in
                 state.isActive
-                    && state.playerLayer === self?.playerLayer
-                    && state.playerLayerCallId == state.call?.cId
+                    && state.playerView === self
+                    && state.playerViewCallId == state.call?.cId
             }
             .removeDuplicates()
             .sink { [weak self] in

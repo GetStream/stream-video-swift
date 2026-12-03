@@ -96,8 +96,8 @@ final class PictureInPictureController: @unchecked Sendable {
                 .publisher(for: \.self)
                 .map {
                     (
-                        $0.playerLayer.map(ObjectIdentifier.init),
-                        $0.playerLayerCallId,
+                        $0.playerView.map(ObjectIdentifier.init),
+                        $0.playerViewCallId,
                         $0.isActive
                     )
                 }
@@ -158,8 +158,8 @@ final class PictureInPictureController: @unchecked Sendable {
         contentViewController.loadViewIfNeeded()
 
         // The system shows the player layer of the HLS renderer.
-        let hlsPlayerLayer = store.state.playerLayerCallId == call.cId
-            ? store.state.playerLayer
+        let hlsPlayerLayer = store.state.playerViewCallId == call.cId
+            ? store.state.playerView?.playerLayer
             : nil
         let contentSource = hlsPlayerLayer.map {
             AVPictureInPictureController.ContentSource(playerLayer: $0)

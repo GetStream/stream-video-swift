@@ -26,9 +26,9 @@ extension HLSVideoRendererView {
         /// The latest request for the player. A result that comes after
         /// another change is dropped.
         private var playerRequest: Task<Void, Never>?
-        /// The layer registered with Picture in Picture. The view can be gone
-        /// before the teardown runs, so the coordinator keeps the layer.
-        private var registeredLayer: AVPlayerLayer?
+        /// The view registered with Picture in Picture. The view can be gone
+        /// before the teardown runs, so the coordinator keeps it.
+        private var registeredView: HLSPlayerView?
 
         init(call: Call) {
             self.call = call
@@ -42,7 +42,7 @@ extension HLSVideoRendererView {
         /// Follows `call` when the view is given another one.
         func update(call newCall: Call) {
             guard newCall !== call else { return }
-            unregisterPlayerLayer()
+            unregisterPlayerView()
             call = newCall
             clear()
             observePlaybackType()
@@ -50,7 +50,7 @@ extension HLSVideoRendererView {
 
         func dismantle() {
             playbackTypeObserver = nil
-            unregisterPlayerLayer()
+            unregisterPlayerView()
             clear()
         }
 
@@ -81,7 +81,7 @@ extension HLSVideoRendererView {
             // goes empty. Leaving HLS, or the live, clears it at once.
             guard case .hls = playbackType, isLive else {
                 view?.player = nil
-                unregisterPlayerLayer()
+                unregisterPlayerView()
                 return
             }
             // A call change during the request must not move the layer.
@@ -91,25 +91,25 @@ extension HLSVideoRendererView {
                 guard !Task.isCancelled else { return }
                 self?.view?.player = player
                 if player != nil {
-                    self?.registerPlayerLayer(callId: call.cId)
+                    self?.registerPlayerView(callId: call.cId)
                 } else {
-                    self?.unregisterPlayerLayer()
+                    self?.unregisterPlayerView()
                 }
             }
         }
 
-        /// Lets Picture in Picture show the layer for the call of this view.
-        private func registerPlayerLayer(callId: String) {
-            guard let layer = view?.playerLayer else { return }
-            registeredLayer = layer
-            pictureInPictureAdapter.setPlayerLayer(layer, callId: callId)
+        /// Lets Picture in Picture show the view for the call of this view.
+        private func registerPlayerView(callId: String) {
+            guard let view else { return }
+            registeredView = view
+            pictureInPictureAdapter.setPlayerView(view, callId: callId)
         }
 
-        /// Clears the layer, unless Picture in Picture shows another one now.
-        private func unregisterPlayerLayer() {
-            guard let layer = registeredLayer else { return }
-            registeredLayer = nil
-            pictureInPictureAdapter.removePlayerLayer(layer)
+        /// Clears the view, unless Picture in Picture shows another one now.
+        private func unregisterPlayerView() {
+            guard let view = registeredView else { return }
+            registeredView = nil
+            pictureInPictureAdapter.removePlayerView(view)
         }
 
         private func clear() {

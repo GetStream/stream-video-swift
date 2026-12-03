@@ -37,22 +37,22 @@ final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable 
     // MARK: - Player layer
 
     @MainActor
-    func test_setPlayerLayer_beforeTheStoreExists_reachesTheStore() async {
-        let layer = AVPlayerLayer()
+    func test_setPlayerView_beforeTheStoreExists_reachesTheStore() async {
+        let view = HLSPlayerView()
 
         // The store is created a moment after the adapter.
-        subject.setPlayerLayer(layer, callId: "call-1")
+        subject.setPlayerView(view, callId: "call-1")
 
-        await fulfilmentInMainActor { self.subject.store?.state.playerLayer === layer }
-        XCTAssertEqual(subject.store?.state.playerLayerCallId, "call-1")
+        await fulfilmentInMainActor { self.subject.store?.state.playerView === view }
+        XCTAssertEqual(subject.store?.state.playerViewCallId, "call-1")
     }
 
     @MainActor
-    func test_removePlayerLayer_beforeTheStoreExists_keepsTheStoreEmpty() async {
-        let layer = AVPlayerLayer()
-        subject.setPlayerLayer(layer, callId: "call-1")
+    func test_removePlayerView_beforeTheStoreExists_keepsTheStoreEmpty() async {
+        let view = HLSPlayerView()
+        subject.setPlayerView(view, callId: "call-1")
 
-        subject.removePlayerLayer(layer)
+        subject.removePlayerView(view)
 
         await fulfilmentInMainActor { self.subject.store != nil }
         // The store applies the actions in order, so the marker shows that it
@@ -60,17 +60,17 @@ final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable 
         let marker = UIView()
         subject.store?.dispatch(.setSourceView(marker))
         await fulfilmentInMainActor { self.subject.store?.state.sourceView === marker }
-        XCTAssertNil(subject.store?.state.playerLayer)
+        XCTAssertNil(subject.store?.state.playerView)
     }
 
     @MainActor
-    func test_setPlayerLayer_afterTheStoreExists_reachesTheStore() async {
-        let layer = AVPlayerLayer()
+    func test_setPlayerView_afterTheStoreExists_reachesTheStore() async {
+        let view = HLSPlayerView()
         await fulfilmentInMainActor { self.subject.store != nil }
 
-        subject.setPlayerLayer(layer, callId: "call-1")
+        subject.setPlayerView(view, callId: "call-1")
 
-        await fulfilmentInMainActor { self.subject.store?.state.playerLayer === layer }
+        await fulfilmentInMainActor { self.subject.store?.state.playerView === view }
     }
 
     // MARK: - SourceView updated
