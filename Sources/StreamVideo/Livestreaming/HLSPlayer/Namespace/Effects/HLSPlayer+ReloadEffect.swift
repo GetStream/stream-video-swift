@@ -80,14 +80,15 @@ extension HLSPlayer.Namespace {
         private func observeFailedToPlayToEnd() {
             NotificationCenter.default
                 .publisher(for: .AVPlayerItemFailedToPlayToEndTime)
-                // The notification does not name a thread.
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] notification in
-                    guard let self else { return }
-                    nonisolated(unsafe) let notification = notification
-                    Task(disposableBag: disposableBag) { @MainActor [weak self] in
-                        self?.didFailToPlayToEnd(notification)
-                    }
+                // The notification is not Sendable and names no thread.
+                .map { notification in
+                    (
+                        item: (notification.object as? AVPlayerItem).map(ObjectIdentifier.init),
+                        error: notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+                    )
+                }
+                .sinkTask(storeIn: disposableBag) { @MainActor [weak self] in
+                    self?.didFailToPlayToEnd(item: $0.item, error: $0.error)
                 }
                 .store(in: disposableBag)
         }
@@ -99,14 +100,10 @@ extension HLSPlayer.Namespace {
         private func observeErrorLog() {
             NotificationCenter.default
                 .publisher(for: .AVPlayerItemNewErrorLogEntry)
-                // The notification does not name a thread.
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] notification in
-                    guard let self else { return }
-                    nonisolated(unsafe) let notification = notification
-                    Task(disposableBag: disposableBag) { @MainActor [weak self] in
-                        self?.didLogError(notification)
-                    }
+                // The notification is not Sendable and names no thread.
+                .map { ($0.object as? AVPlayerItem).map(ObjectIdentifier.init) }
+                .sinkTask(storeIn: disposableBag) { @MainActor [weak self] in
+                    self?.didLogError(item: $0)
                 }
                 .store(in: disposableBag)
         }
@@ -137,11 +134,10 @@ extension HLSPlayer.Namespace {
         }
 
         @MainActor
-        private func didFailToPlayToEnd(_ notification: Notification) {
+        private func didFailToPlayToEnd(item: ObjectIdentifier?, error: Error?) {
             guard
-                (notification.object as? AVPlayerItem) === backend.currentItem,
-                let error = notification
-                .userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error,
+                item == backend.currentItem.map(ObjectIdentifier.init),
+                let error,
                 HLSPlaybackError(error).isFatal
             else { return }
             log.warning("HLS playback failed and loading it again cannot fix it. Giving up.")
@@ -149,9 +145,9 @@ extension HLSPlayer.Namespace {
         }
 
         @MainActor
-        private func didLogError(_ notification: Notification) {
+        private func didLogError(item: ObjectIdentifier?) {
             guard
-                (notification.object as? AVPlayerItem) === backend.currentItem,
+                item == backend.currentItem.map(ObjectIdentifier.init),
                 backend.currentItem?.status == .unknown
             else { return }
             failIfLoggedErrorIsTerminal()
