@@ -8,9 +8,8 @@ extension HLSPlayer.Namespace {
 
     /// Plays, pauses, and seeks the `AVPlayer` for the commands of the player.
     ///
-    /// Apple does not document the threads that `AVPlayer` accepts, and
-    /// reports show crashes and rendering faults off the main thread. So the
-    /// middleware calls the player on the main actor.
+    /// `AVPlayer` is main-actor isolated in the SDK, so the middleware
+    /// calls it on the main actor.
     final class PlaybackMiddleware: Middleware<HLSPlayer.Namespace>, @unchecked Sendable {
 
         private let backend: HLSPlayerBackend
