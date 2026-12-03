@@ -248,7 +248,7 @@ final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(failure.nativeCode?.count, 128)
     }
 
-    func test_equality_comparesTheWholeChain() {
+    func test_equality_comparesTheValues() {
         let error = HLSPlaybackError(makeError(NSURLErrorDomain, -1100, underlying: makeError("CoreMediaErrorDomain", -12938)))
 
         XCTAssertEqual(
@@ -270,7 +270,43 @@ final class HLSPlaybackError_Tests: XCTestCase, @unchecked Sendable {
 
         XCTAssertEqual(error.code, "LOAD_TIMEOUT")
         XCTAssertNil(error.nativeCode)
+        XCTAssertEqual(error.reason, .network)
         XCTAssertFalse(error.isFatal)
+    }
+
+    // MARK: - reason
+
+    func test_reason_ofNetworkCodes_isNetwork() {
+        for code in [
+            "IO_UNSPECIFIED", "IO_NETWORK_CONNECTION_FAILED",
+            "IO_NETWORK_CONNECTION_TIMEOUT", "LOAD_TIMEOUT"
+        ] {
+            XCTAssertEqual(HLSPlaybackError(code: code).reason, .network, code)
+        }
+    }
+
+    func test_reason_ofSourceCodes_isSource() {
+        for code in [
+            "IO_BAD_HTTP_STATUS", "IO_FILE_NOT_FOUND",
+            "PARSING_CONTAINER_MALFORMED", "PARSING_MANIFEST_MALFORMED"
+        ] {
+            XCTAssertEqual(HLSPlaybackError(code: code).reason, .source, code)
+        }
+    }
+
+    func test_reason_ofDecoderCodes_isDecoder() {
+        for code in [
+            "DECODING_FAILED", "DECODING_FORMAT_EXCEEDS_CAPABILITIES",
+            "DECODING_FORMAT_UNSUPPORTED"
+        ] {
+            XCTAssertEqual(HLSPlaybackError(code: code).reason, .decoder, code)
+        }
+    }
+
+    func test_reason_ofAnyOtherCode_isOther() {
+        for code in ["UNSPECIFIED", "x"] {
+            XCTAssertEqual(HLSPlaybackError(code: code).reason, .other, code)
+        }
     }
 
     // MARK: - the latest error log entry

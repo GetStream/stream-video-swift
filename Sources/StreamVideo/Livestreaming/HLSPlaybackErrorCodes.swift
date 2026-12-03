@@ -85,4 +85,23 @@ final class HLSPlaybackErrorCodes {
         let domain = domain == "NSOSStatusErrorDomain" ? "CoreMediaErrorDomain" : domain
         return Self.known[domain]?[code]
     }
+
+    /// The kind of failure of a readable code. It mirrors the mapping of the
+    /// Android SDK, for the names that iOS produces. `LOAD_TIMEOUT` is our
+    /// own code for a stream that did not load.
+    func reason(for code: String) -> HLSPlaybackError.Reason {
+        switch code {
+        case "IO_UNSPECIFIED", "IO_NETWORK_CONNECTION_FAILED",
+             "IO_NETWORK_CONNECTION_TIMEOUT", Self.loadTimeout:
+            return .network
+        case "IO_BAD_HTTP_STATUS", "IO_FILE_NOT_FOUND",
+             "PARSING_CONTAINER_MALFORMED", "PARSING_MANIFEST_MALFORMED":
+            return .source
+        case "DECODING_FAILED", "DECODING_FORMAT_EXCEEDS_CAPABILITIES",
+             "DECODING_FORMAT_UNSUPPORTED":
+            return .decoder
+        default:
+            return .other
+        }
+    }
 }

@@ -271,6 +271,15 @@ final class CallState_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.playbackType, .webRTC)
     }
 
+    // MARK: - hlsPlaybackState and hlsPlaybackError
+
+    func test_init_hlsPlaybackStateAndError_areNil() {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        XCTAssertNil(subject.hlsPlaybackState)
+        XCTAssertNil(subject.hlsPlaybackError)
+    }
+
     // MARK: - hlsStats
 
     func test_update_fromJoinCallResponseWithStatsToken_storesTheTokenAndTheDefaultInterval() {

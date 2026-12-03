@@ -25,6 +25,8 @@ final class HLSStateAdapter: Sendable {
     @MainActor private var url: URL?
     @MainActor private var observers: [AnyCancellable] = []
     private let disposableBag = DisposableBag()
+    @MainActor private var playerObservers: [AnyCancellable] = []
+    @MainActor private weak var callState: CallState?
 
     /// - Parameter makePlayer: Builds the player for a playlist URL.
     init(
@@ -48,7 +50,8 @@ final class HLSStateAdapter: Sendable {
         return player(for: url, call: call)
     }
 
-    /// Stops and forgets the player.
+    /// Stops and forgets the player. The playback state and the playback
+    /// error of the call state clear.
     ///
     /// With stats reporting, the player stops after the final read of its
     /// item, a moment later. That read does not wait for the network.
@@ -59,6 +62,9 @@ final class HLSStateAdapter: Sendable {
         self.player = nil
         self.stats = nil
         url = nil
+        playerObservers = []
+        callState?.hlsPlaybackState = nil
+        callState?.hlsPlaybackError = nil
         guard let stats else {
             player?.invalidate()
             return
@@ -88,21 +94,47 @@ final class HLSStateAdapter: Sendable {
         let stats = call.callController.makeHLSStatsAdapter(player: player, call: call)
         if let stats {
             Task(disposableBag: disposableBag) { await stats.startReporting() }
-            // A player that fails ends the stats with an error.
+            // A player that fails ends the stats with an error. The stats
+            // record the failures that the item did not report. A failure
+            // with a native code is recorded already, and the load timeout
+            // is the default code of the end.
             let disposableBag = disposableBag
-            player.onFailure = { [weak stats] code in
-                let failureCode = code ?? HLSPlaybackErrorCodes.loadTimeout
+            player.onFailure = { [weak stats] error in
+                let failureCode = error.nativeCode == nil
+                    ? error.code
+                    : HLSPlaybackErrorCodes.loadTimeout
                 Task(disposableBag: disposableBag) {
                     await stats?.stopReporting(failureCode: failureCode)
                 }
             }
         }
+        callState = call.state
+        observePlaybackState(of: player)
         // A new player has rate 0. Nothing else starts it.
         player.play()
         self.player = player
         self.stats = stats
         self.url = url
         return player
+    }
+
+    /// The call state follows the player.
+    @MainActor
+    private func observePlaybackState(of player: HLSPlayer) {
+        playerObservers = [
+            player.playbackState.sink { [weak self] in self?.didChange(playbackState: $0) },
+            player.playbackError.sink { [weak self] in self?.didChange(playbackError: $0) }
+        ]
+    }
+
+    @MainActor
+    private func didChange(playbackState: HLSPlaybackState?) {
+        callState?.hlsPlaybackState = playbackState
+    }
+
+    @MainActor
+    private func didChange(playbackError: HLSPlaybackError?) {
+        callState?.hlsPlaybackError = playbackError
     }
 
     /// A change to WebRTC means the player has no use, and so does the end of
@@ -125,19 +157,19 @@ final class HLSStateAdapter: Sendable {
         ]
     }
 
-    private nonisolated func didChange(playbackType: PlaybackType, of call: Call?) {
-        MainActor.assumeIsolated {
-            switch playbackType {
-            case .webRTC:
-                releasePlayer()
-            case let .hls(url):
-                guard let call, player != nil else { return }
-                _ = player(for: url, call: call)
-            }
+    @MainActor
+    private func didChange(playbackType: PlaybackType, of call: Call?) {
+        switch playbackType {
+        case .webRTC:
+            releasePlayer()
+        case let .hls(url):
+            guard let call, player != nil else { return }
+            _ = player(for: url, call: call)
         }
     }
 
-    private nonisolated func didGoBackstage() {
-        MainActor.assumeIsolated { releasePlayer() }
+    @MainActor
+    private func didGoBackstage() {
+        releasePlayer()
     }
 }

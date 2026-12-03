@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Foundation
 
 extension HLSPlayer.Namespace {
@@ -46,7 +47,7 @@ extension HLSPlayer.Namespace {
 
             case .seekToLiveEdgeIfBehind:
                 guard !state.isPausedByUser else { return }
-                backend.seekToLiveEdgeIfBehind()
+                seek(to: backend.liveEdgeTargetIfBehind())
 
             case .pause:
                 backend.pause()
@@ -65,9 +66,35 @@ extension HLSPlayer.Namespace {
             // A player that already plays does not seek, because a seek
             // during playback would stall it.
             if backend.rate == 0 {
-                backend.seekToLiveEdge()
+                seek(to: backend.liveEdgeTarget())
             }
             backend.play()
+        }
+
+        /// Seeks to `target`, and tells the state when the seek starts and
+        /// ends. Does nothing without a target.
+        @MainActor
+        private func seek(to target: CMTime?) {
+            guard let target else { return }
+            dispatcher?.dispatch(.beginSeeking)
+            let disposableBag = disposableBag
+            // The seek can end on any thread.
+            backend.seek(to: target) { [weak self] in
+                guard let self else { return }
+                Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                    self?.didEndSeeking()
+                }
+            }
+        }
+
+        @MainActor
+        private func didEndSeeking() {
+            let timeControl = TimeControl(
+                status: backend.timeControlStatus,
+                reason: backend.reasonForWaitingToPlay,
+                hasItem: backend.currentItem != nil
+            )
+            dispatcher?.dispatch(.endSeeking(timeControl))
         }
     }
 }

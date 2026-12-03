@@ -6,12 +6,40 @@ import AVFoundation
 import Foundation
 
 /// An error that stopped the HLS playback of a call.
+/// ``CallState/hlsPlaybackError`` publishes it.
+///
+/// Branch on ``reason``.
 ///
 /// The values follow the innermost error that the SDK knows.
 /// `AVPlayerItem.error` is often a generic `AVFoundationErrorDomain` error,
 /// and the cause sits in `NSUnderlyingErrorKey`. The error is immutable: the
 /// inits set the values once.
-final class HLSPlaybackError: Equatable, Sendable {
+public final class HLSPlaybackError: Equatable, Sendable {
+
+    /// The kind of failure.
+    public struct Reason: Equatable, Sendable {
+        /// The playlist or a segment could not be loaded over the network.
+        public static let network: Self = .init(rawValue: "network")
+        /// The playlist or the segments are unavailable or invalid, for
+        /// example an HTTP error status or a malformed playlist.
+        public static let source: Self = .init(rawValue: "source")
+        /// The device could not decode or play the media.
+        public static let decoder: Self = .init(rawValue: "decoder")
+        /// Any other failure.
+        public static let other: Self = .init(rawValue: "other")
+
+        /// The name of the reason.
+        public let rawValue: String
+
+        init(rawValue: String) {
+            self.rawValue = rawValue
+        }
+    }
+
+    /// What kind of failure stopped playback. It follows the code, like the
+    /// Android SDK maps the codes of ExoPlayer. `LOAD_TIMEOUT` is our own
+    /// code for a stream that did not load.
+    public let reason: Reason
 
     /// The readable name of the error. It is the name that Android's
     /// ExoPlayer gives to the same failure, without the `ERROR_CODE_`
@@ -19,8 +47,9 @@ final class HLSPlaybackError: Equatable, Sendable {
     /// name of an error that the SDK does not know.
     let code: String
 
-    /// The code of the innermost error, as `"<domain> <code>"`, up to 128
-    /// characters. It is `nil` for a failure that the SDK found itself.
+    /// The code of the innermost AVFoundation error, as
+    /// `"<domain> <code>"`, up to 128 characters. It is `nil` for a failure
+    /// that the SDK found itself.
     let nativeCode: String?
 
     /// Whether loading the stream again cannot fix the error. One known
@@ -38,7 +67,9 @@ final class HLSPlaybackError: Equatable, Sendable {
             current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
         }
         let entries = chain.map { codes.entry(forDomain: $0.domain, code: $0.code) }
-        code = entries.reversed().lazy.compactMap { $0?.name }.first ?? "UNSPECIFIED"
+        let code = entries.reversed().lazy.compactMap { $0?.name }.first ?? "UNSPECIFIED"
+        self.code = code
+        reason = codes.reason(for: code)
         nativeCode = chain.last.map { String("\($0.domain) \($0.code)".prefix(128)) }
         isFatal = entries.contains { $0?.isTerminal == true }
     }
@@ -48,6 +79,7 @@ final class HLSPlaybackError: Equatable, Sendable {
     /// again is not ruled out.
     init(code: String) {
         self.code = code
+        reason = HLSPlaybackErrorCodes().reason(for: code)
         nativeCode = nil
         isFatal = false
     }
@@ -60,7 +92,7 @@ final class HLSPlaybackError: Equatable, Sendable {
         self.init(NSError(domain: event.errorDomain, code: event.errorStatusCode))
     }
 
-    static func == (lhs: HLSPlaybackError, rhs: HLSPlaybackError) -> Bool {
+    public static func == (lhs: HLSPlaybackError, rhs: HLSPlaybackError) -> Bool {
         lhs.code == rhs.code
             && lhs.nativeCode == rhs.nativeCode
             && lhs.isFatal == rhs.isFatal

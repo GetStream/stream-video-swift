@@ -34,7 +34,22 @@ extension HLSPlayer.Namespace {
         /// The stream is ready to play.
         case didBecomeReady
 
+        /// A failure that loading again may fix.
+        case didRecordFailure(HLSPlaybackError)
+
         /// The player stops the attempts to load the stream.
-        case fail(with: String?)
+        case fail(with: HLSPlaybackError)
+
+        /// The time control of the player changed.
+        case didChangeTimeControl(TimeControl)
+
+        /// The stream played to its end.
+        case didEnd
+
+        /// A live-edge seek started.
+        case beginSeeking
+
+        /// A live-edge seek ended. The time control is the one at its end.
+        case endSeeking(TimeControl)
     }
 }

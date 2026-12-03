@@ -38,8 +38,8 @@ final class HLSPlayerHarness: @unchecked Sendable {
         set { backend[keyPath: keyPath] = newValue }
     }
 
-    func simulate(_ status: AVPlayer.TimeControlStatus) {
-        backend.simulate(status)
+    func simulate(_ status: AVPlayer.TimeControlStatus, reason: AVPlayer.WaitingReason? = nil) {
+        backend.simulate(status, reason: reason)
     }
 
     /// Waits until the player is idle: a round of the store and of the main

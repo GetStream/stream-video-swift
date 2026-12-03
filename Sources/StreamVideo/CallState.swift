@@ -111,6 +111,18 @@ public class CallState: ObservableObject {
     /// actor.
     @Published public internal(set) var playbackType: PlaybackType = .webRTC
 
+    /// What the HLS player of the call is doing. It is `nil` unless
+    /// ``playbackType`` is ``PlaybackType/hls(_:)``, until the player reports
+    /// its first state, and while ``hlsPlaybackError`` is set.
+    ///
+    /// The SDK does not leave the call on a failure.
+    @Published public internal(set) var hlsPlaybackState: HLSPlaybackState?
+
+    /// The error that stopped HLS playback. It is `nil` unless
+    /// ``playbackType`` is ``PlaybackType/hls(_:)``. It clears when playback
+    /// resumes.
+    @Published public internal(set) var hlsPlaybackError: HLSPlaybackError?
+
     /// Indicates whether the current user is speaking while their microphone is muted.
     ///
     /// This is a local signal derived from the active WebRTC audio device.

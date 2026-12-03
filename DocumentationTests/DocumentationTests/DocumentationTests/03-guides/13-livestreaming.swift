@@ -55,6 +55,28 @@ private func content() {
     }
 
     container {
+        struct HLSPlaybackStateView: View {
+            let call: Call
+            @ObservedObject var state: CallState
+
+            var body: some View {
+                ZStack {
+                    HLSVideoRendererView(call: call)
+                    if state.hlsPlaybackState == .buffering {
+                        ProgressView()
+                    }
+                    if let error = state.hlsPlaybackError {
+                        VStack {
+                            Text("The stream stopped: \(error.reason.rawValue)")
+                            Button("Leave") { call.leave() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    container {
         struct CustomHLSView: View {
             let call: Call
             @ObservedObject var state: CallState

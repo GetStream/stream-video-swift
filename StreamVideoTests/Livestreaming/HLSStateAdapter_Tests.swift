@@ -289,6 +289,109 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(made.players.first?.player.isMuted, true)
     }
 
+    // MARK: - playback state
+
+    func test_player_publishesThePlaybackStateOfThePlayerToTheCallState() async {
+        call.state.playbackType = .hls(url)
+        _ = subject.player(for: call)
+
+        await dispatch(.didChangeTimeControl(playing))
+        await dispatch(.didChangeTimeControl(buffering))
+
+        XCTAssertEqual(call.state.hlsPlaybackState, .buffering)
+    }
+
+    func test_player_publishesThePlaybackErrorOfThePlayerToTheCallState() async {
+        call.state.playbackType = .hls(url)
+        _ = subject.player(for: call)
+        let error = HLSPlaybackError(NSError(domain: "CoreMediaErrorDomain", code: -12938))
+
+        await dispatch(.fail(with: error))
+
+        XCTAssertEqual(call.state.hlsPlaybackError, error)
+        XCTAssertEqual(call.state.hlsPlaybackError?.reason, .source)
+    }
+
+    func test_releasePlayer_clearsThePlaybackStateAndError() async {
+        call.state.playbackType = .hls(url)
+        _ = subject.player(for: call)
+        await dispatch(.didChangeTimeControl(playing))
+        await dispatch(.fail(with: HLSPlaybackError(code: "UNSPECIFIED")))
+
+        subject.releasePlayer()
+
+        XCTAssertNil(call.state.hlsPlaybackState)
+        XCTAssertNil(call.state.hlsPlaybackError)
+    }
+
+    func test_releasePlayer_stopsFollowingThePlayer() async {
+        call.state.playbackType = .hls(url)
+        _ = subject.player(for: call)
+        let player = made.players[0]
+        subject.releasePlayer()
+
+        try? await player.player.store.dispatch(.didChangeTimeControl(playing)).result()
+        await player.settle()
+
+        XCTAssertNil(call.state.hlsPlaybackState)
+    }
+
+    func test_playbackTypeBecomesWebRTC_clearsThePlaybackStateAndError() async {
+        call.state.playbackType = .hls(url)
+        _ = subject.player(for: call)
+        await dispatch(.didChangeTimeControl(playing))
+        await dispatch(.fail(with: HLSPlaybackError(code: "UNSPECIFIED")))
+
+        call.state.playbackType = .webRTC
+
+        XCTAssertNil(call.state.hlsPlaybackState)
+        XCTAssertNil(call.state.hlsPlaybackError)
+    }
+
+    func test_backstageBecomesTrue_clearsThePlaybackStateAndError() async {
+        call.state.playbackType = .hls(url)
+        _ = subject.player(for: call)
+        await dispatch(.didChangeTimeControl(playing))
+        await dispatch(.fail(with: HLSPlaybackError(code: "UNSPECIFIED")))
+
+        call.state.backstage = true
+
+        XCTAssertNil(call.state.hlsPlaybackState)
+        XCTAssertNil(call.state.hlsPlaybackError)
+    }
+
+    func test_playlistURLChanged_clearsTheStateOfTheOldPlayer() async {
+        call.state.playbackType = .hls(url)
+        _ = subject.player(for: call)
+        await dispatch(.didChangeTimeControl(playing))
+
+        call.state.playbackType = .hls(otherURL)
+
+        XCTAssertNil(call.state.hlsPlaybackState)
+    }
+
+    func test_playerFails_publishesTheErrorAndKeepsTheStats() async {
+        makeStatsCall()
+        _ = subject.player(for: call)
+        await wait(for: 0.2)
+        let item = MockHLSPlayerItem(url: url)
+        setItem(item)
+        madeStatsPlayers.players[0].simulate(.playing)
+        await fulfillment { self.sentReports().count == 1 }
+
+        item.fail(with: NSError(
+            domain: "AVFoundationErrorDomain",
+            code: -11800,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: -16190)]
+        ))
+
+        await fulfillment { self.sentReports().count == 2 }
+        XCTAssertEqual(sentReports().last?.endReason, .error)
+        XCTAssertEqual(sentReports().last?.errorCode, "PARSING_MANIFEST_MALFORMED")
+        XCTAssertEqual(call.state.hlsPlaybackError?.code, "PARSING_MANIFEST_MALFORMED")
+        XCTAssertEqual(call.state.hlsPlaybackError?.nativeCode, "CoreMediaErrorDomain -16190")
+    }
+
     // MARK: - stats
 
     func test_player_withStats_sendsStartedWithoutAPlay() async throws {
@@ -401,7 +504,9 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         setItem(item)
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -12642))
 
-        made.players[0].player.onFailure?(nil)
+        made.players[0].player.onFailure?(
+            HLSPlaybackError(NSError(domain: "CoreMediaErrorDomain", code: -12642))
+        )
 
         await fulfillment { self.sentReports().count == 2 }
         XCTAssertEqual(sentReports().map(\.type), [.started, .ended])
@@ -581,7 +686,7 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
         madeStatsPlayers.players[0].simulate(.playing)
         await fulfillment { self.sentReports().count == 1 }
 
-        made.players[0].player.onFailure?(nil)
+        made.players[0].player.onFailure?(HLSPlaybackError(code: "UNSPECIFIED"))
         call.state.backstage = true
         await wait(for: 0.3)
 
@@ -635,6 +740,23 @@ final class HLSStateAdapter_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     /// Gives the call a join response and a session, so it reports playback.
+    private var playing: HLSPlayer.Namespace.TimeControl {
+        .init(status: .playing, reason: nil, hasItem: true)
+    }
+
+    private var buffering: HLSPlayer.Namespace.TimeControl {
+        .init(status: .waitingToPlayAtSpecifiedRate, reason: .toMinimizeStalls, hasItem: true)
+    }
+
+    /// Sends the action to the first player, and waits until its state, and
+    /// the state of the call, applied it.
+    private func dispatch(_ action: HLSPlayer.Namespace.Action) async {
+        try? await made.players[0].player.store.dispatch(action).result()
+        await made.players[0].settle()
+        // The state reaches the call state through the main queue.
+        await wait(for: 0.05)
+    }
+
     /// Gives the item to the HLS player, and to the player that the stats
     /// watch.
     private func setItem(_ item: AVPlayerItem?) {

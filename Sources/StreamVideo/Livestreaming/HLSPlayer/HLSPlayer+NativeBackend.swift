@@ -24,6 +24,14 @@ extension HLSPlayer {
         @MainActor
         var rate: Float { player?.rate ?? 0 }
 
+        var timeControlStatus: AVPlayer.TimeControlStatus {
+            player?.timeControlStatus ?? .paused
+        }
+
+        var reasonForWaitingToPlay: AVPlayer.WaitingReason? {
+            player?.reasonForWaitingToPlay
+        }
+
         @MainActor
         var itemStatusPublisher: AnyPublisher<AVPlayerItem.Status?, Never> {
             player?
@@ -80,7 +88,10 @@ extension HLSPlayer {
 
         func pause() { pauseNatively() }
 
-        func seek(to time: CMTime) { player?.seek(to: time) }
+        func seek(to time: CMTime, completion: @escaping @Sendable () -> Void) {
+            guard let player else { return completion() }
+            player.seek(to: time) { _ in completion() }
+        }
 
         func replaceCurrentItem(with item: AVPlayerItem?) {
             player?.replaceCurrentItem(with: item)

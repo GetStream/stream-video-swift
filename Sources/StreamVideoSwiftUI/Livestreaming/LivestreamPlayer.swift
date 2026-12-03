@@ -105,6 +105,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - showParticipantCount: Whether to show the count of participants. Defaults to `true`.
     ///   - joinPolicy: The policy dictating how users join the livestream. Defaults to `.auto`.
     ///   - showsLeaveCallButton: Whether to show a button to leave the call. Defaults to `false`.
+    ///     The button always shows while the player shows an error.
     ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
     ///     it joins. The backend may then send the viewer to HLS. Defaults to
     ///     `false`.
@@ -167,8 +168,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     public var body: some View {
         ZStack {
-            if livestreamState == .error {
+            if showsError {
                 errorView
+                livestreamControls
             } else if livestreamState == .joining {
                 loadingView
             } else if livestreamState == .backstage {
@@ -180,6 +182,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 livestreamControls
             }
         }
+        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
         .onChange(of: state.participants, perform: { newValue in
             if muted && (newValue.first(where: { $0.hasVideo && $0.track != nil }) != nil) {
                 muteLivestreamOnJoin()
@@ -318,12 +321,31 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     }
     
     // MARK: - Private
+
+    /// Whether the player shows the error view: the call failed, or HLS
+    /// playback failed.
+    private var showsError: Bool {
+        livestreamState == .error || state.hlsPlaybackError != nil
+    }
     
+    /// Whether the controls show. An error keeps them on, so a viewer in full
+    /// screen can leave.
+    private func showsControls(inFullScreen fullScreen: Bool) -> Bool {
+        controlsShown || !fullScreen || showsError
+    }
+
+    /// Whether the full-screen button shows. A viewer in full screen with an
+    /// error needs it to return.
+    private func showsFullScreenButton(inFullScreen fullScreen: Bool) -> Bool {
+        !showsError || fullScreen
+    }
+
     @ViewBuilder
     private var errorView: some View {
         Text(L10n.Call.Livestream.error)
             .multilineTextAlignment(.center)
             .foregroundColor(colors.livestreamText)
+            .padding()
     }
     
     @ViewBuilder
@@ -429,7 +451,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 }
             } : nil
         )
-        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
     }
 
     @ViewBuilder
@@ -467,34 +488,44 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 .padding()
             }
         }
-        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
     }
     
     @ViewBuilder
     private var livestreamControls: some View {
-        if controlsShown || !fullScreen {
+        if showsControls(inFullScreen: fullScreen) {
             VStack {
                 Spacer()
                 HStack(spacing: 8) {
-                    LiveIndicator()
-                    if showParticipantCount {
-                        LivestreamParticipantsView(
-                            participantsCount:
-                            Int(state.participantCount)
-                        )
+                    if !showsError {
+                        LiveIndicator()
+                        if showParticipantCount {
+                            LivestreamParticipantsView(
+                                participantsCount:
+                                Int(state.participantCount)
+                            )
+                        }
                     }
+
                     Spacer()
-                    LivestreamButton(
-                        imageName: !muted
-                            ? "speaker.wave.2.fill"
-                            : "speaker.slash.fill"
-                    ) {
-                        toggleAudioOutput()
+
+                    if !showsError {
+                        LivestreamButton(
+                            imageName: !muted
+                                ? "speaker.wave.2.fill"
+                                : "speaker.slash.fill"
+                        ) {
+                            toggleAudioOutput()
+                        }
                     }
-                    LivestreamButton(imageName: "viewfinder") {
-                        fullScreen.toggle()
+
+                    if showsFullScreenButton(inFullScreen: fullScreen) {
+                        LivestreamButton(imageName: "viewfinder") {
+                            fullScreen.toggle()
+                        }
                     }
-                    if showsLeaveCallButton {
+
+                    // An error leaves the viewer no other way out.
+                    if showsLeaveCallButton || showsError {
                         LivestreamButton(
                             imageName: "phone.down.fill"
                         ) {
@@ -509,9 +540,13 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 )
                 .foregroundColor(colors.livestreamCallControlsColor)
                 .overlay(
-                    LivestreamDurationView(
-                        duration: formatter.format(state.duration)
-                    )
+                    Group {
+                        if !showsError {
+                            LivestreamDurationView(
+                                duration: formatter.format(state.duration)
+                            )
+                        }
+                    }
                 )
             }
         }

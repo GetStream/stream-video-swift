@@ -34,6 +34,13 @@ final class MockHLSPlayerBackend: NSObject, HLSPlayerBackend, @unchecked Sendabl
     /// What the time control status reports. A change notifies the observers.
     @objc dynamic nonisolated(unsafe) var timeControlStatus: AVPlayer.TimeControlStatus = .paused
 
+    /// What the player reports as the reason to wait.
+    nonisolated(unsafe) var reasonForWaitingToPlay: AVPlayer.WaitingReason?
+
+    /// Whether a seek waits for ``finishOldestSeek()`` to complete.
+    nonisolated(unsafe) var holdsSeeks = false
+    private nonisolated(unsafe) var heldSeeks: [@Sendable () -> Void] = []
+
     /// Called when the player replaces its item.
     nonisolated(unsafe) var onReplaceCurrentItem: (@Sendable (AVPlayerItem?) -> Void)?
 
@@ -67,7 +74,20 @@ final class MockHLSPlayerBackend: NSObject, HLSPlayerBackend, @unchecked Sendabl
         rate = 0
     }
 
-    nonisolated func seek(to time: CMTime) { seekTimes.append(time) }
+    nonisolated func seek(to time: CMTime, completion: @escaping @Sendable () -> Void) {
+        seekTimes.append(time)
+        if holdsSeeks {
+            heldSeeks.append(completion)
+        } else {
+            completion()
+        }
+    }
+
+    /// Completes the oldest held seek.
+    nonisolated func finishOldestSeek() {
+        guard !heldSeeks.isEmpty else { return }
+        heldSeeks.removeFirst()()
+    }
 
     nonisolated func replaceCurrentItem(with item: AVPlayerItem?) {
         replacedItems.append(item)
@@ -76,7 +96,11 @@ final class MockHLSPlayerBackend: NSObject, HLSPlayerBackend, @unchecked Sendabl
     }
 
     /// Changes `timeControlStatus` the way the system does.
-    nonisolated func simulate(_ status: AVPlayer.TimeControlStatus) {
+    nonisolated func simulate(
+        _ status: AVPlayer.TimeControlStatus,
+        reason: AVPlayer.WaitingReason? = nil
+    ) {
+        reasonForWaitingToPlay = reason
         timeControlStatus = status
     }
 }
