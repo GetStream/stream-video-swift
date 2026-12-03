@@ -817,15 +817,27 @@ final class HLSPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(gaveUp.value, 1)
     }
 
-    func test_error_afterThePlay_keepsTheState() async {
+    func test_error_afterThePlay_clearsTheState() async {
         let (subject, item) = await makeFailablePlayer()
         subject.simulate(.playing)
         await fulfillment("The state is not playing.") { subject.player.store.state.playbackState == .playing }
 
         item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
+
+        await fulfillment("The state was not cleared.") { subject.player.store.state.playbackState == nil }
+    }
+
+    func test_error_pausedOrWaitingUpdates_doNotSetTheState() async {
+        let (subject, item) = await makeFailablePlayer()
+        item.fail(with: NSError(domain: "CoreMediaErrorDomain", code: -16190))
         await fulfillment("The error was not set.") { subject.player.store.state.playbackError != nil }
 
-        XCTAssertEqual(subject.player.store.state.playbackState, .playing)
+        subject.simulate(.paused)
+        subject.simulate(.waitingToPlayAtSpecifiedRate)
+        await subject.settle()
+
+        XCTAssertNil(subject.player.store.state.playbackState)
+        XCTAssertNotNil(subject.player.store.state.playbackError)
     }
 
     func test_error_ofARecoverableFailure_isNotSet() async {

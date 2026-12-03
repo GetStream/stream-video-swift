@@ -44,6 +44,7 @@ extension HLSPlayer.Namespace {
                 // stream played in between. The player tells the failure
                 // once, until the stream is ready.
                 updatedState.playbackError = error
+                updatedState.playbackState = nil
                 if updatedState.failure == nil {
                     updatedState.failure = error
                 }
@@ -82,7 +83,8 @@ extension HLSPlayer.Namespace {
         /// loading until it played, and buffering after. A player that is
         /// paused before its first play, and that the user did not pause, is
         /// loading too. The state keeps its value while the player has no
-        /// item to play, and while the stream has ended or a seek runs.
+        /// item to play, and while the stream has ended or a seek runs. After
+        /// a failure it stays `nil`, until the stream plays again.
         private func apply(_ timeControl: TimeControl, to state: inout State) {
             switch timeControl.status {
             case .playing:
@@ -92,13 +94,22 @@ extension HLSPlayer.Namespace {
                 state.playbackError = nil
                 state.playbackState = .playing
             case .paused:
-                guard timeControl.hasItem, !state.didEnd, !state.isSeeking else { return }
+                guard
+                    timeControl.hasItem,
+                    !state.didEnd,
+                    !state.isSeeking,
+                    state.playbackError == nil
+                else { return }
                 state.playbackState = state.hasPlayed || state.isPausedByUser
                     ? .paused
                     : .loading
             case .waitingToPlayAtSpecifiedRate:
                 // Like the stats collector, an empty player is not a wait.
-                guard timeControl.reason != .noItemToPlay, !state.isSeeking else { return }
+                guard
+                    timeControl.reason != .noItemToPlay,
+                    !state.isSeeking,
+                    state.playbackError == nil
+                else { return }
                 state.didEnd = false
                 state.playbackState = state.hasPlayed ? .buffering : .loading
             @unknown default:
