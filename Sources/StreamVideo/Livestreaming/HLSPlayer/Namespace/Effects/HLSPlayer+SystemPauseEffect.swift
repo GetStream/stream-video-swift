@@ -51,8 +51,9 @@ extension HLSPlayer.Namespace {
                 .map { _ in () }
             appBecameActive
                 .merge(with: interruptionEnded)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] in self?.didRequestResume() }
+                .sinkTask(storeIn: disposableBag) { @MainActor [weak self] in
+                    self?.didRequestResume()
+                }
                 .store(in: disposableBag)
         }
 
@@ -65,6 +66,7 @@ extension HLSPlayer.Namespace {
             return type == .ended && options?.contains(.shouldResume) == true
         }
 
+        @MainActor
         private func didRequestResume() {
             // The store decides whether the user paused the player, so a
             // pause that arrives in between is not undone. A player that

@@ -17,6 +17,7 @@ protocol HLSPlayerBackend: AnyObject {
     var currentItem: AVPlayerItem? { get }
 
     /// The playback rate. It is `0` while the player is paused.
+    @MainActor
     var rate: Float { get }
 
     /// Emits the status of the current item, and `nil` without an item.

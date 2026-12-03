@@ -21,9 +21,8 @@ extension HLSPlayer {
 
         var currentItem: AVPlayerItem? { player?.currentItem }
 
-        /// `rate` is main-actor isolated in some SDKs, and the backend reads it
-        /// from any thread, so it reads it through KVC.
-        var rate: Float { (player?.value(forKey: "rate") as? Float) ?? 0 }
+        @MainActor
+        var rate: Float { player?.rate ?? 0 }
 
         @MainActor
         var itemStatusPublisher: AnyPublisher<AVPlayerItem.Status?, Never> {
@@ -39,9 +38,10 @@ extension HLSPlayer {
                 .eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
         }
 
+        /// iOS 15 and earlier do not mirror the pause of Picture in Picture.
         @MainActor
         var userPausePublisher: AnyPublisher<Bool, Never> {
-            guard #available(iOS 15.0, *), let player else {
+            guard #available(iOS 16.0, *), let player else {
                 return Empty().eraseToAnyPublisher()
             }
             let reasonKey = AVPlayer.rateDidChangeReasonKey
