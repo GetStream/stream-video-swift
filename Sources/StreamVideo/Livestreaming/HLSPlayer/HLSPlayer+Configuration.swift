@@ -21,6 +21,9 @@ extension HLSPlayer {
         /// The longest wait before a failed stream is loaded again.
         let maxReloadDelay: TimeInterval
 
+        /// How long the fetch of the playlist of a load that hangs can take.
+        let playlistTimeout: TimeInterval
+
         /// How many times the player loads the same stream again before it
         /// fails. The count restarts when the stream is ready to play.
         let maxReloads: Int
@@ -32,12 +35,14 @@ extension HLSPlayer {
             loadTimeout: TimeInterval = 6,
             initialReloadDelay: TimeInterval = 1,
             maxReloadDelay: TimeInterval = 8,
+            playlistTimeout: TimeInterval = 5,
             maxReloads: Int = 10,
             makeItem: @escaping @Sendable (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) }
         ) {
             self.loadTimeout = loadTimeout
             self.initialReloadDelay = initialReloadDelay
             self.maxReloadDelay = maxReloadDelay
+            self.playlistTimeout = playlistTimeout
             self.maxReloads = maxReloads
             self.makeItem = makeItem
         }

@@ -221,7 +221,11 @@ extension HLSPlayer.Namespace {
             // stop, or a ready item cancels it.
             if backend.currentItem?.status == .unknown {
                 guard !failIfLoggedErrorIsTerminal() else { return }
-                if let failure = await playlistInspector.inspectPlaylist(at: url) {
+                let failure = await playlistInspector.inspectPlaylist(
+                    at: url,
+                    timeout: configuration.playlistTimeout
+                )
+                if let failure {
                     guard isCurrent(url) else { return }
                     log.warning("HLS playlist cannot play (\(failure.code)). Giving up.")
                     fail(with: failure.code)

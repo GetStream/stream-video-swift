@@ -15,14 +15,17 @@ final class HLSPlaylistInspector: Sendable {
     }
 
     /// Fetches the playlist.
+    /// - Parameters:
+    ///   - url: The URL of the playlist.
+    ///   - timeout: How long the fetch can take.
     /// - Returns: A failure with the code `PARSING_MANIFEST_MALFORMED` when
     ///   the playlist is empty or is not a playlist. Nil for any other
     ///   result, so the caller loads the stream again.
-    func inspectPlaylist(at url: URL) async -> HLSPlaybackError? {
+    func inspectPlaylist(at url: URL, timeout: TimeInterval) async -> HLSPlaybackError? {
         // A cancelled fetch throws too.
         guard
             let (data, response) = try? await session.data(
-                for: URLRequest(url: url, timeoutInterval: 5)
+                for: URLRequest(url: url, timeoutInterval: timeout)
             ),
             (response as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
