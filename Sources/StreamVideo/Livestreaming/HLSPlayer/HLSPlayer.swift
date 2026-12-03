@@ -6,27 +6,10 @@ import AVFoundation
 import Combine
 import Foundation
 
-/// The `AVPlayer` of an HLS call. ``Call/hlsPlayer()`` returns it.
+/// The `AVPlayer` of an HLS call.
 ///
-/// It behaves like `AVPlayer`, and it keeps a live stream at the live edge. A
-/// paused live stream falls behind, and its window can slide past the paused
-/// position. A stalled stream falls behind too. Call `play()` on the main
-/// thread, like on `AVPlayer`.
-///
-/// Unless you paused the player, it returns to the live edge when it is
-/// behind: when `play()` starts a stopped player, when playback recovers from
-/// a stall, and when the app returns to the foreground. A small drift does
-/// not cause a seek.
-///
-/// The SDK resumes the player after the system paused it, for example when
-/// the app returns to the foreground. It never resumes a player that you
-/// paused with `pause()`.
-///
-/// Only ``Call/hlsPlayer()`` returns a player that the SDK manages: it mutes
-/// with the audio output of the call, resumes after a system pause, and stops
-/// when the call leaves HLS. You cannot create a player yourself. The
-/// live-edge seek belongs to `play()` and to the cases above. Setting `rate`
-/// or calling `playImmediately(atRate:)` does not seek.
+/// It behaves like `AVPlayer` and stays near the live edge of the stream.
+/// Get it from ``Call/hlsPlayer()``. Do not create it yourself.
 public final class HLSPlayer: AVPlayer, @unchecked Sendable {
 
     /// Called once when the player fails to load the stream: the error cannot
