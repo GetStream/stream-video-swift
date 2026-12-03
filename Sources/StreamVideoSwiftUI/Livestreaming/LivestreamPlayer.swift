@@ -495,12 +495,14 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             VStack {
                 Spacer()
                 HStack(spacing: 8) {
-                    LiveIndicator()
-                    if showParticipantCount {
-                        LivestreamParticipantsView(
-                            participantsCount:
-                            Int(state.participantCount)
-                        )
+                    if !showsError {
+                        LiveIndicator()
+                        if showParticipantCount {
+                            LivestreamParticipantsView(
+                                participantsCount:
+                                Int(state.participantCount)
+                            )
+                        }
                     }
 
                     Spacer()
@@ -536,9 +538,13 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 )
                 .foregroundColor(colors.livestreamCallControlsColor)
                 .overlay(
-                    LivestreamDurationView(
-                        duration: formatter.format(state.duration)
-                    )
+                    Group {
+                        if !showsError {
+                            LivestreamDurationView(
+                                duration: formatter.format(state.duration)
+                            )
+                        }
+                    }
                 )
             }
         }
