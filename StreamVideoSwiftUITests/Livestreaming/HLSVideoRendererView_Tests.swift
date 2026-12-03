@@ -18,6 +18,7 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
     private lazy var call: MockCall! = makeCall()
     private lazy var view: HLSPlayerView! = .init()
     private lazy var subject: HLSVideoRendererView.Coordinator! = .init(call: call)
+    private var previousAdapter: StreamPictureInPictureAdapter?
 
     override func setUp() async throws {
         try await super.setUp()
@@ -30,6 +31,9 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         mockAppState = nil
         subject = nil
         view = nil
+        if let previousAdapter {
+            InjectedValues[\.pictureInPictureAdapter] = previousAdapter
+        }
         call = nil
         made.players = []
         try await super.tearDown()
@@ -81,6 +85,22 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
 
         call.state.playbackType = .hls(URL(string: "https://example.com/other.m3u8")!)
 
+        await fulfilmentInMainActor {
+            self.made.players.count == 2 && self.view.player === self.made.players[1].player
+        }
+    }
+
+    func test_playlistURLChanges_keepsTheOldPlayerOnTheViewUntilTheNewOneIsShown() async {
+        call.state.playbackType = .hls(url)
+        subject.attach(to: view)
+        await fulfilmentInMainActor { self.view.player != nil }
+        let oldPlayer = view.player
+
+        call.state.playbackType = .hls(URL(string: "https://example.com/other.m3u8")!)
+
+        // The view keeps a player, so an active Picture-in-Picture layer
+        // never goes empty in between.
+        XCTAssertTrue(view.player === oldPlayer)
         await fulfilmentInMainActor {
             self.made.players.count == 2 && self.view.player === self.made.players[1].player
         }
@@ -241,6 +261,95 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
         other.dismantle()
     }
 
+    // MARK: - Picture in Picture
+
+    func test_playerShown_registersTheLayerWithTheCallId() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+
+        subject.attach(to: view)
+
+        await fulfilmentInMainActor { adapter.store?.state.playerView === self.view }
+        XCTAssertEqual(adapter.store?.state.playerViewCallId, call.cId)
+    }
+
+    func test_playbackTypeReturnsToWebRTC_clearsTheLayer() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+        subject.attach(to: view)
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
+
+        call.state.playbackType = .webRTC
+
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
+    }
+
+    func test_playerRequestReturnsNoPlayer_clearsTheLayer() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+        subject.attach(to: view)
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
+        // A controller that lost its call has no player to give.
+        call.callController.call = nil
+
+        call.state.playbackType = .hls(URL(string: "https://example.com/other.m3u8")!)
+
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
+    }
+
+    func test_dismantle_clearsTheLayer() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+        subject.attach(to: view)
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
+
+        subject.dismantle()
+
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
+    }
+
+    func test_dismantle_callerDroppedTheView_clearsTheView() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+        var dropped: HLSPlayerView? = HLSPlayerView()
+        subject.attach(to: dropped!)
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
+
+        dropped = nil
+        subject.dismantle()
+
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
+    }
+
+    func test_updateCall_anotherCall_clearsTheLayerOfTheOldCall() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+        subject.attach(to: view)
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
+
+        subject.update(call: MockCall())
+
+        await fulfilmentInMainActor { adapter.store?.state.playerView == nil }
+    }
+
+    func test_dismantle_anotherLayerIsRegistered_leavesItAlone() async {
+        let adapter = await injectAdapter()
+        call.state.playbackType = .hls(url)
+        subject.attach(to: view)
+        await fulfilmentInMainActor { adapter.store?.state.playerView != nil }
+        let other = HLSPlayerView()
+        adapter.store?.dispatch(.setPlayerView(other, callId: call.cId))
+
+        subject.dismantle()
+        // The store applies the actions in order, so the marker shows that it
+        // handled the removal.
+        let marker = UIView()
+        adapter.store?.dispatch(.setSourceView(marker))
+        await fulfilmentInMainActor { adapter.store?.state.sourceView === marker }
+
+        XCTAssertTrue(adapter.store?.state.playerView === other)
+    }
+
     // MARK: - Private Helpers
 
     private func makeCall(
@@ -259,5 +368,15 @@ final class HLSVideoRendererView_Tests: StreamVideoTestCase, @unchecked Sendable
                 callController: MockCallController(hlsStateAdapter: adapter)
             )
         )
+    }
+
+    /// Replaces the shared adapter with a fresh one. Teardown restores the
+    /// previous one.
+    private func injectAdapter() async -> StreamPictureInPictureAdapter {
+        previousAdapter = previousAdapter ?? InjectedValues[\.pictureInPictureAdapter]
+        let adapter = StreamPictureInPictureAdapter()
+        InjectedValues[\.pictureInPictureAdapter] = adapter
+        await fulfilmentInMainActor { adapter.store != nil }
+        return adapter
     }
 }

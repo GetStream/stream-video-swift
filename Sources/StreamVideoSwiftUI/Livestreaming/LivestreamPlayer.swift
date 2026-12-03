@@ -21,6 +21,9 @@ import SwiftUI
 /// which the HLS player follows. The play/pause control acts on the HLS
 /// player, and the audio keeps playing while the app is in the background.
 /// Joining an HLS livestream through CallKit is not supported.
+///
+/// Attach `.enablePictureInPicture(true)` to enable Picture in Picture. The
+/// app needs the "Audio, AirPlay, and Picture in Picture" background mode.
 @available(iOS 14.0, *)
 public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
@@ -34,6 +37,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     /// Accesses the color palette from the app's dependency injection.
     @Injected(\.colors) var colors
+
+    @Injected(\.pictureInPictureAdapter) private var pictureInPictureAdapter
     
     @Injected(\.formatters.mediaDuration) private var formatter: MediaDurationFormatter
 
@@ -81,6 +86,13 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// The shared HLS player while the call plays HLS. `streamPaused`
     /// follows it.
     @State var hlsPlayer: HLSPlayer?
+
+    /// Whether this player may set the call of the Picture-in-Picture
+    /// adapter. It is on while the player is visible and has not left.
+    @State var claimsPictureInPictureCall = false
+
+    /// Whether this player set the call of the Picture-in-Picture adapter.
+    @State var setsPictureInPictureCall = false
 
     private let disposableBag = DisposableBag()
 
@@ -215,6 +227,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             }
         }
         .onAppear {
+            claimsPictureInPictureCall = true
+            setPictureInPictureCall()
             switch joinPolicy {
             case .none:
                 break
@@ -222,7 +236,13 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 joinLivestream()
             }
         }
+        // A player that appears before the previous one disappears finds
+        // the call taken. It sets the call when the adapter clears it.
+        .onReceive(pictureInPictureAdapter.callDidChange) {
+            if $0 == nil { setPictureInPictureCall() }
+        }
         .onDisappear {
+            clearPictureInPictureCall()
             switch joinPolicy {
             case .none:
                 break
@@ -498,6 +518,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     }
     
     func joinLivestream() {
+        // A join after a leave takes the call back.
+        claimsPictureInPictureCall = true
+        setPictureInPictureCall()
         Task(disposableBag: disposableBag) {
             do {
                 livestreamState = .joining
@@ -513,8 +536,31 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
     
+    /// Sets the adapter call, unless the adapter holds a call.
+    private func setPictureInPictureCall() {
+        guard
+            claimsPictureInPictureCall,
+            pictureInPictureAdapter.call == nil
+        else { return }
+        pictureInPictureAdapter.call = call
+        setsPictureInPictureCall = true
+    }
+
+    /// Clears the adapter call if this player set it, unless another screen
+    /// has replaced it.
+    private func clearPictureInPictureCall() {
+        claimsPictureInPictureCall = false
+        guard
+            setsPictureInPictureCall,
+            pictureInPictureAdapter.call === call
+        else { return }
+        pictureInPictureAdapter.call = nil
+        setsPictureInPictureCall = false
+    }
+
     func leaveLivestream(initiator: Call.LeaveInitiator = .user) {
         call.leave(initiator: initiator, reason: "leaveLivestream")
+        clearPictureInPictureCall()
         disposableBag.removeAll()
         livestreamState = .initial
     }
