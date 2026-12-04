@@ -255,3 +255,39 @@ struct DemoTextEditor: View {
             }
     }
 }
+
+/// Adds a call type to the demo, with whether it is a livestream.
+struct DemoAddCallTypeView: View {
+
+    @Environment(\.presentationMode) var presentationMode
+
+    @State private var name = ""
+    @State private var isLivestream = false
+    var completionHandler: (AppEnvironment.DemoCallType) -> Void
+
+    var body: some View {
+        Form {
+            TextField("Call Type", text: $name)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+            Toggle("Livestream", isOn: $isLivestream)
+        }
+        .navigationTitle("Add Call Type")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { presentationMode.wrappedValue.dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Add") {
+                    completionHandler(.init(name: trimmedName, isLivestream: isLivestream))
+                    presentationMode.wrappedValue.dismiss()
+                }
+                .disabled(trimmedName.isEmpty)
+            }
+        }
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

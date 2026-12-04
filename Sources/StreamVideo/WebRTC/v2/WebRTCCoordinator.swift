@@ -21,6 +21,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
     ///     capacity-related errors during the same join flow.
     ///   - notify: Whether users should receive notification side effects.
     ///   - options: Additional call creation options.
+    ///   - declaresPlaybackCapabilities: Whether the join request tells the
+    ///     backend that the client can play HLS. Only a first join declares it.
     /// - Returns: A `JoinCallResponse` wrapped in an async throw.
     typealias AuthenticationHandler = (
         Bool,
@@ -28,7 +30,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
         String?,
         [String]?,
         Bool,
-        CreateCallOptions?
+        CreateCallOptions?,
+        Bool
     ) async throws -> JoinCallResponse
 
     private static let recordingUserId = "recording-egress"
@@ -124,6 +127,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     ///   - ringJoinSource: Acceptance source for the caller's outgoing ring.
     ///   - joinResponseHandler: A subject that receives the join completion
     ///     result once the flow finishes.
+    ///   - enableHLSPlayback: Whether the first join opts in to HLS playback.
     ///   - coordinatorJoinAttemptCount: Zero-based retry index of the
     ///     coordinator join attempt.
     func connect(
@@ -136,6 +140,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         ringJoinSource: ClientEventJoinSource? = nil,
         joinResponseHandler: PassthroughSubject<JoinCallResponse, Error>,
         policy: WebRTCJoinPolicy = .default,
+        enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws {
         // We update the initial CallSettings so that we have a reference
@@ -155,7 +160,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
                 create: create,
                 options: options,
                 ring: ring,
-                notify: notify
+                notify: notify,
+                enableHLSPlayback: enableHLSPlayback
             )
         )
     }

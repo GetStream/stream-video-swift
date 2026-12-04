@@ -47,9 +47,7 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
     
     public var body: some View {
         Group {
-            if
-                let call = viewModel.call,
-                call.callType == .livestream {
+            if let call = viewModel.call, AppEnvironment.isCallTypeLivestream(call.callType) {
                 ZStack {
                     if call.state.backstage == true {
                         VStack {
@@ -66,6 +64,7 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
                         showsLeaveCallButton: true,
                         onFullScreenStateChange: { [weak viewModel] in viewModel?.hideUIElements = $0 }
                     )
+                    .enablePictureInPicture(AppEnvironment.pictureInPictureIntegration == .enabled)
                 }
                 .toastView(toast: $viewModel.toast)
                 .background(appearance.colors.lobbyBackground)

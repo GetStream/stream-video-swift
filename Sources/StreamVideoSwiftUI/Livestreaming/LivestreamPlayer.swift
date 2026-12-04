@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Combine
 import StreamVideo
 import SwiftUI
@@ -13,6 +14,16 @@ import SwiftUI
 /// audio output toggling, fullscreen mode, and participant count display.
 /// The view reacts dynamically to the state of the associated call and allows
 /// customisation of its behaviour through policies and callback actions.
+///
+/// When the backend routes the viewer to HLS (``CallState/playbackType`` is
+/// ``PlaybackType/hls(_:)``), the player shows ``HLSVideoRendererView`` instead of
+/// participant video. The mute control changes the audio output of the call,
+/// which the HLS player follows. The play/pause control acts on the HLS
+/// player, and the audio keeps playing while the app is in the background.
+/// Joining an HLS livestream through CallKit is not supported.
+///
+/// Attach `.enablePictureInPicture(true)` to enable Picture in Picture. The
+/// app needs the "Audio, AirPlay, and Picture in Picture" background mode.
 @available(iOS 14.0, *)
 public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
@@ -26,6 +37,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     /// Accesses the color palette from the app's dependency injection.
     @Injected(\.colors) var colors
+
+    @Injected(\.pictureInPictureAdapter) private var pictureInPictureAdapter
     
     @Injected(\.formatters.mediaDuration) private var formatter: MediaDurationFormatter
 
@@ -36,6 +49,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     /// Indicates whether a button to leave the livestream is shown.
     var showsLeaveCallButton: Bool
+
+    /// Whether the player opts in to HLS playback when it joins.
+    var enableHLSPlayback: Bool
     
     /// A callback triggered when the fullscreen state changes.
     var onFullScreenStateChange: ((Bool) -> Void)?
@@ -67,6 +83,17 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     @State var recordings: [CallRecording]?
 
+    /// The shared HLS player while the call plays HLS. `streamPaused`
+    /// follows it.
+    @State var hlsPlayer: HLSPlayer?
+
+    /// Whether this player may set the call of the Picture-in-Picture
+    /// adapter. It is on while the player is visible and has not left.
+    @State var claimsPictureInPictureCall = false
+
+    /// Whether this player set the call of the Picture-in-Picture adapter.
+    @State var setsPictureInPictureCall = false
+
     private let disposableBag = DisposableBag()
 
     /// Initializes a `LivestreamPlayer` with the specified parameters.
@@ -78,6 +105,10 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - showParticipantCount: Whether to show the count of participants. Defaults to `true`.
     ///   - joinPolicy: The policy dictating how users join the livestream. Defaults to `.auto`.
     ///   - showsLeaveCallButton: Whether to show a button to leave the call. Defaults to `false`.
+    ///     The button always shows while the player shows an error.
+    ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
+    ///     it joins. The backend may then send the viewer to HLS. Defaults to
+    ///     `false`.
     ///   - onFullScreenStateChange: A callback for fullscreen state changes.
     public init(
         viewFactory: Factory = DefaultViewFactory.shared,
@@ -87,9 +118,11 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         showParticipantCount: Bool = true,
         joinPolicy: JoinPolicy = .auto,
         showsLeaveCallButton: Bool = false,
+        enableHLSPlayback: Bool = false,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
+        self.enableHLSPlayback = enableHLSPlayback
         let call = InjectedValues[\.streamVideo].call(callType: type, callId: id)
         self.call = call
         livestreamState = LivestreamState(call: call)
@@ -113,14 +146,18 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         joinPolicy: JoinPolicy = .auto,
         showsLeaveCallButton: Bool = false,
         recordings: [CallRecording]? = nil,
+        streamPaused: Bool = false,
+        enableHLSPlayback: Bool = false,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
+        self.enableHLSPlayback = enableHLSPlayback
         self.call = call
         self.countdown = countdown
         self.livestreamState = livestreamState ?? LivestreamState(call: call)
         self.muted = muted
         self.recordings = recordings
+        self.streamPaused = streamPaused
         self.showParticipantCount = showParticipantCount
         _state = ObservedObject(wrappedValue: call.state)
         self.joinPolicy = joinPolicy
@@ -131,8 +168,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     public var body: some View {
         ZStack {
-            if livestreamState == .error {
+            if showsError {
                 errorView
+                livestreamControls
             } else if livestreamState == .joining {
                 loadingView
             } else if livestreamState == .backstage {
@@ -144,11 +182,20 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 livestreamControls
             }
         }
+        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
         .onChange(of: state.participants, perform: { newValue in
             if muted && (newValue.first(where: { $0.hasVideo && $0.track != nil }) != nil) {
                 muteLivestreamOnJoin()
             }
         })
+        // Not on the HLS renderer: it is gone when the call leaves HLS, so a
+        // modifier there never sees the change that frees the player.
+        .onChange(of: state.playbackType) { didChange(playbackType: $0) }
+        // A pause or play that did not come from the controls, such as one
+        // from the Picture-in-Picture window.
+        .onReceive(hlsPlayer?.isPausedByUser ?? Empty().eraseToAnyPublisher()) {
+            streamPaused = $0
+        }
         .onChange(of: call.state.backstage) { _ in
             livestreamState = LivestreamState(call: call)
             if
@@ -183,6 +230,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             }
         }
         .onAppear {
+            claimsPictureInPictureCall = true
+            setPictureInPictureCall()
             switch joinPolicy {
             case .none:
                 break
@@ -190,7 +239,13 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 joinLivestream()
             }
         }
+        // A player that appears before the previous one disappears finds
+        // the call taken. It sets the call when the adapter clears it.
+        .onReceive(pictureInPictureAdapter.callDidChange) {
+            if $0 == nil { setPictureInPictureCall() }
+        }
         .onDisappear {
+            clearPictureInPictureCall()
             switch joinPolicy {
             case .none:
                 break
@@ -215,6 +270,39 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
     
+    /// Follows the playback type. A call that leaves HLS stops following the
+    /// player, and a call that starts HLS applies the state of the controls.
+    private func didChange(playbackType: PlaybackType) {
+        guard case .hls = playbackType else {
+            hlsPlayer = nil
+            return
+        }
+        guard livestreamState == .live else { return }
+        Task(disposableBag: disposableBag) { await startHLSPlayback() }
+    }
+
+    /// Applies the mute and pause state to the shared HLS player. The player
+    /// follows the audio output of the call. A player starts playing on
+    /// creation, so a paused stream is paused again.
+    @MainActor
+    func startHLSPlayback() async {
+        if muted { muteLivestreamOnJoin() }
+        guard let player = await call.hlsPlayer() else { return }
+        if streamPaused { player.pause() }
+        hlsPlayer = player
+    }
+
+    /// Applies the pause state of the player controls to the HLS player.
+    @MainActor
+    func setStreamPaused(_ paused: Bool) async {
+        guard let player = await call.hlsPlayer() else { return }
+        if paused {
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
+
     func muteLivestreamOnJoin() {
         guard !mutedOnJoin else { return }
         Task(disposableBag: disposableBag) {
@@ -233,12 +321,31 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     }
     
     // MARK: - Private
+
+    /// Whether the player shows the error view: the call failed, or HLS
+    /// playback failed.
+    private var showsError: Bool {
+        livestreamState == .error || state.hlsPlaybackError != nil
+    }
     
+    /// Whether the controls show. An error keeps them on, so a viewer in full
+    /// screen can leave.
+    private func showsControls(inFullScreen fullScreen: Bool) -> Bool {
+        controlsShown || !fullScreen || showsError
+    }
+
+    /// Whether the full-screen button shows. A viewer in full screen with an
+    /// error needs it to return.
+    private func showsFullScreenButton(inFullScreen fullScreen: Bool) -> Bool {
+        !showsError || fullScreen
+    }
+
     @ViewBuilder
     private var errorView: some View {
         Text(L10n.Call.Livestream.error)
             .multilineTextAlignment(.center)
             .foregroundColor(colors.livestreamText)
+            .padding()
     }
     
     @ViewBuilder
@@ -315,6 +422,39 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     @ViewBuilder
     private var videoRenderer: some View {
+        if case .hls = state.playbackType {
+            hlsVideoRenderer
+        } else {
+            webRTCVideoRenderer
+        }
+    }
+
+    @ViewBuilder
+    private var hlsVideoRenderer: some View {
+        HLSVideoRendererView(
+            call: call,
+            contentMode: .scaleAspectFit
+        )
+        // The player is created after the view appears, so the mute and
+        // pause state is applied once it exists.
+        .onAppear { Task(disposableBag: disposableBag) { await startHLSPlayback() } }
+        .onTapGesture {
+            controlsShown = true
+        }
+        .overlay(
+            controlsShown ? LivestreamPlayPauseButton(
+                streamPaused: $streamPaused
+            ) {
+                Task(disposableBag: disposableBag) { await setStreamPaused(streamPaused) }
+                if !streamPaused {
+                    controlsShown = false
+                }
+            } : nil
+        )
+    }
+
+    @ViewBuilder
+    private var webRTCVideoRenderer: some View {
         GeometryReader { reader in
             if let participant = state.participants.first(where: { $0.track != nil }) {
                 VideoCallParticipantView(
@@ -348,34 +488,44 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 .padding()
             }
         }
-        .onChange(of: fullScreen) { onFullScreenStateChange?($0) }
     }
     
     @ViewBuilder
     private var livestreamControls: some View {
-        if controlsShown || !fullScreen {
+        if showsControls(inFullScreen: fullScreen) {
             VStack {
                 Spacer()
                 HStack(spacing: 8) {
-                    LiveIndicator()
-                    if showParticipantCount {
-                        LivestreamParticipantsView(
-                            participantsCount:
-                            Int(state.participantCount)
-                        )
+                    if !showsError {
+                        LiveIndicator()
+                        if showParticipantCount {
+                            LivestreamParticipantsView(
+                                participantsCount:
+                                Int(state.participantCount)
+                            )
+                        }
                     }
+
                     Spacer()
-                    LivestreamButton(
-                        imageName: !muted
-                            ? "speaker.wave.2.fill"
-                            : "speaker.slash.fill"
-                    ) {
-                        toggleAudioOutput()
+
+                    if !showsError {
+                        LivestreamButton(
+                            imageName: !muted
+                                ? "speaker.wave.2.fill"
+                                : "speaker.slash.fill"
+                        ) {
+                            toggleAudioOutput()
+                        }
                     }
-                    LivestreamButton(imageName: "viewfinder") {
-                        fullScreen.toggle()
+
+                    if showsFullScreenButton(inFullScreen: fullScreen) {
+                        LivestreamButton(imageName: "viewfinder") {
+                            fullScreen.toggle()
+                        }
                     }
-                    if showsLeaveCallButton {
+
+                    // An error leaves the viewer no other way out.
+                    if showsLeaveCallButton || showsError {
                         LivestreamButton(
                             imageName: "phone.down.fill"
                         ) {
@@ -390,19 +540,29 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 )
                 .foregroundColor(colors.livestreamCallControlsColor)
                 .overlay(
-                    LivestreamDurationView(
-                        duration: formatter.format(state.duration)
-                    )
+                    Group {
+                        if !showsError {
+                            LivestreamDurationView(
+                                duration: formatter.format(state.duration)
+                            )
+                        }
+                    }
                 )
             }
         }
     }
     
     func joinLivestream() {
+        // A join after a leave takes the call back.
+        claimsPictureInPictureCall = true
+        setPictureInPictureCall()
         Task(disposableBag: disposableBag) {
             do {
                 livestreamState = .joining
-                try await call.join(callSettings: CallSettings(audioOn: false, videoOn: false))
+                try await call.join(
+                    callSettings: CallSettings(audioOn: false, videoOn: false),
+                    enableHLSPlayback: enableHLSPlayback
+                )
                 livestreamState = call.state.backstage ? .backstage : .live
             } catch {
                 livestreamState = .error
@@ -411,8 +571,31 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
     
+    /// Sets the adapter call, unless the adapter holds a call.
+    private func setPictureInPictureCall() {
+        guard
+            claimsPictureInPictureCall,
+            pictureInPictureAdapter.call == nil
+        else { return }
+        pictureInPictureAdapter.call = call
+        setsPictureInPictureCall = true
+    }
+
+    /// Clears the adapter call if this player set it, unless another screen
+    /// has replaced it.
+    private func clearPictureInPictureCall() {
+        claimsPictureInPictureCall = false
+        guard
+            setsPictureInPictureCall,
+            pictureInPictureAdapter.call === call
+        else { return }
+        pictureInPictureAdapter.call = nil
+        setsPictureInPictureCall = false
+    }
+
     func leaveLivestream(initiator: Call.LeaveInitiator = .user) {
         call.leave(initiator: initiator, reason: "leaveLivestream")
+        clearPictureInPictureCall()
         disposableBag.removeAll()
         livestreamState = .initial
     }

@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Combine
 import Foundation
 import StreamVideo
@@ -18,6 +19,10 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
         var isActive: Bool
         var call: Call?
         var sourceView: UIView?
+        /// The view of the HLS player that Picture-in-Picture can show.
+        var playerView: HLSPlayerView?
+        /// The id of the call that the player view shows.
+        var playerViewCallId: String?
         var viewFactory: PictureInPictureViewFactory
         var content: PictureInPictureContent
         var preferredContentSize: CGSize
@@ -37,13 +42,17 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
     }
 
     /// Actions that can modify the Picture-in-Picture state.
-    enum Action {
+    enum Action: Sendable {
         /// Sets whether Picture-in-Picture is currently active.
         case setActive(Bool)
         /// Updates the current call instance.
         case setCall(Call?)
         /// Sets the source view for Picture-in-Picture.
         case setSourceView(UIView?)
+        /// Sets the view of the HLS player and the id of its call.
+        case setPlayerView(HLSPlayerView, callId: String)
+        /// Clears the view of the HLS player, if the state still holds it.
+        case removePlayerView(HLSPlayerView)
         /// Updates the view factory for creating content.
         case setViewFactory(PictureInPictureViewFactory)
         /// Changes the current content being displayed.
@@ -83,6 +92,14 @@ final class PictureInPictureStore: ObservableObject, @unchecked Sendable {
                 updatedState.call = value
             case let .setSourceView(value):
                 updatedState.sourceView = value
+            case let .setPlayerView(value, callId):
+                updatedState.playerView = value
+                updatedState.playerViewCallId = callId
+            case let .removePlayerView(value):
+                if updatedState.playerView === value {
+                    updatedState.playerView = nil
+                    updatedState.playerViewCallId = nil
+                }
             case let .setViewFactory(value):
                 updatedState.viewFactory = value
             case let .setContent(value):

@@ -12,6 +12,8 @@ class CallController: @unchecked Sendable {
         case participantsCountUpdatesEvent
         case currentUserBlocked
         case backstageSetting
+        case hlsCallEnded
+        case hlsBackstage
     }
 
     private lazy var clientEventReporter: ClientEventReporting = ClientEventReporter(
@@ -31,7 +33,7 @@ class CallController: @unchecked Sendable {
         callSettings: initialCallSettings,
         clientEventReporter: clientEventReporter
     ) {
-        [weak self, callId] create, ring, migratingFrom, migratingFromList, notify, options in
+        [weak self, callId] create, ring, migratingFrom, migratingFromList, notify, options, declaresPlaybackCapabilities in
         if let self {
             return try await authenticateCall(
                 create: create,
@@ -39,7 +41,8 @@ class CallController: @unchecked Sendable {
                 migratingFrom: migratingFrom,
                 migratingFromList: migratingFromList,
                 notify: notify,
-                options: options
+                options: options,
+                declaresPlaybackCapabilities: declaresPlaybackCapabilities
             )
         } else {
             throw ClientError("Unable to authenticate callId:\(callId).")
@@ -78,6 +81,9 @@ class CallController: @unchecked Sendable {
     private var webRTCParticipantsObserver: AnyCancellable?
     private var participants: CollectionDelayedUpdateObserver<[String: CallParticipant]>?
 
+    /// Owns the HLS player of the call.
+    let hlsStateAdapter: HLSStateAdapter
+
     private let disposableBag = DisposableBag()
     private let callSettingsProcessingQueue = OperationQueue(maxConcurrentOperationCount: 1)
 
@@ -90,7 +96,8 @@ class CallController: @unchecked Sendable {
         videoConfig: VideoConfig,
         initialCallSettings: CallSettings,
         cachedLocation: String?,
-        webRTCCoordinatorFactory: WebRTCCoordinatorProviding = WebRTCCoordinatorFactory()
+        webRTCCoordinatorFactory: WebRTCCoordinatorProviding = WebRTCCoordinatorFactory(),
+        hlsStateAdapter: HLSStateAdapter = .init()
     ) {
         self.user = user
         self.callId = callId
@@ -101,6 +108,7 @@ class CallController: @unchecked Sendable {
         self.defaultAPI = defaultAPI
         self.cachedLocation = cachedLocation
         self.webRTCCoordinatorFactory = webRTCCoordinatorFactory
+        self.hlsStateAdapter = hlsStateAdapter
 
         _ = webRTCCoordinator
 
@@ -141,6 +149,7 @@ class CallController: @unchecked Sendable {
     ///   - source: Describes the source from which the join action was triggered.
     ///            Use this to indicate if the call was joined from in-app UI or
     ///            via CallKit.
+    ///   - enableHLSPlayback: Whether the first join opts in to HLS playback.
     ///   - coordinatorJoinAttemptCount: Zero-based retry index of the
     ///     coordinator join attempt.
     /// - Returns: A newly created `JoinCallResponse`.
@@ -154,6 +163,7 @@ class CallController: @unchecked Sendable {
         notify: Bool = false,
         source: JoinSource,
         policy: WebRTCJoinPolicy = .default,
+        enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
         /// Each join attempt creates a fresh `PassthroughSubject` so
@@ -190,6 +200,7 @@ class CallController: @unchecked Sendable {
             ringJoinSource: await ringJoinSource(),
             joinResponseHandler: joinCallResponseSubject,
             policy: policy,
+            enableHLSPlayback: enableHLSPlayback,
             coordinatorJoinAttemptCount: coordinatorJoinAttemptCount
         )
 
@@ -514,8 +525,15 @@ class CallController: @unchecked Sendable {
         try await webRTCCoordinator.zoom(by: factor)
     }
 
+    /// The shared HLS player of the call. `nil` unless the call plays HLS.
+    func hlsPlayer() async -> HLSPlayer? {
+        guard let call else { return nil }
+        return await hlsStateAdapter.player(for: call)
+    }
+
     func leave(reason: String?, initiator: Call.LeaveInitiator = .unknown) {
         guard call != nil else { return }
+        resetPlaybackType(of: call)
         call = nil
         webRTCCoordinator.leave(reason: reason, initiator: initiator)
     }
@@ -523,6 +541,7 @@ class CallController: @unchecked Sendable {
     /// Cleans up the call controller.
     func cleanUp() {
         guard call != nil else { return }
+        resetPlaybackType(of: call)
         call = nil
         Task(disposableBag: disposableBag) { [weak self] in
             guard let self else { return }
@@ -717,18 +736,22 @@ class CallController: @unchecked Sendable {
     ///   - migratingFromList: All exhausted SFU edges that should be avoided.
     ///   - notify: Whether the backend should notify call members.
     ///   - options: Additional call creation options and join-only hints.
+    ///   - declaresPlaybackCapabilities: Whether the request tells the backend
+    ///     that this client can play HLS.
     /// - Returns: The backend join response used to continue the WebRTC flow.
     /// - Throws: An error if location fetch or join request fails.
     ///
     /// - Note: `JoinCallRequest.e2ee` is `true` when an E2EE manager is set
-    ///   on ``WebRTCStateAdapter``.
+    ///   on ``WebRTCStateAdapter``. `JoinCallRequest.unifiedSessionId` is the
+    ///   id of that adapter. It stays the same across rejoins and migrations.
     private func authenticateCall(
         create: Bool,
         ring: Bool,
         migratingFrom: String?,
         migratingFromList: [String]?,
         notify: Bool,
-        options: CreateCallOptions?
+        options: CreateCallOptions?,
+        declaresPlaybackCapabilities: Bool
     ) async throws -> JoinCallResponse {
         let location = try await getLocation()
         var membersRequest = [MemberRequest]()
@@ -756,7 +779,9 @@ class CallController: @unchecked Sendable {
             migratingFrom: migratingFrom,
             migratingFromList: migratingFromList?.isEmpty == false ? migratingFromList : nil,
             notify: notify,
-            ring: ring
+            playbackCapabilities: declaresPlaybackCapabilities ? [PlaybackResponse.PlaybackResponseType.hls.rawValue] : nil,
+            ring: ring,
+            unifiedSessionId: webRTCCoordinator.stateAdapter.unifiedSessionId
         )
 
         return try await defaultAPI.joinCall(
@@ -802,11 +827,50 @@ class CallController: @unchecked Sendable {
         return try await LocationFetcher.getLocation()
     }
 
+    /// Builds the adapter that reports HLS playback of `player` for `call`.
+    ///
+    /// Returns nil when the join response disabled HLS stats or sent no usable
+    /// `stats_token`, or when `call` has no call session id.
+    @MainActor
+    func makeHLSStatsAdapter(player: AVPlayer, call: Call) -> HLSStatsAdapter? {
+        let callSessionId = call.state.session?.id ?? ""
+        let stats = call.state.hlsStats
+        guard let stats, !callSessionId.isEmpty else { return nil }
+        return HLSStatsAdapter(
+            player: player,
+            api: defaultAPI,
+            callType: call.callType,
+            callId: call.callId,
+            callSessionId: callSessionId,
+            unifiedSessionId: webRTCCoordinator.stateAdapter.unifiedSessionId,
+            statsToken: stats.token,
+            interval: stats.interval
+        )
+    }
+
+    /// Returns the call state to WebRTC once the call that played HLS ends,
+    /// and frees the HLS player.
+    private func resetPlaybackType(of call: Call?) {
+        guard let call else { return }
+        Task(disposableBag: disposableBag) { @MainActor [hlsStateAdapter] in
+            if call.state.playbackType != .webRTC {
+                call.state.playbackType = .webRTC
+            }
+            hlsStateAdapter.releasePlayer()
+        }
+    }
+
     private func webRTCClientDidUpdateStage(
         _ stage: WebRTCCoordinator.StateMachine.Stage
     ) {
+        if stage.id != .hlsPlayback {
+            disposableBag.remove(DisposableKey.hlsCallEnded.rawValue)
+            disposableBag.remove(DisposableKey.hlsBackstage.rawValue)
+        }
+
         switch stage.id {
         case .idle:
+            resetPlaybackType(of: call)
             call?.update(reconnectionStatus: .disconnected)
         case .rejoining:
             call?.update(reconnectionStatus: .reconnecting)
@@ -814,6 +878,13 @@ class CallController: @unchecked Sendable {
             call?.update(reconnectionStatus: .migrating)
         case .leaving:
             call?.leave()
+        case .hlsPlayback:
+            /// HLS has no SFU health check, so coordinator count events stay
+            /// the source of `participantCount`. It has no reconnection
+            /// either, so the status stays `.connected`.
+            let hlsStage = stage as? WebRTCCoordinator.StateMachine.Stage.HLSPlaybackStage
+            subscribeToHLSCallEndedEvent(call, joinEndedAt: hlsStage?.joinEndedAt)
+            subscribeToHLSBackstage(call, joinBackstage: hlsStage?.joinBackstage ?? false)
         case .joined:
             /// Once connected we should stop listening for CallSessionParticipantCountsUpdatedEvent
             /// updates and only rely on the healthCheck event.
@@ -833,6 +904,76 @@ class CallController: @unchecked Sendable {
             }
         default:
             break
+        }
+    }
+
+    /// Leaves when the call ends. HLS has no SFU `CallEnded` event, so this
+    /// watches `endedAt`, which replays an end from before the stage started.
+    /// `joinEndedAt` is the end the join response already carried. Ignore it.
+    private func subscribeToHLSCallEndedEvent(
+        _ call: Call?,
+        joinEndedAt: Date?
+    ) {
+        disposableBag.remove(DisposableKey.hlsCallEnded.rawValue)
+
+        guard let call else { return }
+
+        /// The stage updates arrive on the main queue. Subscribing at once
+        /// keeps the current value from slipping past the subscription.
+        MainActor.assumeIsolated {
+            call
+                .state
+                .$endedAt
+                .compactMap { $0 }
+                .filter { $0 != joinEndedAt }
+                // An end while the call is not on HLS must not use up
+                // the subscription.
+                .filter { [weak call] _ in
+                    MainActor.assumeIsolated { call?.state.playbackType != .webRTC }
+                }
+                .first()
+                .sinkTask(storeIn: disposableBag) { @MainActor [weak call] _ in
+                    /// The stage can end before this task runs.
+                    guard let call, call.state.playbackType != .webRTC else { return }
+                    call.leave(
+                        initiator: .remoteEvent,
+                        reason: Call.LeaveReason.callEnded.rawValue
+                    )
+                }
+                .store(in: disposableBag, key: DisposableKey.hlsCallEnded.rawValue)
+        }
+    }
+
+    /// Leaves when the call goes backstage and the user cannot join it there,
+    /// like `liveEnded` does for WebRTC. A `join-backstage` user stays.
+    /// The current value is skipped only when the join response was already
+    /// backstage. Any other `true` is a change after the join.
+    private func subscribeToHLSBackstage(_ call: Call?, joinBackstage: Bool) {
+        disposableBag.remove(DisposableKey.hlsBackstage.rawValue)
+
+        guard let call else { return }
+
+        MainActor.assumeIsolated {
+            call
+                .state
+                .$backstage
+                .removeDuplicates()
+                .dropFirst(joinBackstage ? 1 : 0)
+                .filter { $0 }
+                .sinkTask(storeIn: disposableBag) { @MainActor [weak call] _ in
+                    guard
+                        let call,
+                        call.state.playbackType != .webRTC,
+                        !call.state.ownCapabilities.contains(.joinBackstage)
+                    else {
+                        return
+                    }
+                    call.leave(
+                        initiator: .remoteEvent,
+                        reason: Call.LeaveReason.liveEnded.rawValue
+                    )
+                }
+                .store(in: disposableBag, key: DisposableKey.hlsBackstage.rawValue)
         }
     }
 

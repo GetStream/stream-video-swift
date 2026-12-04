@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 @testable import StreamVideo
 
 final class MockCallController: CallController, Mockable, @unchecked Sendable {
@@ -15,6 +16,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         case trace
         case changeAudioState
         case changeVideoState
+        case changeSoundState
         case changeCameraMode
         case updateOwnCapabilities
         case enableClientCapabilities
@@ -45,6 +47,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         case changeAudioState(Bool)
 
         case changeVideoState(Bool)
+
+        case changeSoundState(Bool)
 
         case changeCameraMode(CameraPosition)
 
@@ -81,6 +85,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
                 return value
             case let .changeVideoState(value):
                 return value
+            case let .changeSoundState(value):
+                return value
             case let .changeCameraMode(value):
                 return value
             case let .updateOwnCapabilities(value):
@@ -95,23 +101,36 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         }
     }
 
+    /// The `enableHLSPlayback` value of each join.
+    @Atomic var recordedEnableHLSPlayback: [Bool] = []
     var stubbedProperty: [String: Any] = [:]
     var stubbedFunction: [FunctionKey: Any] = [:]
     @Atomic var stubbedFunctionInput: [FunctionKey: [MockFunctionInputKey]] = FunctionKey
         .allCases
         .reduce(into: [FunctionKey: [MockFunctionInputKey]]()) { $0[$1] = [] }
     var setAudioBitrateProfileHandler: (@Sendable (AudioBitrateProfile) async throws -> Void)?
+    var sessionIDHandler: (@Sendable () async -> Void)?
 
-    convenience init(initialCallSettings: CallSettings = .default) {
+    /// Makes the player that the stats of an HLS player watch, instead of the
+    /// HLS player. An HLS player cannot report a time control status that a
+    /// test controls.
+    nonisolated(unsafe) var makeStatsPlayer: (@MainActor () -> AVPlayer)?
+
+    convenience init(
+        defaultAPI: DefaultAPIEndpoints = MockDefaultAPIEndpoints(),
+        initialCallSettings: CallSettings = .default,
+        hlsStateAdapter: HLSStateAdapter = .init()
+    ) {
         self.init(
-            defaultAPI: MockDefaultAPIEndpoints(),
+            defaultAPI: defaultAPI,
             user: .dummy(),
             callId: .unique,
             callType: .unique,
             apiKey: .unique,
             videoConfig: .dummy(),
             initialCallSettings: initialCallSettings,
-            cachedLocation: nil
+            cachedLocation: nil,
+            hlsStateAdapter: hlsStateAdapter
         )
     }
 
@@ -131,8 +150,10 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         notify: Bool = false,
         source: JoinSource,
         policy: WebRTCJoinPolicy = .default,
+        enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
+        recordedEnableHLSPlayback.append(enableHLSPlayback)
         stubbedFunctionInput[.join]?.append(
             .join(
                 create: create,
@@ -151,6 +172,9 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         }
 
         if let stub = stubbedFunction[.join] as? JoinCallResponse {
+            // The authenticator applies the capabilities before it returns.
+            // Without it, the controller's mirror resets the call state later.
+            await super.updateOwnCapabilities(ownCapabilities: stub.ownCapabilities)
             return stub
         } else if let joinError = stubbedFunction[.join] as? Error {
             throw joinError
@@ -163,9 +187,20 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
                 notify: notify,
                 source: source,
                 policy: policy,
+                enableHLSPlayback: enableHLSPlayback,
                 coordinatorJoinAttemptCount: coordinatorJoinAttemptCount
             )
         }
+    }
+
+    @MainActor
+    override func makeHLSStatsAdapter(player: AVPlayer, call: Call) -> HLSStatsAdapter? {
+        super.makeHLSStatsAdapter(player: makeStatsPlayer?() ?? player, call: call)
+    }
+
+    override func sessionID() async -> String {
+        await sessionIDHandler?()
+        return await super.sessionID()
     }
 
     override func setDisconnectionTimeout(_ timeout: TimeInterval) {
@@ -197,6 +232,11 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
     override func changeVideoState(isEnabled: Bool) async throws {
         stubbedFunctionInput[.changeVideoState]?
             .append(.changeVideoState(isEnabled))
+    }
+
+    override func changeSoundState(isEnabled: Bool) async throws {
+        stubbedFunctionInput[.changeSoundState]?
+            .append(.changeSoundState(isEnabled))
     }
 
     override func changeAudioState(

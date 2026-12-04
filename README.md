@@ -4,7 +4,7 @@
   <a href="https://www.swift.org/package-manager/"><img src="https://img.shields.io/badge/SPM-compatible-green" /></a>
 </p>
 <p align="center">
-  <a href="https://getstream.io/video/docs/sdk/ios/"><img src="https://img.shields.io/badge/iOS-13%2B-lightblue" /></a>
+  <a href="https://getstream.io/video/docs/ios/"><img src="https://img.shields.io/badge/iOS-13%2B-lightblue" /></a>
   <a href="https://swift.org"><img src="https://img.shields.io/badge/Swift-5.9%2B-orange.svg" /></a>
 </p>
 <p align="center">
@@ -20,6 +20,29 @@
 ![Stream Video for iOS Header image](https://github.com/GetStream/stream-video-swift/assets/12433593/e4a44ae5-a8eb-4ac7-8910-28187aa011f6)
 
 This is the official iOS SDK for StreamVideo, a platform for building apps with video and audio calling support. The repository includes a low-level SDK and a set of reusable UI components, available in both UIKit and SwiftUI.
+
+## Current Version
+
+**v1** is the current major version. Read the [documentation](https://getstream.io/video/docs/ios/), and find the latest release on the [releases page](https://github.com/GetStream/stream-video-swift/releases).
+
+Newer features include:
+
+- **Closed captions and transcriptions**
+- **Noise cancellation**
+- **Picture in picture**
+- **Livestreaming**: host and watch livestreams, with HLS and RTMP
+- **Ringing calls** with CallKit
+- **Video filters**, such as background blur
+- **End-to-end encryption**
+- **High-fidelity audio**
+- **Speaking while muted** detection
+
+## Quick Links
+
+- [Video & Audio Calling Tutorial](https://getstream.io/video/sdk/ios/tutorial/video-calling/)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream-swift/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
+- [Documentation](https://getstream.io/video/docs/ios/)
 
 ## What is Stream?
 

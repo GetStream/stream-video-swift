@@ -116,6 +116,51 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         }
     }
 
+    func test_execute_enableHLSPlayback_wasPassedToCallController() async throws {
+        let context = Call.StateMachine.Stage.Context(
+            call: call,
+            input: .join(
+                .init(
+                    create: true,
+                    callSettings: nil,
+                    options: nil,
+                    ring: false,
+                    notify: false,
+                    source: .inApp,
+                    deliverySubject: .init(nil),
+                    enableHLSPlayback: true,
+                    retryPolicy: .init(maxRetries: 0, delay: { _ in 0 })
+                )
+            )
+        )
+
+        try await assertJoining(context, expectedTransition: .error) {
+            XCTAssertEqual(self.callController.recordedEnableHLSPlayback, [true])
+        }
+    }
+
+    func test_execute_byDefault_doesNotEnableHLSPlayback() async throws {
+        let context = Call.StateMachine.Stage.Context(
+            call: call,
+            input: .join(
+                .init(
+                    create: true,
+                    callSettings: nil,
+                    options: nil,
+                    ring: false,
+                    notify: false,
+                    source: .inApp,
+                    deliverySubject: .init(nil),
+                    retryPolicy: .init(maxRetries: 0, delay: { _ in 0 })
+                )
+            )
+        )
+
+        try await assertJoining(context, expectedTransition: .error) {
+            XCTAssertEqual(self.callController.recordedEnableHLSPlayback, [false])
+        }
+    }
+
     func test_execute_withoutRetries_joinPolicyWasPassedToCallController() async throws {
         let context = Call.StateMachine.Stage.Context(
             call: call,
@@ -193,11 +238,40 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
 
         try await assertJoining(
             context,
-            joinResponse: JoinCallResponse.dummy(ownCapabilities: [.changeMaxDuration]),
+            joinResponse: JoinCallResponse.dummy(
+                ownCapabilities: [.changeMaxDuration],
+                statsOptions: .init(enableRtcStats: false, reportingIntervalMs: 5000)
+            ),
             expectedTransition: .joined
         ) { @MainActor in
             XCTAssertEqual(self.callController.timesCalled(.join), 1)
             XCTAssertEqual(self.call.state.ownCapabilities, [.changeMaxDuration])
+            XCTAssertEqual(self.call.state.statsCollectionInterval, 5)
+        }
+    }
+
+    func test_execute_withoutRetries_hlsGrant_setsPlaybackTypeToHLS() async throws {
+        let context = Call.StateMachine.Stage.Context(call: call, input: input)
+
+        try await assertJoining(
+            context,
+            joinResponse: JoinCallResponse.dummyHLSGrant(),
+            expectedTransition: .joined
+        ) { @MainActor in
+            let url = try XCTUnwrap(URL(string: "https://example.com/live.m3u8"))
+            XCTAssertEqual(self.call.state.playbackType, .hls(url))
+        }
+    }
+
+    func test_execute_withoutRetries_webRTCJoin_keepsPlaybackTypeWebRTC() async throws {
+        let context = Call.StateMachine.Stage.Context(call: call, input: input)
+
+        try await assertJoining(
+            context,
+            joinResponse: JoinCallResponse.dummy(),
+            expectedTransition: .joined
+        ) { @MainActor in
+            XCTAssertEqual(self.call.state.playbackType, .webRTC)
         }
     }
 
@@ -663,6 +737,30 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         XCTAssertEqual(callController.timesCalled(.observeWebRTCStateUpdated), 0)
 
         cancellable.cancel()
+    }
+
+    func test_willTransitionAway_afterTheJoinReturned_doesNotApplyTheResponse() async throws {
+        let reachedSessionID = expectation(description: "Join reached the session id.")
+        let unexpectedTransition = expectation(
+            description: "Join should not transition after cancellation."
+        )
+        unexpectedTransition.isInverted = true
+        callController.sessionIDHandler = {
+            reachedSessionID.fulfill()
+            // Returns as soon as the leave cancels the join task.
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+        }
+        callController.stub(for: .join, with: JoinCallResponse.dummyHLSGrant())
+        subject.transition = { _ in unexpectedTransition.fulfill() }
+        subject.context = Call.StateMachine.Stage.Context(call: call, input: input)
+
+        _ = subject.transition(from: .idle(.init()))
+        await fulfillment(of: [reachedSessionID], timeout: defaultTimeout)
+        subject.willTransitionAway()
+        await fulfillment(of: [unexpectedTransition], timeout: 0.2)
+
+        XCTAssertEqual(call.state.playbackType, .webRTC)
+        XCTAssertNil(streamVideo.state.activeCall)
     }
 
     func test_execute_whenCancelledDuringRetryDelay_doesNotReenterJoining() async throws {

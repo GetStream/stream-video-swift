@@ -94,14 +94,16 @@ struct DemoCallingViewModifier: ViewModifier {
                 )
                 _ = await Task { @MainActor in
                     viewModel.update(
-                        participantsSortComparators: callType == .livestream
+                        participantsSortComparators: AppEnvironment.isCallTypeLivestream(call.callType)
                             ? livestreamOrAudioRoomSortPreset
                             : defaultSortPreset
                     )
                     viewModel.joinCall(
                         callType: callType,
                         callId: callId,
-                        encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest
+                        encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
+                        enableHLSPlayback: AppEnvironment.isCallTypeLivestream(call.callType)
+                            && AppEnvironment.hlsPlaybackIntegration == .enabled
                     )
                 }.result
             } catch {

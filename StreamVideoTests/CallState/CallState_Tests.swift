@@ -222,6 +222,242 @@ final class CallState_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.callSettings, initialCallSettings)
     }
 
+    // MARK: - update(transcriptionLanguage:)
+
+    func test_update_transcriptionLanguage_keepsExtraOpts() {
+        let subject = CallState(MockStreamVideo().callSession)
+        let extraOpts: [String: RawJSON] = ["feature": .string("value")]
+        subject.update(
+            from: CallResponse.dummy(settings: .dummy(extraOpts: extraOpts))
+        )
+
+        subject.update(transcriptionLanguage: .en)
+
+        XCTAssertEqual(subject.settings?.extraOpts, extraOpts)
+    }
+
+    func test_update_transcriptionLanguage_setsTheLanguage() {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: CallResponse.dummy())
+
+        subject.update(transcriptionLanguage: .en)
+
+        XCTAssertEqual(subject.settings?.transcription.language, .en)
+    }
+
+    // MARK: - playbackType
+
+    func test_init_playbackType_isWebRTC() {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        XCTAssertEqual(subject.playbackType, .webRTC)
+    }
+
+    func test_update_fromHLSGrant_setsPlaybackTypeToHLSWithThePlaylistURL() throws {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+
+        let url = try XCTUnwrap(URL(string: "https://example.com/live.m3u8"))
+        XCTAssertEqual(subject.playbackType, .hls(url))
+    }
+
+    func test_update_fromJoinCallResponseWithoutPlayback_setsPlaybackTypeToWebRTC() {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+
+        subject.update(from: JoinCallResponse.dummy())
+
+        XCTAssertEqual(subject.playbackType, .webRTC)
+    }
+
+    // MARK: - hlsPlaybackState and hlsPlaybackError
+
+    func test_init_hlsPlaybackStateAndError_areNil() {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        XCTAssertNil(subject.hlsPlaybackState)
+        XCTAssertNil(subject.hlsPlaybackError)
+    }
+
+    // MARK: - hlsStats
+
+    func test_update_fromJoinCallResponseWithStatsToken_storesTheTokenAndTheDefaultInterval() {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        subject.update(
+            from: JoinCallResponse.dummyHLSGrant(
+                playback: .dummy(statsToken: "token-1")
+            )
+        )
+
+        XCTAssertEqual(subject.hlsStats?.token, "token-1")
+        XCTAssertEqual(subject.hlsStats?.interval, 10)
+    }
+
+    func test_update_withHLSInterval_usesItOverTheWebRTCInterval() {
+        XCTAssertEqual(hlsStatsInterval(hlsMs: 2500, webRTCMs: 7000), 2.5)
+    }
+
+    func test_update_withoutHLSInterval_usesTheWebRTCInterval() {
+        XCTAssertEqual(hlsStatsInterval(hlsMs: nil, webRTCMs: 7000), 7)
+    }
+
+    func test_update_withNonPositiveIntervals_fallsBackToTenSeconds() {
+        XCTAssertEqual(hlsStatsInterval(hlsMs: -1, webRTCMs: -5000), 10)
+    }
+
+    func test_update_withLessThanASecond_usesOneSecond() {
+        XCTAssertEqual(hlsStatsInterval(hlsMs: 500, webRTCMs: 0), 1)
+    }
+
+    func test_update_withMoreThanAMinute_usesAMinute() {
+        XCTAssertEqual(hlsStatsInterval(hlsMs: 3_600_000, webRTCMs: 0), 60)
+    }
+
+    func test_update_withHLSStatsDisabled_hasNoHLSStats() {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        subject.update(
+            from: JoinCallResponse.dummy(
+                playback: .dummy(statsToken: "token-1"),
+                statsOptions: .init(
+                    enableHlsStats: false,
+                    enableRtcStats: false,
+                    reportingIntervalMs: 0
+                )
+            )
+        )
+
+        XCTAssertNil(subject.hlsStats)
+    }
+
+    func test_update_withBlankStatsToken_hasNoHLSStats() {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        subject.update(
+            from: JoinCallResponse.dummyHLSGrant(
+                playback: .dummy(statsToken: "  ")
+            )
+        )
+
+        XCTAssertNil(subject.hlsStats)
+    }
+
+    func test_update_fromJoinCallResponseWithoutPlayback_clearsTheHLSStats() {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(
+            from: JoinCallResponse.dummyHLSGrant(
+                playback: .dummy(statsToken: "token-1")
+            )
+        )
+
+        subject.update(from: JoinCallResponse.dummy())
+
+        XCTAssertNil(subject.hlsStats)
+    }
+
+    func test_update_fromGetOrCreateCallResponse_keepsPlaybackType() throws {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+
+        subject.update(from: GetOrCreateCallResponse(
+            call: .dummy(),
+            created: false,
+            duration: "",
+            members: [],
+            ownCapabilities: []
+        ))
+
+        let url = try XCTUnwrap(URL(string: "https://example.com/live.m3u8"))
+        XCTAssertEqual(subject.playbackType, .hls(url))
+    }
+
+    // MARK: - HLS playlist
+
+    @MainActor
+    func test_updateState_hlsBroadcastingStarted_whilePlayingHLS_followsTheNewPlaylistURL() throws {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+
+        subject.updateState(from: makeHLSStartedEvent("https://example.com/new/live.m3u8"))
+
+        XCTAssertEqual(
+            subject.playbackType,
+            .hls(try XCTUnwrap(URL(string: "https://example.com/new/live.m3u8")))
+        )
+    }
+
+    @MainActor
+    func test_updateState_hlsBroadcastingStarted_whilePlayingWebRTC_keepsWebRTC() {
+        let subject = CallState(MockStreamVideo().callSession)
+
+        subject.updateState(from: makeHLSStartedEvent("https://example.com/new/live.m3u8"))
+
+        XCTAssertEqual(subject.playbackType, .webRTC)
+    }
+
+    @MainActor
+    func test_updateState_hlsBroadcastingStarted_withAnInvalidURL_keepsThePlaybackType() throws {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+        let before = subject.playbackType
+
+        subject.updateState(from: makeHLSStartedEvent("http://example.com/live.m3u8"))
+        subject.updateState(from: makeHLSStartedEvent(""))
+
+        XCTAssertEqual(subject.playbackType, before)
+    }
+
+    @MainActor
+    func test_update_fromCallResponse_withANewHLSPlaylistURL_whilePlayingHLS_followsIt() throws {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+
+        subject.update(from: CallResponse.dummy(
+            egress: .init(
+                broadcasting: true,
+                hls: .init(playlistUrl: "https://example.com/new/live.m3u8", status: "running"),
+                rtmps: []
+            )
+        ))
+
+        XCTAssertEqual(
+            subject.playbackType,
+            .hls(try XCTUnwrap(URL(string: "https://example.com/new/live.m3u8")))
+        )
+    }
+
+    @MainActor
+    func test_update_fromCallResponse_withAHLSPlaylistURLThatIsNotRunning_ignoresIt() {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+        let before = subject.playbackType
+
+        for status in ["starting", "stopped", ""] {
+            subject.update(from: CallResponse.dummy(
+                egress: .init(
+                    broadcasting: false,
+                    hls: .init(playlistUrl: "https://example.com/new/live.m3u8", status: status),
+                    rtmps: []
+                )
+            ))
+        }
+
+        XCTAssertEqual(subject.playbackType, before)
+    }
+
+    @MainActor
+    func test_update_fromCallResponse_withoutHLS_keepsThePlaybackType() {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(from: JoinCallResponse.dummyHLSGrant())
+        let before = subject.playbackType
+
+        subject.update(from: CallResponse.dummy(egress: .init(broadcasting: false, rtmps: [])))
+
+        XCTAssertEqual(subject.playbackType, before)
+    }
+
     func test_update_sfuCallEndedLiveEnded_setsBackstageAndLiveEndedAt() {
         let subject = CallState(.dummy())
         subject.settings = .dummy(backstage: .dummy(enabled: true))
@@ -621,5 +857,31 @@ final class CallState_Tests: XCTestCase, @unchecked Sendable {
             file: file,
             line: line
         )
+    }
+
+    private func makeHLSStartedEvent(_ url: String) -> VideoEvent {
+        .typeCallHLSBroadcastingStartedEvent(
+            .init(
+                call: .dummy(),
+                callCid: "livestream:1",
+                createdAt: Date(),
+                hlsPlaylistUrl: url
+            )
+        )
+    }
+
+    private func hlsStatsInterval(hlsMs: Int?, webRTCMs: Int) -> TimeInterval? {
+        let subject = CallState(MockStreamVideo().callSession)
+        subject.update(
+            from: JoinCallResponse.dummy(
+                playback: .dummy(statsToken: "token-1"),
+                statsOptions: .init(
+                    enableRtcStats: false,
+                    reportingHlsIntervalMs: hlsMs,
+                    reportingIntervalMs: webRTCMs
+                )
+            )
+        )
+        return subject.hlsStats?.interval
     }
 }

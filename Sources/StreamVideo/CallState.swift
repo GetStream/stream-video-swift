@@ -101,6 +101,28 @@ public class CallState: ObservableObject {
     @Published public internal(set) var isInitialized: Bool = false
     @Published public internal(set) var callSettings: CallSettings = .default
 
+    /// How the backend routed this call to the client.
+    ///
+    /// It is ``PlaybackType/webRTC`` until the join response grants HLS. It
+    /// returns to ``PlaybackType/webRTC`` when the call ends.
+    ///
+    /// Observe it to pick a renderer: HLS viewers have no participants or
+    /// tracks. Like the other published properties, it changes on the main
+    /// actor.
+    @Published public internal(set) var playbackType: PlaybackType = .webRTC
+
+    /// What the HLS player of the call is doing. It is `nil` unless
+    /// ``playbackType`` is ``PlaybackType/hls(_:)``, until the player reports
+    /// its first state, and while ``hlsPlaybackError`` is set.
+    ///
+    /// The SDK does not leave the call on a failure.
+    @Published public internal(set) var hlsPlaybackState: HLSPlaybackState?
+
+    /// The error that stopped HLS playback. It is `nil` unless
+    /// ``playbackType`` is ``PlaybackType/hls(_:)``. It clears when playback
+    /// resumes.
+    @Published public internal(set) var hlsPlaybackError: HLSPlaybackError?
+
     /// Indicates whether the current user is speaking while their microphone is muted.
     ///
     /// This is a local signal derived from the active WebRTC audio device.
@@ -119,6 +141,13 @@ public class CallState: ObservableObject {
     @Published public internal(set) var closedCaptions: [CallClosedCaption] = []
 
     @Published public internal(set) var statsCollectionInterval: Int = 0
+
+    /// What HLS playback reporting needs from the latest join response.
+    ///
+    /// Nil when the backend disabled HLS stats, or the join sent no usable
+    /// `playback.stats_token`. The interval is the HLS interval, else the
+    /// WebRTC one, else 10 s, kept in the 1-60 s range the backend accepts.
+    internal private(set) var hlsStats: HLSStatsAdapter.Configuration?
 
     /// A public enum representing the settings for incoming video streams in a WebRTC
     /// session. This enum supports different policies like none, manual, or
@@ -177,8 +206,9 @@ public class CallState: ObservableObject {
             blockUser(id: event.user.id)
         case let .typeCallAcceptedEvent(event):
             update(from: event.call)
-        case .typeCallHLSBroadcastingStartedEvent:
+        case let .typeCallHLSBroadcastingStartedEvent(event):
             updateEgress(broadcasting: true)
+            followHLSPlaylist(event.hlsPlaylistUrl)
         case .typeCallHLSBroadcastingStoppedEvent:
             updateEgress(broadcasting: false)
         case let .typeCallCreatedEvent(event):
@@ -416,6 +446,27 @@ public class CallState: ObservableObject {
         mergeMembers(response.members)
         ownCapabilities = response.ownCapabilities
         statsCollectionInterval = response.statsOptions.reportingIntervalMs / 1000
+        hlsStats = makeHLSStats(from: response)
+        // The authenticator rejects invalid grants before this point.
+        playbackType = (try? response.playback?.hlsPlaylistURL())
+            .map(PlaybackType.hls) ?? .webRTC
+    }
+
+    private func makeHLSStats(
+        from response: JoinCallResponse
+    ) -> HLSStatsAdapter.Configuration? {
+        let options = response.statsOptions
+        guard
+            options.enableHlsStats != false,
+            let token = response.playback?.statsToken,
+            !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        let seconds = [options.reportingHlsIntervalMs ?? 0, options.reportingIntervalMs]
+            .first { $0 > 0 }
+            .map { TimeInterval($0) / 1000 } ?? 10
+        return HLSStatsAdapter.Configuration(token: token, interval: min(max(seconds, 1), 60))
     }
     
     internal func update(
@@ -673,6 +724,7 @@ public class CallState: ObservableObject {
             backstage: settings.backstage,
             broadcasting: settings.broadcasting,
             encryption: settings.encryption,
+            extraOpts: settings.extraOpts,
             frameRecording: settings.frameRecording,
             geofencing: settings.geofencing,
             individualRecording: settings.individualRecording,
@@ -727,9 +779,26 @@ public class CallState: ObservableObject {
         )
     }
 
+    /// A new HLS broadcast has a new playlist URL. While the call plays HLS,
+    /// follow it, so the viewer plays the new stream.
+    private func followHLSPlaylist(_ playlistUrl: String?) {
+        guard
+            case let .hls(current) = playbackType,
+            let url = playlistUrl?.hlsPlaylistURL,
+            url != current
+        else { return }
+        playbackType = .hls(url)
+    }
+
     private func didUpdate(_ egress: EgressResponse?) {
         broadcasting = egress?.broadcasting ?? false
         let runningStatus = "running"
+        // A starting broadcast has empty playlists until its first segment,
+        // and an empty variant playlist fails the stream at once. Like web,
+        // follow the egress URL only while the egress is running.
+        if egress?.hls?.status == runningStatus {
+            followHLSPlaylist(egress?.hls?.playlistUrl)
+        }
         rawRecordingStatus = egress?.rawRecording?.status == runningStatus
         individualRecordingStatus = egress?.individualRecording?.status == runningStatus
         compositeRecordingStatus = egress?.compositeRecording?.status == runningStatus

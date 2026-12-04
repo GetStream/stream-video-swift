@@ -14,6 +14,7 @@ extension JoinCallResponse {
         members: [MemberResponse] = [],
         membership: MemberResponse? = nil,
         ownCapabilities: [OwnCapability] = [],
+        playback: PlaybackResponse? = nil,
         statsOptions: StatsOptions = .init(enableRtcStats: false, reportingIntervalMs: 0)
     ) -> JoinCallResponse {
         .init(
@@ -24,7 +25,26 @@ extension JoinCallResponse {
             members: members,
             membership: membership,
             ownCapabilities: ownCapabilities,
+            playback: playback,
             statsOptions: statsOptions
+        )
+    }
+
+    /// A response the backend returns when it grants HLS playback: blank SFU
+    /// credentials and a `playback` value.
+    static func dummyHLSGrant(
+        call: CallResponse = .dummy(),
+        ownCapabilities: [OwnCapability] = [],
+        playback: PlaybackResponse = .dummy()
+    ) -> JoinCallResponse {
+        .dummy(
+            call: call,
+            credentials: .dummy(
+                server: .dummy(edgeName: "", url: "", wsEndpoint: ""),
+                token: ""
+            ),
+            ownCapabilities: ownCapabilities,
+            playback: playback
         )
     }
 }

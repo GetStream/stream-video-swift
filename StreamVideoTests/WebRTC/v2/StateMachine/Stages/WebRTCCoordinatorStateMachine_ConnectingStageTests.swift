@@ -169,6 +169,46 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
         }
     }
 
+    func test_transition_fromIdle_withHLSPlaybackEnabled_declaresPlaybackCapabilities() async throws {
+        subject = .connecting(
+            .init(),
+            create: true,
+            options: nil,
+            ring: true,
+            notify: false,
+            enableHLSPlayback: true
+        )
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+
+        try await assertTransition(
+            from: .idle,
+            expectedTarget: .error,
+            subject: subject
+        ) { [mockCoordinatorStack] _ in
+            XCTAssertEqual(
+                mockCoordinatorStack?.webRTCAuthenticator.declaredPlaybackCapabilities,
+                [true]
+            )
+        }
+    }
+
+    func test_transition_fromIdle_byDefault_doesNotDeclarePlaybackCapabilities() async throws {
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+
+        try await assertTransition(
+            from: .idle,
+            expectedTarget: .error,
+            subject: subject
+        ) { [mockCoordinatorStack] _ in
+            XCTAssertEqual(
+                mockCoordinatorStack?.webRTCAuthenticator.declaredPlaybackCapabilities,
+                [false]
+            )
+        }
+    }
+
     func test_transition_fromIdleAuthenticationFailsCreateFalse_transitionsToDisconnectedWithExpectedInput() async throws {
         subject.context.coordinator = mockCoordinatorStack.coordinator
         subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
@@ -192,7 +232,8 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
                 create: Bool,
                 ring: Bool,
                 notify: Bool,
-                options: CreateCallOptions?
+                options: CreateCallOptions?,
+                declaresPlaybackCapabilities: Bool
             ).self
             let input = try XCTUnwrap(
                 mockCoordinatorStack?.webRTCAuthenticator.recordedInputPayload(
@@ -234,7 +275,8 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
                 create: Bool,
                 ring: Bool,
                 notify: Bool,
-                options: CreateCallOptions?
+                options: CreateCallOptions?,
+                declaresPlaybackCapabilities: Bool
             ).self
             let input = try XCTUnwrap(
                 mockCoordinatorStack?.webRTCAuthenticator.recordedInputPayload(
@@ -250,6 +292,81 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
             XCTAssertTrue(input.notify)
             XCTAssertEqual(input.options?.team, options.team)
             XCTAssertTrue((target as? WebRTCCoordinator.StateMachine.Stage.ErrorStage)?.error is ClientError)
+        }
+    }
+
+    func test_transition_fromIdleHLSGrant_transitionsToHLSPlaybackWithoutConnectingToSFU() async throws {
+        let response = JoinCallResponse.dummyHLSGrant()
+        _ = prepareAudioStore()
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter?, JoinCallResponse), Error>.success((nil, response))
+        )
+
+        try await assertTransition(
+            from: .idle,
+            expectedTarget: .hlsPlayback,
+            subject: subject
+        ) { [mockCoordinatorStack] target in
+            XCTAssertEqual(target.context.initialJoinCallResponse, response)
+            XCTAssertNil(target.context.sfuFullObserver)
+            XCTAssertEqual(target.context.currentSFU, "")
+            XCTAssertEqual(
+                mockCoordinatorStack?.webRTCAuthenticator.timesCalled(.waitForAuthentication),
+                0
+            )
+            let sfuAdapter = await mockCoordinatorStack?.coordinator.stateAdapter.sfuAdapter
+            XCTAssertNil(sfuAdapter)
+        }
+    }
+
+    func test_transition_fromIdleHLSGrant_configuresTheHLSAudioSession() async throws {
+        let mockAudioStore = prepareAudioStore()
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter?, JoinCallResponse), Error>
+                .success((nil, .dummyHLSGrant()))
+        )
+
+        try await assertTransition(
+            from: .idle,
+            expectedTarget: .hlsPlayback,
+            subject: subject
+        ) { [mockCoordinatorStack] _ in
+            let identifier = await mockCoordinatorStack?.coordinator.stateAdapter.hlsAudioSession.identifier
+            let state = mockAudioStore.audioStore.state
+            XCTAssertEqual(state.audioSessionConfiguration.category, .playback)
+            XCTAssertEqual(state.activeSessionIdentifier, identifier)
+        }
+    }
+
+    func test_transition_fromIdleSFUGrant_doesNotConfigureTheHLSAudioSession() async throws {
+        let mockAudioStore = prepareAudioStore()
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter, JoinCallResponse), Error>
+                .success((mockCoordinatorStack.sfuStack.adapter, .dummy()))
+        )
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .waitForAuthentication,
+            with: Result<Void, Error>.success(())
+        )
+
+        try await assertTransition(
+            from: .idle,
+            expectedTarget: .connected,
+            subject: subject
+        ) { [mockCoordinatorStack] _ in
+            let identifier = await mockCoordinatorStack?.coordinator.stateAdapter.hlsAudioSession.identifier
+            let state = mockAudioStore.audioStore.state
+            XCTAssertNotEqual(state.audioSessionConfiguration.category, .playback)
+            XCTAssertNotEqual(state.activeSessionIdentifier, identifier)
         }
     }
 
@@ -439,7 +556,8 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
                 create: Bool,
                 ring: Bool,
                 notify: Bool,
-                options: CreateCallOptions?
+                options: CreateCallOptions?,
+                declaresPlaybackCapabilities: Bool
             ).self
             let input = try XCTUnwrap(
                 mockCoordinatorStack?.webRTCAuthenticator.recordedInputPayload(
@@ -484,7 +602,8 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
                 create: Bool,
                 ring: Bool,
                 notify: Bool,
-                options: CreateCallOptions?
+                options: CreateCallOptions?,
+                declaresPlaybackCapabilities: Bool
             ).self
             let input = try XCTUnwrap(
                 mockCoordinatorStack?.webRTCAuthenticator.recordedInputPayload(
@@ -497,6 +616,30 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
             XCTAssertFalse(input.notify)
             XCTAssertEqual(input.options?.team, options.team)
             XCTAssertEqual(input.options?.highScaleLivestreamPublisherHint, true)
+        }
+    }
+
+    func test_transition_fromRejoining_doesNotDeclarePlaybackCapabilities() async throws {
+        subject = .connecting(
+            .init(),
+            create: true,
+            options: nil,
+            ring: true,
+            notify: false,
+            enableHLSPlayback: true
+        )
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+
+        try await assertTransition(
+            from: .rejoining,
+            expectedTarget: .disconnected,
+            subject: subject
+        ) { [mockCoordinatorStack] _ in
+            XCTAssertEqual(
+                mockCoordinatorStack?.webRTCAuthenticator.declaredPlaybackCapabilities,
+                [false]
+            )
         }
     }
 
@@ -580,6 +723,17 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
     }
 
     // MARK: - Private helpers
+
+    /// Replaces the shared audio store for the test and restores it after.
+    private func prepareAudioStore() -> MockRTCAudioStore {
+        let mockAudioStore = MockRTCAudioStore()
+        mockAudioStore.makeShared()
+        addTeardownBlock {
+            await self.mockCoordinatorStack.coordinator.stateAdapter.cleanUp()
+            try await mockAudioStore.dismantle()
+        }
+        return mockAudioStore
+    }
 
     private func assertTransition(
         from: WebRTCCoordinator.StateMachine.Stage.ID,
