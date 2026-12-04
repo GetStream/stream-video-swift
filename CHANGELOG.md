@@ -4,6 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 # Upcoming
 
+### 🔄 Changed
+
+# [1.58.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.0)
+_December 04, 2026_
+
 ### ✅ Added
 - Audio session policies can set other-audio ducking on `AudioSessionConfiguration`. The default matches the current voice-processing ducking. [#1441](https://github.com/GetStream/stream-video-swift/pull/1441)
 - Add HLS playback for livestreams. Opt in with `enableHLSPlayback` when you join. [#1408](https://github.com/GetStream/stream-video-swift/pull/1408), [#1409](https://github.com/GetStream/stream-video-swift/pull/1409), [#1445](https://github.com/GetStream/stream-video-swift/pull/1445), [#1448](https://github.com/GetStream/stream-video-swift/pull/1448), [#1463](https://github.com/GetStream/stream-video-swift/pull/1463), [#1465](https://github.com/GetStream/stream-video-swift/pull/1465)
