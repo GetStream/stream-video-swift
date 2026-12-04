@@ -157,7 +157,8 @@ struct DetailedCallingView<Factory: ViewFactory>: View {
                             callType: callType,
                             callId: text,
                             encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
-                            enableHLSPlayback: callType == .livestream && AppEnvironment.hlsPlaybackIntegration == .enabled
+                            enableHLSPlayback: AppEnvironment.isCallTypeLivestream(callType)
+                                && AppEnvironment.hlsPlaybackIntegration == .enabled
                         )
                     } else {
                         if callFlow == .lobby {

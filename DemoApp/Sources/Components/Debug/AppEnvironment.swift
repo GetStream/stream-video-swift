@@ -266,6 +266,7 @@ extension AppEnvironment {
 
     enum SupportedDeeplink: Debuggable, CaseIterable {
         case pronto
+        case prontoStaging
         case staging
         case demo
         case legacy
@@ -275,6 +276,8 @@ extension AppEnvironment {
             switch self {
             case .pronto:
                 return BaseURL.pronto.url
+            case .prontoStaging:
+                return BaseURL.prontoStaging.url
             case .staging:
                 return BaseURL.staging.url
             case .demo:
@@ -290,6 +293,8 @@ extension AppEnvironment {
             switch self {
             case .pronto:
                 return "Pronto"
+            case .prontoStaging:
+                return "Pronto Staging"
             case .staging:
                 return "Staging"
             case .demo:
@@ -305,9 +310,9 @@ extension AppEnvironment {
     nonisolated(unsafe) static var supportedDeeplinks: [SupportedDeeplink] = {
         switch configuration {
         case .debug:
-            return [.pronto, .demo, .staging, .legacy, .livestream]
+            return [.pronto, .prontoStaging, .demo, .staging, .legacy, .livestream]
         case .test:
-            return [.pronto, .demo, .staging, .legacy]
+            return [.pronto, .prontoStaging, .demo, .staging, .legacy]
         case .release:
             return [.demo, .livestream]
         }
@@ -588,13 +593,23 @@ extension AppEnvironment {
 
 extension AppEnvironment {
 
-    nonisolated(unsafe) static var availableCallTypes: [String] = [
-        .development,
-        .default,
-        .audioRoom,
-        .livestream
+    /// A call type the demo can join, and whether it is a livestream.
+    struct DemoCallType: Hashable, Sendable {
+        var name: String
+        var isLivestream: Bool
+    }
+
+    nonisolated(unsafe) static var availableCallTypes: [DemoCallType] = [
+        .init(name: .development, isLivestream: false),
+        .init(name: .default, isLivestream: false),
+        .init(name: .audioRoom, isLivestream: false),
+        .init(name: .livestream, isLivestream: true)
     ]
     nonisolated(unsafe) static var preferredCallType: String?
+
+    static func isCallTypeLivestream(_ callType: String) -> Bool {
+        availableCallTypes.first { $0.name == callType }?.isLivestream ?? false
+    }
 }
 
 extension AppEnvironment {

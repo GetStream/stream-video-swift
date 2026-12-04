@@ -47,9 +47,7 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
     
     public var body: some View {
         Group {
-            if
-                let call = viewModel.call,
-                call.callType == .livestream {
+            if let call = viewModel.call, AppEnvironment.isCallTypeLivestream(call.callType) {
                 ZStack {
                     if call.state.backstage == true {
                         VStack {
