@@ -55,12 +55,14 @@ extension WebRTCCoordinator.StateMachine.Stage {
         ///   otherwise `nil`.
         /// - Note: Valid transition from: `.joined`, `.disconnected`,
         ///   `.connecting`, `.connected`, `.joining`,
-        ///   `.peerConnectionPreparing`, `.hlsPlayback`
+        ///   `.peerConnectionPreparing`, `.hlsPlayback`, `.fastReconnecting`,
+        ///   `.fastReconnected`, `.rejoining`, `.migrating`, `.migrated`
         override func transition(
             from previousStage: WebRTCCoordinator.StateMachine.Stage
         ) -> Self? {
             switch previousStage.id {
-            case .joined, .disconnected, .connecting, .connected, .joining, .peerConnectionPreparing, .hlsPlayback:
+            case .joined, .disconnected, .connecting, .connected, .joining, .peerConnectionPreparing, .hlsPlayback,
+                 .fastReconnecting, .fastReconnected, .rejoining, .migrating, .migrated:
                 execute()
                 return self
             default:
