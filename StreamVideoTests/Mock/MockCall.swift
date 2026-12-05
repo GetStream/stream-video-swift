@@ -101,6 +101,8 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
     /// Lets a test suspend a poll while another ring starts.
     var onUpdateRingState: (@Sendable () async throws -> Void)?
     var onGet: (@Sendable () async throws -> Void)?
+    /// Lets a test fail or suspend `accept`.
+    var onAccept: (@Sendable () async throws -> Void)?
     var onGetRingState: (@Sendable () async throws -> Void)?
     private(set) var ringStateRequests: [String?] = []
     /// When true, `reject` suspends until ``resumeReject()`` is called.
@@ -263,7 +265,8 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
     }
 
     override func accept() async throws -> AcceptCallResponse {
-        stubbedFunction[.accept] as! AcceptCallResponse
+        try await onAccept?()
+        return stubbedFunction[.accept] as! AcceptCallResponse
     }
 
     @discardableResult
