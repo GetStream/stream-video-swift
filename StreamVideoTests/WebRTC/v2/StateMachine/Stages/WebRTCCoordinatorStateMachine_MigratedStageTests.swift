@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import Combine
 @testable import StreamVideo
 import XCTest
 
@@ -53,6 +54,36 @@ final class WebRTCCoordinatorStateMachine_MigratedStageTests: XCTestCase, @unche
                 XCTAssertNil(subject.transition(from: nextStage))
             }
         }
+    }
+
+    func test_willTransitionAway_completingAuthentication_doesNotSetSFUAdapter() async throws {
+        let subject = try XCTUnwrap(subject)
+        let completed = expectation(description: "Coordinator join completed")
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter, JoinCallResponse), Error>
+                .success((mockCoordinatorStack.sfuStack.adapter, .dummy()))
+        )
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .waitForAuthentication,
+            with: Result<Void, Error>.success(())
+        )
+        await mockCoordinatorStack.clientEventReporter.setCompleteStageHandler { [weak subject] in
+            subject?.willTransitionAway()
+            completed.fulfill()
+        }
+        let transitions = CurrentValueSubject<WebRTCCoordinator.StateMachine.Stage?, Never>(nil)
+        subject.transition = { transitions.send($0) }
+
+        _ = subject.transition(from: .init(id: .migrating, context: subject.context))
+        await fulfillment(of: [completed], timeout: defaultTimeout)
+        await wait(for: 0.5)
+
+        XCTAssertNil(transitions.value)
+        let sfuAdapter = await mockCoordinatorStack.coordinator.stateAdapter.sfuAdapter
+        XCTAssertNil(sfuAdapter)
     }
 
     func test_transition_withoutCoordinator_transitionsToDisconnected() async throws {
