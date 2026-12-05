@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### 🐞 Fixed
-- Audio session policy updates made before CallKit activates the call now wait for the activation.
+- Audio session policy updates made before CallKit activates the call now wait for the activation. [#1474](https://github.com/GetStream/stream-video-swift/pull/1474)
 
 ### 🔄 Changed
 
