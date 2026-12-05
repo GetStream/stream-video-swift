@@ -802,7 +802,8 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let firstCallUUID = UUID()
         uuidFactory.getResult = firstCallUUID
         let call = stubCall(response: defaultGetCallResponse)
-        call.onAccept = { throw ClientError("accept failed") }
+        // A timeout is the case the join-failure path does not leave for.
+        call.onAccept = { throw TimeOutError() }
         subject.streamVideo = mockedStreamVideo
 
         subject.reportIncomingCall(
@@ -852,7 +853,11 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let call = stubCall(response: defaultGetCallResponse)
         let (acceptGate, acceptContinuation) = AsyncStream<Void>.makeStream()
         defer { acceptContinuation.finish() }
-        call.onAccept = { for await _ in acceptGate {} }
+        let (acceptStarted, acceptStartedContinuation) = AsyncStream<Void>.makeStream()
+        call.onAccept = {
+            acceptStartedContinuation.yield()
+            for await _ in acceptGate {}
+        }
         subject.streamVideo = mockedStreamVideo
 
         subject.reportIncomingCall(
@@ -869,6 +874,7 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
 
         let action = RecordingAnswerCallAction(call: firstCallUUID)
         subject.provider(callProvider, perform: action)
+        for await _ in acceptStarted { break }
         subject.provider(callProvider, perform: CXEndCallAction(call: firstCallUUID))
 
         await fulfillment { self.subject.callCount == 0 }

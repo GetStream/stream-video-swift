@@ -588,6 +588,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                     "Answering VoIP incoming call with callId:\(callToJoinEntry.call.callId) callType:\(callToJoinEntry.call.callType) callerId:\(callToJoinEntry.createdBy?.id)."
                 )
 
+            var isJoining = false
             do {
                 // Mark the CallKit accept before the async join work starts so
                 // the UI can keep the call in a transitional state while the
@@ -620,6 +621,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 // the joinSource hook above fulfils it on success, while the
                 // catch below fails it when the join aborts. Until then the
                 // system UI keeps showing the call as connecting.
+                isJoining = true
                 try await callToJoinEntry.call.join(
                     callSettings: callSettings,
                     policy: .peerConnectionReadinessAware,
@@ -650,8 +652,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 // (with their specific reasons) inside the join flow. Issuing
                 // another leave here would race that one and could drop the
                 // original leave reason, so only leave for failures the join
-                // flow has not already handled.
-                if !(error is CallJoinInterceptionError), !(error is TimeOutError) {
+                // flow has not already handled. Accept errors, including
+                // timeouts, always leave.
+                if !isJoining || !(error is CallJoinInterceptionError || error is TimeOutError) {
                     callToJoinEntry.call.leave(
                         initiator: .callkit,
                         reason: Call.LeaveReason.callkitAnswerFailed.rawValue
