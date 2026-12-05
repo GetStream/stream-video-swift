@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Stop joining a call from CallKit when accepting it fails or the call ends before it is accepted. [#1476](https://github.com/GetStream/stream-video-swift/pull/1476)
 - Leaving a call while it reconnects now ends the call and releases media. [#1475](https://github.com/GetStream/stream-video-swift/pull/1475)
 - Audio session policy updates made before CallKit activates the call now wait for the activation. [#1474](https://github.com/GetStream/stream-video-swift/pull/1474)
+- A call joined in the app keeps its audio when an earlier CallKit call ends.
 
 ### 🔄 Changed
 

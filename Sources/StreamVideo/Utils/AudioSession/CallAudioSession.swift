@@ -149,6 +149,10 @@ final class CallAudioSession: @unchecked Sendable {
             callSettingsPublisher: callSettingsPublisher,
             ownCapabilitiesPublisher: ownCapabilitiesPublisher
         )
+
+        if shouldSetActive {
+            configureForeignDeactivationObservation()
+        }
     }
 
     func deactivate() async {
@@ -489,6 +493,56 @@ final class CallAudioSession: @unchecked Sendable {
                 currentRoute: audioStore.state.currentRoute
             )
         )
+    }
+
+    /// Restores the activation this session made when the system deactivates
+    /// the audio session later.
+    ///
+    /// A session that activates the audio session itself can take the store
+    /// while an earlier CallKit call is still active. When that call ends,
+    /// CallKit deactivates the session and no CallKit activation follows.
+    /// CallKit-managed sessions are not observed. CallKit activates them again.
+    private func configureForeignDeactivationObservation() {
+        audioStore
+            .publisher(\.isActive)
+            .removeDuplicates()
+            .dropFirst()
+            .filter { !$0 }
+            .sinkTask(queue: processingQueue) { [weak self] _ in
+                await self?.restoreActivation()
+            }
+            .store(in: disposableBag)
+    }
+
+    private func restoreActivation() async {
+        guard
+            audioStore.state.activeSessionIdentifier == identifier,
+            let lastAppliedConfiguration,
+            lastAppliedConfiguration.isActive,
+            let lastCallSettings,
+            let lastOwnCapabilities
+        else {
+            return
+        }
+
+        do {
+            try await applyConfiguration(
+                lastAppliedConfiguration,
+                callSettings: lastCallSettings,
+                ownCapabilities: lastOwnCapabilities
+            ).result()
+            // Another session can take the store while the restore runs.
+            guard audioStore.state.activeSessionIdentifier == identifier else {
+                return
+            }
+            // CallKit made the engine unavailable. Open it after activation.
+            try audioStore.state.audioDeviceModule?.setEngineAvailability(true)
+        } catch {
+            log.error(
+                "Failed to restore the audio session: \(error).",
+                subsystems: .audioSession
+            )
+        }
     }
 
     /// Reapplies the last known category options when the system clears them,
