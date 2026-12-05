@@ -797,6 +797,102 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    @MainActor
+    func test_accept_acceptFails_callIsNotJoinedAndBridgeResets() async throws {
+        let firstCallUUID = UUID()
+        uuidFactory.getResult = firstCallUUID
+        let call = stubCall(response: defaultGetCallResponse)
+        call.onAccept = { throw ClientError("accept failed") }
+        subject.streamVideo = mockedStreamVideo
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+
+        await waitExpectation(timeout: 1)
+
+        let action = RecordingAnswerCallAction(call: firstCallUUID)
+        subject.provider(callProvider, perform: action)
+
+        await fulfillment { self.subject.callCount == 0 }
+        XCTAssertEqual(call.timesCalled(.join), 0)
+        XCTAssertTrue(action.failWasCalled)
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(
+            call.recordedInputPayload(String.self, for: .leave),
+            ["CXAnswerCallAction.failed"]
+        )
+        XCTAssertEqual(call.leaveInitiators, [.callkit])
+        await fulfillment {
+            if case .idle = self.subject.eventPipelineSubject.value {
+                return true
+            } else {
+                return false
+            }
+        }
+        XCTAssertFalse(
+            callProvider.invocations.contains {
+                switch $0 {
+                case .reportCall:
+                    return true
+                default:
+                    return false
+                }
+            }
+        )
+    }
+
+    @MainActor
+    func test_accept_callEndsWhileAccepting_callIsNotJoined() async throws {
+        let firstCallUUID = UUID()
+        uuidFactory.getResult = firstCallUUID
+        let call = stubCall(response: defaultGetCallResponse)
+        let (acceptGate, acceptContinuation) = AsyncStream<Void>.makeStream()
+        defer { acceptContinuation.finish() }
+        call.onAccept = { for await _ in acceptGate {} }
+        subject.streamVideo = mockedStreamVideo
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+
+        await waitExpectation(timeout: 1)
+        // Task identifiers come from the same factory. Keep them unique so
+        // the end task does not replace the answer task in the bag.
+        uuidFactory.getResult = nil
+
+        let action = RecordingAnswerCallAction(call: firstCallUUID)
+        subject.provider(callProvider, perform: action)
+        subject.provider(callProvider, perform: CXEndCallAction(call: firstCallUUID))
+
+        await fulfillment { self.subject.callCount == 0 }
+        acceptContinuation.finish()
+
+        await fulfillment { action.failWasCalled }
+        XCTAssertEqual(call.timesCalled(.join), 0)
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(
+            call.recordedInputPayload(String.self, for: .leave),
+            ["CXEndCallAction"]
+        )
+        XCTAssertFalse(
+            callProvider.invocations.contains {
+                switch $0 {
+                case .reportCall:
+                    return true
+                default:
+                    return false
+                }
+            }
+        )
+    }
+
     // MARK: - timedOutPerforming
 
     @MainActor

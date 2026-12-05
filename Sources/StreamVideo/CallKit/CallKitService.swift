@@ -594,12 +594,14 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 // app is waking up.
                 eventPipelineSubject.send(.accept)
                 try await callToJoinEntry.call.accept()
-            } catch {
-                log.error(error, subsystems: .callKit)
-                completeActionOnce { action.fail() }
-            }
 
-            do {
+                // The end action removes the entry and leaves the call. Do
+                // not join a call that ended while accept was running.
+                guard callEntry(for: action.callUUID) != nil else {
+                    completeActionOnce { action.fail() }
+                    return
+                }
+
                 // Publish the concrete call as soon as the join flow starts so
                 // CallViewModel can present the joining screen even when the
                 // app was launched from CallKit in the background.
