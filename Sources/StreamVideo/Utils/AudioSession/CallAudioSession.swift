@@ -187,7 +187,7 @@ final class CallAudioSession: @unchecked Sendable {
     ) {
         self.policy = policy
 
-        guard delegate != nil else {
+        guard didPerformActivation else {
             return
         }
 
