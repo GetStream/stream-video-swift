@@ -277,7 +277,7 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         call.state.backstage = false
         await fulfilmentInMainActor { session.livestreamState == .live }
         await gate.open()
-        await settle()
+        await wait(for: 0.2)
 
         XCTAssertEqual(call.timesCalled(.join), 1)
     }
@@ -299,7 +299,7 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         window.rootViewController = nil
         await fulfilmentInMainActor { lifecycle.disappeared }
         await gate.open()
-        await settle()
+        await wait(for: 0.2)
 
         XCTAssertEqual(call.leaveInitiators, [.app])
         XCTAssertEqual(call.timesCalled(.join), 0)
@@ -679,12 +679,6 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         call.state.backstage = backstage
         InjectedValues[\.streamVideo] = mockStreamVideo
         return call
-    }
-
-    /// Lets main-actor work that a test cannot observe finish, before the
-    /// test asserts that something did not happen.
-    private func settle() async {
-        try? await Task.sleep(nanoseconds: 200_000_000)
     }
 
     @MainActor
