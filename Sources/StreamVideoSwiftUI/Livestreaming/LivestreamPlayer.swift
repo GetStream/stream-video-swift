@@ -63,6 +63,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// Whether the player opts in to HLS playback when it joins.
     var enableHLSPlayback: Bool
     
+    /// A callback for the leave button of a `.live` error view.
+    var onDismiss: (() -> Void)?
+
     /// A callback triggered when the fullscreen state changes.
     var onFullScreenStateChange: ((Bool) -> Void)?
     
@@ -137,6 +140,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
     ///     it joins. The backend may then send the viewer to HLS. Defaults to
     ///     `false`.
+    ///   - onDismiss: Called when the viewer leaves from the error view of a
+    ///     `.live` player. Without it, the player dismisses its presentation.
     ///   - onFullScreenStateChange: A callback for fullscreen state changes.
     public init(
         viewFactory: Factory = DefaultViewFactory.shared,
@@ -147,10 +152,12 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         joinPolicy: JoinPolicy = .auto,
         showsLeaveCallButton: Bool = false,
         enableHLSPlayback: Bool = false,
+        onDismiss: (() -> Void)? = nil,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
         self.enableHLSPlayback = enableHLSPlayback
+        self.onDismiss = onDismiss
         let call = InjectedValues[\.streamVideo].call(callType: type, callId: id)
         _session = State(
             initialValue: LivestreamSession(
@@ -180,10 +187,12 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         streamPaused: Bool = false,
         enableHLSPlayback: Bool = false,
         session: LivestreamSession? = nil,
+        onDismiss: (() -> Void)? = nil,
         onFullScreenStateChange: ((Bool) -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
         self.enableHLSPlayback = enableHLSPlayback
+        self.onDismiss = onDismiss
         _session = State(
             initialValue: session ?? LivestreamSession(
                 call: call,
@@ -712,11 +721,17 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         startLive(showsLoading: false)
     }
 
-    /// Leaves. On a `.live` error it also dismisses the screen.
-    private func didTapLeave() {
+    /// Leaves. On a `.live` error it also dismisses the screen, through
+    /// `onDismiss` when set.
+    func didTapLeave() {
         let dismissesScreen = joinPolicy == .live && showsError
         leaveLivestream()
-        if dismissesScreen { presentationMode.wrappedValue.dismiss() }
+        guard dismissesScreen else { return }
+        if let onDismiss {
+            onDismiss()
+        } else {
+            presentationMode.wrappedValue.dismiss()
+        }
     }
     
     /// Sets the adapter call, unless the adapter holds a call.

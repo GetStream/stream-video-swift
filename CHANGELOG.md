@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### ✅ Added
-- Add `LivestreamPlayer.JoinPolicy.live`. The player waits while the livestream is in backstage, joins when it goes live, and joins again after the host stops and restarts it. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
+- Add `LivestreamPlayer.JoinPolicy.live`. The player waits while the livestream is in backstage, joins when it goes live, and joins again after the host stops and restarts it. Use `onDismiss` to close the screen after an error. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 ### 🔄 Changed
 
