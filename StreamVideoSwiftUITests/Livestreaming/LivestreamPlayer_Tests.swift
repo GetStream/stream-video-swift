@@ -80,6 +80,18 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
             object: left
         )
         left.state.backstage = false
+        XCTAssertEqual(fresh.timesCalled(.join), 0)
+        video.process(
+            .coordinatorEvent(
+                .typeCallLiveStartedEvent(
+                    CallLiveStartedEvent(
+                        call: .dummy(backstage: false, cid: left.cId),
+                        callCid: left.cId,
+                        createdAt: Date()
+                    )
+                )
+            )
+        )
 
         await fulfillment { fresh.timesCalled(.join) == 1 }
         XCTAssertEqual(left.timesCalled(.join), 1)
@@ -120,6 +132,21 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
             object: left
         )
         left.state.backstage = false
+        await withCheckedContinuation { continuation in
+            video.process(
+                .coordinatorEvent(
+                    .typeCallLiveStartedEvent(
+                        CallLiveStartedEvent(
+                            call: .dummy(backstage: false, cid: left.cId),
+                            callCid: left.cId,
+                            createdAt: Date()
+                        )
+                    )
+                )
+            ) {
+                continuation.resume()
+            }
+        }
 
         XCTAssertEqual(fresh.timesCalled(.join), 0)
         XCTAssertEqual(left.timesCalled(.join), 0)

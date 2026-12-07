@@ -34,6 +34,7 @@ final class LivestreamJoinController<Factory: ViewFactory>: ObservableObject {
         self.joinPolicy = joinPolicy
         self.livestreamState = livestreamState
         self.countdown = countdown
+        observeCallEvents()
     }
 
     func joinOnAppear() {
@@ -56,12 +57,16 @@ final class LivestreamJoinController<Factory: ViewFactory>: ObservableObject {
     }
 
     func handleBackstageChange() {
-        if shouldJoinWhenBackstageEnds {
-            replaceCallAndJoin()
-            return
-        }
+        // The left call no longer receives go-live. That arrives on StreamVideo.
+        guard !shouldJoinFreshCall else { return }
         guard livestreamState != .joining else { return }
         applyCallState()
+    }
+
+    func handleCoordinatorEvent(_ event: VideoEvent) {
+        guard shouldJoinFreshCall, joinPolicy == .auto else { return }
+        guard isGoLive(event, cid: session.call.cId) else { return }
+        replaceCallAndJoin()
     }
 
     func join() {
@@ -79,8 +84,25 @@ final class LivestreamJoinController<Factory: ViewFactory>: ObservableObject {
         livestreamState = .initial
     }
 
-    private var shouldJoinWhenBackstageEnds: Bool {
-        shouldJoinFreshCall && joinPolicy == .auto && !session.call.state.backstage
+    private func observeCallEvents() {
+        InjectedValues[\.streamVideo]
+            .eventPublisher()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in
+                self?.handleCoordinatorEvent(event)
+            }
+            .store(in: disposableBag)
+    }
+
+    private func isGoLive(_ event: VideoEvent, cid: String) -> Bool {
+        switch event {
+        case let .typeCallLiveStartedEvent(event):
+            return event.callCid == cid
+        case let .typeCallUpdatedEvent(event):
+            return event.callCid == cid && event.call.backstage == false
+        default:
+            return false
+        }
     }
 
     private func consumeIgnoredCallEnded() -> Bool {

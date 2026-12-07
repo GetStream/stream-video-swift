@@ -43,10 +43,12 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     var onFullScreenStateChange: ((Bool) -> Void)?
     
     /// Holds the call the player renders.
-    @ObservedObject var session: LivestreamSession
+    /// The view creates this object, so `@StateObject` keeps the first instance.
+    @StateObject var session: LivestreamSession
 
     /// Joins, leaves, and replaces the call.
-    @ObservedObject var joinController: LivestreamJoinController<Factory>
+    /// The view creates this object, so `@StateObject` keeps the first instance.
+    @StateObject var joinController: LivestreamJoinController<Factory>
 
     var call: Call { session.call }
 
@@ -97,8 +99,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         self.viewFactory = viewFactory
         let call = InjectedValues[\.streamVideo].call(callType: type, callId: id)
         let session = LivestreamSession(call: call)
-        _session = ObservedObject(wrappedValue: session)
-        _joinController = ObservedObject(
+        _session = StateObject(wrappedValue: session)
+        _joinController = StateObject(
             wrappedValue: LivestreamJoinController(
                 session: session,
                 joinPolicy: joinPolicy,
@@ -128,8 +130,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ) {
         self.viewFactory = viewFactory
         let session = LivestreamSession(call: call)
-        _session = ObservedObject(wrappedValue: session)
-        _joinController = ObservedObject(
+        _session = StateObject(wrappedValue: session)
+        _joinController = StateObject(
             wrappedValue: LivestreamJoinController(
                 session: session,
                 joinPolicy: joinPolicy,
@@ -161,24 +163,12 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 livestreamControls
             }
         }
-        .onChange(of: state.participants) { participants in
-            muteWhenVideoAppears(participants)
-        }
-        .onReceive(callEndedPublisher) { notification in
-            joinController.handleCallEnded(notification)
-        }
-        .onChange(of: call.state.backstage) { _ in
-            joinController.handleBackstageChange()
-        }
-        .onChange(of: controlsShown) { _ in
-            hideControlsAfterDelay()
-        }
-        .onAppear {
-            joinController.joinOnAppear()
-        }
-        .onDisappear {
-            leaveOnDisappear()
-        }
+        .onChange(of: state.participants) { muteWhenVideoAppears($0) }
+        .onReceive(callEndedPublisher) { joinController.handleCallEnded($0) }
+        .onChange(of: call.state.backstage) { _ in joinController.handleBackstageChange() }
+        .onChange(of: controlsShown) { _ in hideControlsAfterDelay() }
+        .onAppear { joinController.joinOnAppear() }
+        .onDisappear { leaveOnDisappear() }
     }
     
     func toggleAudioOutput() {
@@ -202,6 +192,24 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             return
         }
         muteLivestreamOnJoin()
+    }
+
+    func updateTrackPlayback(for participant: CallParticipant) {
+        participant.track?.isEnabled = !streamPaused
+        guard !streamPaused else { return }
+        controlsShown = false
+    }
+
+    func loadRecordingsIfNeeded() {
+        guard recordings == nil else { return }
+        Task {
+            do {
+                recordings = try await call.listRecordings()
+            } catch {
+                log.error("Error fetching recordings: \(error)")
+                recordings = []
+            }
+        }
     }
 
     func hideControlsAfterDelay() {
@@ -283,18 +291,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             Text(L10n.Call.Livestream.ended)
                 .multilineTextAlignment(.center)
                 .foregroundColor(colors.livestreamText)
-                .onAppear {
-                    if recordings == nil {
-                        Task {
-                            do {
-                                recordings = try await call.listRecordings()
-                            } catch {
-                                log.error("Error fetching recordings: \(error)")
-                                recordings = []
-                            }
-                        }
-                    }
-                }
+                .onAppear { loadRecordingsIfNeeded() }
             
             if let recordings, !recordings.isEmpty {
                 VStack(spacing: 8) {
@@ -331,18 +328,11 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                     customData: [:],
                     call: call
                 )
-                .onTapGesture {
-                    controlsShown = true
-                }
+                .onTapGesture { controlsShown = true }
                 .overlay(
                     controlsShown ? LivestreamPlayPauseButton(
                         streamPaused: $streamPaused
-                    ) {
-                        participant.track?.isEnabled = !streamPaused
-                        if !streamPaused {
-                            controlsShown = false
-                        }
-                    } : nil
+                    ) { updateTrackPlayback(for: participant) } : nil
                 )
             } else {
                 VStack(alignment: .center) {
@@ -375,18 +365,12 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                         imageName: !muted
                             ? "speaker.wave.2.fill"
                             : "speaker.slash.fill"
-                    ) {
-                        toggleAudioOutput()
-                    }
-                    LivestreamButton(imageName: "viewfinder") {
-                        fullScreen.toggle()
-                    }
+                    ) { toggleAudioOutput() }
+                    LivestreamButton(imageName: "viewfinder") { fullScreen.toggle() }
                     if showsLeaveCallButton {
                         LivestreamButton(
                             imageName: "phone.down.fill"
-                        ) {
-                            leaveLivestream()
-                        }
+                        ) { leaveLivestream() }
                     }
                 }
                 .padding()
@@ -497,9 +481,7 @@ struct LivestreamButton: View {
     
     var body: some View {
         Button {
-            withAnimation {
-                action()
-            }
+            withAnimation(action)
         } label: {
             Image(systemName: imageName)
                 .padding(.all, 4)
