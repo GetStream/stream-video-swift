@@ -262,8 +262,31 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     @MainActor
-    func test_livestreamPlayer_live_disappearsWhileWaiting_doesNotJoinLater() async {
+    func test_livestreamPlayer_live_reconnectLoadsWhileTheCallGoesLive_joinsOnce() async {
         let call = makeLiveCall(backstage: true)
+        let session = makeLiveSession(call)
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .backstage }
+        let gate = Gate()
+        call.onGet = { await gate.wait() }
+        mockStreamVideo.state.connection = .disconnected()
+        mockStreamVideo.state.connection = .connected
+        await fulfilmentInMainActor { call.timesCalled(.get) == 2 }
+
+        call.state.backstage = false
+        await fulfilmentInMainActor { session.livestreamState == .live }
+        await gate.open()
+        await settle()
+
+        XCTAssertEqual(call.timesCalled(.join), 1)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_disappearsWhileLoading_doesNotJoinLater() async {
+        let call = makeLiveCall(backstage: false)
+        let gate = Gate()
+        call.onGet = { await gate.wait() }
         let session = makeLiveSession(call)
         let lifecycle = Lifecycle()
         let window = host(
@@ -271,12 +294,12 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
             lifecycle
         )
         defer { window.isHidden = true }
-        await fulfilmentInMainActor { session.livestreamState == .backstage }
+        await fulfilmentInMainActor { call.timesCalled(.get) == 1 }
 
         window.rootViewController = nil
         await fulfilmentInMainActor { lifecycle.disappeared }
-        await fulfillment { call.timesCalled(.leave) == 1 }
-        call.state.backstage = false
+        await gate.open()
+        await settle()
 
         XCTAssertEqual(call.leaveInitiators, [.app])
         XCTAssertEqual(call.timesCalled(.join), 0)
@@ -647,7 +670,7 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         return adapter
     }
 
-    /// A call whose `get` and `join` succeed and whose state reports `backstage`.
+    /// A call whose `get` and `join` succeed, with the given `backstage`.
     @MainActor
     private func makeLiveCall(backstage: Bool) -> MockCall {
         let call = MockCall()
@@ -656,6 +679,12 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         call.state.backstage = backstage
         InjectedValues[\.streamVideo] = mockStreamVideo
         return call
+    }
+
+    /// Lets main-actor work that a test cannot observe finish, before the
+    /// test asserts that something did not happen.
+    private func settle() async {
+        try? await Task.sleep(nanoseconds: 200_000_000)
     }
 
     @MainActor
@@ -725,5 +754,22 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
             player: player,
             callController: callController
         )
+    }
+}
+
+/// Suspends `get` until the test opens it.
+private actor Gate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var isOpen = false
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        isOpen = true
+        continuation?.resume()
+        continuation = nil
     }
 }

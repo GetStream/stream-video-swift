@@ -14,6 +14,7 @@ final class LivestreamSession: ObservableObject {
 
     private var stateCancellable: AnyCancellable?
 
+    /// The call the player renders.
     var call: Call {
         didSet {
             objectWillChange.send()
@@ -21,6 +22,7 @@ final class LivestreamSession: ObservableObject {
         }
     }
 
+    /// The state that the player shows.
     @Published var livestreamState: LivestreamState
 
     /// Whether the player joined the call and has not left it.

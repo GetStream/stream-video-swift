@@ -80,6 +80,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// Redraws the player when the session changes.
     @State private var sessionChangeCount = 0
 
+    /// The call the player renders.
     var call: Call { session.call }
 
     /// The state object representing the call's current state.
@@ -612,6 +613,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             session.isJoined = true
             livestreamState = call.state.backstage ? .backstage : .live
         } catch {
+            guard !Task.isCancelled else { return }
             livestreamState = .error
             log.error("Error joining livestream")
         }
@@ -628,10 +630,10 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             do {
                 try await call.get()
                 guard !Task.isCancelled, call === session.call else { return }
-                if call.state.backstage {
-                    didChange(backstage: true)
-                } else if call.state.endedAt != nil {
+                if call.state.endedAt != nil {
                     livestreamState = .ended
+                } else if call.state.backstage {
+                    didChange(backstage: true)
                 } else {
                     await join()
                 }
@@ -662,6 +664,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     private func didChange(backstage: Bool) {
         if joinPolicy == .live, !session.isJoined, !backstage {
             if livestreamState == .backstage {
+                // An earlier load may still run, and would join too.
+                liveTask?.cancel()
                 liveTask = Task { @MainActor in await join() }
             }
             return
@@ -687,6 +691,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
 
+    /// Shows the ended view when a `.live` player that has not joined
+    /// learns that the call ended.
     private func didChangeEndedAt() {
         guard joinPolicy == .live, !session.isJoined, state.endedAt != nil else { return }
         livestreamState = .ended
@@ -713,6 +719,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
             joinPolicy == .live,
             connected,
             !isCoordinatorConnected,
+            !session.isJoined,
             livestreamState == .backstage
         else { return }
         startLive(showsLoading: false)
