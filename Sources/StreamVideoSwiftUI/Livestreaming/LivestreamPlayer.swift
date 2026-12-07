@@ -36,15 +36,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         case none
         /// Automatically joins the livestream on appearance and leave on disappearance.
         case auto
-        /// Joins only while the livestream is live.
-        ///
-        /// The player loads the call on appearance. While the call is in
-        /// backstage, it shows the waiting view and does not join. It joins
-        /// with audio and video off when the call goes live. When the host
-        /// stops the livestream, the player leaves and waits again. It
-        /// leaves on disappearance. If loading or joining fails, the leave
-        /// button of the error view also dismisses the presented or pushed
-        /// screen.
+        /// Waits during backstage and joins when the livestream goes live,
+        /// again after each Stop Live. Leaves on disappearance.
         case live
     }
     
@@ -73,11 +66,11 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// A callback triggered when the fullscreen state changes.
     var onFullScreenStateChange: ((Bool) -> Void)?
     
-    /// Holds the call and the state of the player. The call changes when
-    /// the player takes a fresh call after the host stops the livestream.
+    /// The call and player state. The call changes after Stop Live.
     @State var session: LivestreamSession
 
-    /// Redraws the player when the session changes.
+    /// Redraws on session changes. Not `@StateObject`: tests call the
+    /// player without hosting it, where `@StateObject` warns and stalls.
     @State private var sessionChangeCount = 0
 
     /// The call the player renders.
@@ -125,7 +118,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// The task that loads the call and joins it for the `.live` policy.
     @State var liveTask: Task<Void, Never>?
 
-    /// Whether the coordinator connection is connected.
+    /// Starts `true`, so the first `connected` value does not reload.
     @State var isCoordinatorConnected = true
 
     private let disposableBag = DisposableBag()
@@ -615,7 +608,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         } catch {
             guard !Task.isCancelled else { return }
             livestreamState = .error
-            log.error("Error joining livestream")
+            log.error("Error joining livestream: \(error)")
         }
     }
 
@@ -645,8 +638,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
 
-    /// Replaces the call that left with a fresh one and loads it. The call
-    /// that left no longer receives events.
+    /// Loads a fresh call, because the call that left gets no events.
     private func swapCall() {
         clearPictureInPictureCall()
         session.isJoined = false
@@ -659,8 +651,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         startLive()
     }
 
-    /// Follows the backstage state. A `.live` player that has not joined
-    /// joins when the backstage ends, and never shows the live layout.
+    /// Follows backstage. A waiting `.live` player joins when it ends.
     private func didChange(backstage: Bool) {
         if joinPolicy == .live, !session.isJoined, !backstage {
             if livestreamState == .backstage {
@@ -691,16 +682,13 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         }
     }
 
-    /// Shows the ended view when a `.live` player that has not joined
-    /// learns that the call ended.
+    /// Shows the ended view for a waiting `.live` player.
     private func didChangeEndedAt() {
         guard joinPolicy == .live, !session.isJoined, state.endedAt != nil else { return }
         livestreamState = .ended
     }
 
-    /// Takes a fresh call when the host stops the livestream. Stop Live sets
-    /// the backstage before the call leaves, which tells it apart from
-    /// other remote leaves.
+    /// Takes a fresh call after Stop Live, which sets backstage first.
     private func didEndCall(_ notification: Notification) {
         guard
             joinPolicy == .live,
@@ -711,8 +699,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         swapCall()
     }
 
-    /// Calls the livestream again after the coordinator reconnects, because
-    /// a reconnect drops the watch of the call.
+    /// Loads the call again, because a reconnect drops the watch.
     private func didChange(isCoordinatorConnected connected: Bool) {
         defer { isCoordinatorConnected = connected }
         guard
@@ -725,8 +712,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         startLive(showsLoading: false)
     }
 
-    /// Leaves the livestream. An error of a `.live` player also dismisses
-    /// the screen, because the viewer has no other way out.
+    /// Leaves. On a `.live` error it also dismisses the screen.
     private func didTapLeave() {
         let dismissesScreen = joinPolicy == .live && showsError
         leaveLivestream()

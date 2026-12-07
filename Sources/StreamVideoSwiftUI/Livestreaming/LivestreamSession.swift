@@ -6,9 +6,7 @@ import Combine
 import Foundation
 import StreamVideo
 
-/// Holds the call that the livestream player renders and its state.
-///
-/// Replacing `call` publishes the state of the new call.
+/// Holds the livestream player's call and state. The call can change.
 @MainActor
 final class LivestreamSession: ObservableObject {
 
