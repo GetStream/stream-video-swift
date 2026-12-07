@@ -46,7 +46,7 @@ Newer features include:
 
 ## What is Stream?
 
-Stream allows developers to rapidly deploy scalable feeds, chat messaging and video with an industry leading 99.999% uptime SLA guarantee.
+Stream Video is a set of SDKs and a backend API for adding in-app video calling, audio calls, audio rooms and livestreaming to your app. The SDKs include UI components and call state handling, and calls run on Stream's global edge network.
 
 With Stream's video components, you can use our SDK to build in-app video calling, audio rooms, audio calls, or live streaming. The best place to get started is with our tutorials:
 
@@ -152,7 +152,7 @@ let streamVideo = StreamVideo(
 
 The `Call` class provides all the information about the call, such as its participants, whether the call is being recorded, etc. It also provides methods to perform standard actions available during a call, such as muting/unmuting users, sending reactions, changing the camera input, granting permissions, recording, etc.
 
-You can create a new `Call` via the `StreamVideo`'s method `func call(callType: String, callId: String, members: [Member])`.
+You get a `Call` from `StreamVideo` with `func call(callType: String, callId: String, callSettings: CallSettings? = nil) -> Call`, for example `streamVideo.call(callType: "default", callId: "123")`. This doesn't create the call on the backend yet: call `join(create: true)` to create and join it, or `create(memberIds:)` to create it with members.
 
 ### SwiftUI SDK
 
@@ -210,134 +210,4 @@ We also offer [Chat SDK](https://github.com/GetStream/stream-chat-swift) that se
 
 ## Roadmap
 
-Video roadmap and changelog is available [here](https://github.com/GetStream/protocol/discussions/127).
-
-### 0.2 milestone
-
-- [x] Toast views
-- [x] Test coverage
-- [x] Lobby updates (show participants and events)
-- [x] Support settings.audio.default_device
-- [x] Report SDK version number on all API calls
-- [x] Fix AppClips
-- [x] Pagination on query channels
-
-### 0.3 milestone
-
-- [x] Remote pinning of users
-- [x] Add chat to the AppStore app (and app clip if possible)
-- [x] Stability
-- [x] API integration tests
-- [x] CPU usage improvements
-- [x] Audio Room UIKit tutorial
-- [x] Improved chat integration
-- [x] Screensharing from mobile
-- [x] Button to switch speakerphone/earpiece
-- [x] Audio filters
-
-### 0.4 milestone
-
-- [x] Picture-in-picture support
-- [x] Enable SFU switching
-- [x] Address testing feedback
-- [x] Call Analytics / Stats
-- [x] Thermal state improvements
-- [x] Test with many participants
-- [x] Testing on more devices
-
-### 0.5.0 milestone
-
-- [x] Tap to focus
-- [x] Complete reconnection flows
-- [x] Camera controls (zooming, tap to focus)
-- [x] Picture-in-picture improvements
-
-### 1.0.0 milestone - April
-
-- [x] Blur & AI video filters
-- [x] Analytics and stats for calls
-- [x] Standardization across SDKs
-- [x] Livestream, default video player UI for all SDKs
-- [x] Improved CallKit integration
-- [x] Benchmarks for audio rooms and livestreams
-
-### 1.1.0 milestone - June
-
-- [x] Improve noise reduction/cancelation
-- [x] Improved support for teams & multi-tenant
-- [x] Session timers
-- [x] RTMP out
-
-### 1.2.0 milestone - September
-
-- [x] Reconnection V2
-- [x] PiP improvements
-- [x] Missed calls support
-- [x] Joining calls ahead of time
-
-### 1.3.0 milestone - December
-
-- [x] Manual quality selection (currently it's always automatic)
-- [x] Improve performance on lower end devices
-- [x] AV1 & VP9 support
-- [x] Codec negotiation
-
-### 1.4.0 milestone - March
-- [x] Closed Captions and multi language support for transcriptions
-- [x] Swift 6 support
-- [x] AI Voice agent support
-- [x] Better audio support for livestreams
-
-### 1.5.0 milestone - June
-- [x] Livestreaming support on 1080p @ 60fps
-- [x] Improve visibility on join call issues
-- [x] Stats V2
-- [x] Configure policies based on the the device's proximity information
-
-### 1.6.0 milestone - September
-
-- [x] Pausing video on low bandwidths
-- [x] Distinguish between RTMP and regular tracks
-- [x] WHIP
-- [x] SRT ingress
-- [x] Python RTC SDK (A/V AI integrations)
-- [x] TURN/STUN on TCP/UDP 443 and static IP ranges
-
-### 1.7.0 milestone - December
-
-- [x] Hifi Audio
-- [x] Screensharing Audio
-- [x] Video call moderation
-- [x] Ringing individual members
-- [x] Distinguish between WebRTC users and ingest sources (RTMP or SIP)
-
-### 1.8.0 milestone - March
-
-- [x] Battery usage improvements
-- [x] Thermal state improvements
-- [x] Swift 6.2 support
-- [x] Ringing call improvements on slower networks
-- [x] Support for raw and individual recording
-
-### 1.9.0 milestone - June
-
-- [x] WebRTC upgrade to the latest version
-- [x] External mic support
-- [x] Improved join call analytics
-
-### 1.10.0 milestone - September
-
-- [] Migrate to Stream Core
-- [] Reduce SDK size
-- [] Improve ringing reliability
-
-### After 1.10.0
-
-- RTMP streaming from device
-- Query call session endpoint + better missed calls support
-- SIP
-- Breakout rooms
-- Ingress for SRT, RTSP, SDI, NDI, MTS/ MPEG-2 TS, RIST and Zixi
-- Whiteboards
-- RTSP input (via egress, same as RTMP input)
-- WHEP
+The Video roadmap and changelog are on the [Roadmap & Changelog](https://getstream.io/video/docs/api/roadmap-and-changelog/) page and in [GitHub discussion #127](https://github.com/GetStream/protocol/discussions/127).
