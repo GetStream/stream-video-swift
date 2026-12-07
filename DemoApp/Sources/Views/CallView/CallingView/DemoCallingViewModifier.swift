@@ -74,6 +74,11 @@ struct DemoCallingViewModifier: ViewModifier {
                 }
             }
             .toastView(toast: $viewModel.toast)
+            .fullScreenCover(item: $appState.livestreamPlayer) { target in
+                DemoLivestreamPlayerCover(target: target) {
+                    appState.livestreamPlayer = nil
+                }
+            }
     }
 
     private func joinCallIfNeeded(with callId: String, callType: String) {
@@ -84,6 +89,10 @@ struct DemoCallingViewModifier: ViewModifier {
         Task {
             do {
                 try await streamVideo.connect()
+                guard !appState.presentLivestreamPlayerIfNeeded(
+                    callType: callType,
+                    callId: callId
+                ) else { return }
                 let call = streamVideo.call(callType: callType, callId: callId)
                 await call.updatePublishOptions(
                     preferredVideoCodec: AppEnvironment.preferredVideoCodec.videoCodec

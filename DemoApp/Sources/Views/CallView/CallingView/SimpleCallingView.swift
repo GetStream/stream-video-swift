@@ -257,6 +257,10 @@ struct SimpleCallingView: View {
                 members: []
             )
         case .join:
+            guard !appState.presentLivestreamPlayerIfNeeded(
+                callType: callType,
+                callId: text
+            ) else { return }
             await prepareCall(id: text)
             await setEncryptionIfNeeded(for: text)
             viewModel.joinCall(

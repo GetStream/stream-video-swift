@@ -46,6 +46,7 @@ final class AppState: ObservableObject {
     }
 
     @Published var activeAnonymousCallId: String = ""
+    @Published var livestreamPlayer: LivestreamPlayerTarget?
     @Published var voIPPushToken: String? {
         didSet {
             if voIPPushToken != oldValue {
@@ -69,6 +70,17 @@ final class AppState: ObservableObject {
     @Published var users: [User]
 
     let unsecureRepository = UnsecureRepository()
+
+    /// Opens the `.live` player instead of a join through `CallViewModel`.
+    /// Returns whether the debug toggle asked for it.
+    func presentLivestreamPlayerIfNeeded(callType: String, callId: String) -> Bool {
+        guard
+            AppEnvironment.livestreamJoinPolicy == .live,
+            AppEnvironment.isCallTypeLivestream(callType)
+        else { return false }
+        livestreamPlayer = .init(callType: callType, callId: callId)
+        return true
+    }
 
     // MARK: Mutable
 
