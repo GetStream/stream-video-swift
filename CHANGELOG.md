@@ -4,6 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 # Upcoming
 
+### ✅ Added
+- Add `LivestreamPlayer.JoinPolicy.live`. The player waits while the livestream is in backstage, joins when it goes live, and joins again after the host stops and restarts it.
+
 ### 🔄 Changed
 
 # [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
