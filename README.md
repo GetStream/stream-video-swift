@@ -4,13 +4,13 @@
   <a href="https://www.swift.org/package-manager/"><img src="https://img.shields.io/badge/SPM-compatible-green" /></a>
 </p>
 <p align="center">
-  <a href="https://getstream.io/video/docs/sdk/ios/"><img src="https://img.shields.io/badge/iOS-13%2B-lightblue" /></a>
+  <a href="https://getstream.io/video/docs/ios/"><img src="https://img.shields.io/badge/iOS-13%2B-lightblue" /></a>
   <a href="https://swift.org"><img src="https://img.shields.io/badge/Swift-5.9%2B-orange.svg" /></a>
 </p>
 <p align="center">
-  <img id="stream-video-label" alt="StreamVideo" src="https://img.shields.io/badge/StreamVideo-7.71%20MB-blue"/>
-  <img id="stream-video-swiftui-label" alt="StreamVideoSwiftUI" src="https://img.shields.io/badge/StreamVideoSwiftUI-2.41%20MB-blue"/>
-  <img id="stream-video-uikit-label" alt="StreamVideoUIKit" src="https://img.shields.io/badge/StreamVideoUIKit-2.53%20MB-blue"/>
+  <img id="stream-video-label" alt="StreamVideo" src="https://img.shields.io/badge/StreamVideo-8.07%20MB-blue"/>
+  <img id="stream-video-swiftui-label" alt="StreamVideoSwiftUI" src="https://img.shields.io/badge/StreamVideoSwiftUI-2.48%20MB-blue"/>
+  <img id="stream-video-uikit-label" alt="StreamVideoUIKit" src="https://img.shields.io/badge/StreamVideoUIKit-2.6%20MB-blue"/>
   <img id="stream-web-rtc-label" alt="StreamWebRTC" src="https://img.shields.io/badge/StreamWebRTC-12.48%20MB-blue"/>
 </p>
 <p align="center">
@@ -20,6 +20,22 @@
 ![Stream Video for iOS Header image](https://github.com/GetStream/stream-video-swift/assets/12433593/e4a44ae5-a8eb-4ac7-8910-28187aa011f6)
 
 This is the official iOS SDK for StreamVideo, a platform for building apps with video and audio calling support. The repository includes a low-level SDK and a set of reusable UI components, available in both UIKit and SwiftUI.
+
+## Current Version
+
+**v1** is the current major version. Read the [documentation](https://getstream.io/video/docs/ios/), and find the latest release on the [releases page](https://github.com/GetStream/stream-video-swift/releases).
+
+Newer features include:
+
+- **Closed captions and transcriptions**
+- **Noise cancellation**
+- **Picture in picture**
+- **Livestreaming**: host and watch livestreams, with HLS and RTMP
+- **Ringing calls** with CallKit
+- **Video filters**, such as background blur
+- **End-to-end encryption**
+- **High-fidelity audio**
+- **Speaking while muted** detection
 
 ## Quick Links
 

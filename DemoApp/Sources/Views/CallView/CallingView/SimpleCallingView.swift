@@ -95,7 +95,7 @@ struct SimpleCallingView: View {
                     resignFirstResponder()
                     Task {
                         await performCallAction(
-                            callType != .livestream ? .lobby : .join
+                            AppEnvironment.isCallTypeLivestream(callType) ? .join : .lobby
                         )
                     }
                 } label: {
@@ -161,8 +161,10 @@ struct SimpleCallingView: View {
         {
             AppEnvironment.EncryptionKeys.shared.applyDeeplink(deeplinkInfo)
 
-            if !Set(AppEnvironment.availableCallTypes).contains(deeplinkInfo.callType) {
-                AppEnvironment.availableCallTypes.append(deeplinkInfo.callType)
+            if !AppEnvironment.availableCallTypes.contains(where: { $0.name == deeplinkInfo.callType }) {
+                AppEnvironment.availableCallTypes.append(
+                    .init(name: deeplinkInfo.callType, isLivestream: false)
+                )
             }
             AppEnvironment.preferredCallType = deeplinkInfo.callType
 
@@ -231,7 +233,7 @@ struct SimpleCallingView: View {
 
     private var callTypeTitle: String {
         switch callType {
-        case .livestream:
+        case let type where AppEnvironment.isCallTypeLivestream(type):
             return "Livestream"
         case .audioRoom:
             return "AudioRoom"
@@ -242,7 +244,7 @@ struct SimpleCallingView: View {
 
     private func performCallAction(_ action: CallAction) async {
         viewModel.update(
-            participantsSortComparators: callType == .livestream
+            participantsSortComparators: AppEnvironment.isCallTypeLivestream(callType)
                 ? livestreamOrAudioRoomSortPreset
                 : defaultSortPreset
         )
@@ -261,7 +263,8 @@ struct SimpleCallingView: View {
                 callType: callType,
                 callId: text,
                 encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
-                enableHLSPlayback: callType == .livestream && AppEnvironment.hlsPlaybackIntegration == .enabled
+                enableHLSPlayback: AppEnvironment.isCallTypeLivestream(callType)
+                    && AppEnvironment.hlsPlaybackIntegration == .enabled
             )
         case let .start(callId):
             await prepareCall(id: callId)
