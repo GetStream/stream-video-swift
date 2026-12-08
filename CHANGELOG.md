@@ -24,6 +24,7 @@ _December 04, 2026_
 - Stop restarting an active recording when other audio session state changes. [#1439](https://github.com/GetStream/stream-video-swift/pull/1439)
 - Fix a rare crash or missed SFU connection state update when a call joins. [#1416](https://github.com/GetStream/stream-video-swift/pull/1416)
 - Stop reading the audio session state after a call ends. [#1462](https://github.com/GetStream/stream-video-swift/pull/1462)
+- Fix a rare hang when a call sets up or tears down its audio session. [#1467](https://github.com/GetStream/stream-video-swift/pull/1467)
 
 ### 🔄 Changed
 
