@@ -25,8 +25,16 @@ case "$mode" in
   lane-cold)
     lane
     ;;
-  lane-after-listing)
-    state "before lane"
+  lane-settled*)
+    # First CoreSimulator use makes the runner remount the iOS 26.5 runtime.
+    start=$(date +%s)
+    xcrun simctl list devices > /dev/null
+    for _ in $(seq 1 60); do
+      xcrun simctl runtime list | grep -q "Cryptex Mount Preferred" && break
+      sleep 2
+    done
+    echo "settled after $(( $(date +%s) - start ))s"
+    xcrun simctl runtime list | grep "iOS 26.5"
     lane
     ;;
   generic-cold)
