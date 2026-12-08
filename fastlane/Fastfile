@@ -33,7 +33,10 @@ before_all do |lane|
   if is_ci
     setup_ci
     setup_git_config
-    select_xcode(version: xcode_version) unless lanes_without_xcode.include?(lane)
+    unless lanes_without_xcode.include?(lane)
+      select_xcode(version: xcode_version)
+      wait_for_simulator_runtime
+    end
   elsif lane == :test_e2e
     stop_e2e_helpers
   end
@@ -201,14 +204,26 @@ lane :create_credentials_config do
   sh('touch ../TestTools/Credentials.xcconfig')
 end
 
-lane :build_test_app_and_frameworks do
+# The CI image remounts the iOS 26.5 runtime on first simulator use.
+# Simulator lookups and asset catalog builds fail until that ends.
+# ponytail: waits up to 90s for the remount marker. Remove this once the
+# image ships with the runtime already remounted.
+private_lane :wait_for_simulator_runtime do
+  sh('xcrun simctl list devices > /dev/null')
+  45.times do
+    break if sh('xcrun simctl runtime list', log: false).include?('Cryptex Mount Preferred')
+
+    sleep(2)
+  end
+end
+
+lane :build_test_app_and_frameworks do |options|
   scan(
     project: xcode_project,
     scheme: 'DemoApp',
     testplan: 'SwiftUIDemoApp',
-    # Scan's simulator lookup fails on the CI image. A build needs no device.
-    destination: 'generic/platform=iOS Simulator',
-    skip_detect_devices: true,
+    # Scan's default simulator lookup fails with Xcode 26.6.
+    devices: options[:device],
     result_bundle: true,
     derived_data_path: derived_data_path,
     cloned_source_packages_path: source_packages_path,
