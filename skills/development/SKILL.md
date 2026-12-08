@@ -89,6 +89,10 @@ If measurement cannot run, report size impact as unverified.
   Avoid newer Swift syntax, such as `weak let` from Swift 6.2.
   Unwrap an implicitly unwrapped optional before you capture it in a closure.
   The old compiler captures it as a plain optional, and the code fails to compile.
+- Keep the content of a SwiftUI modifier in one branch.
+  An `if`/`else` around the content gives it a new identity when the condition flips.
+  SwiftUI then rebuilds it and runs `onDisappear` and `onAppear`.
+  Switch the input instead, for example to `Empty()` for a missing publisher.
 - Follow the [antislop rules](references/antislop.md) for all new Swift code.
 
 ## Result
