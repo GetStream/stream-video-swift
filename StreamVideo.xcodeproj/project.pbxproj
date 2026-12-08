@@ -464,6 +464,7 @@
 				Utils/StreamAppStateAdapter/StreamAppStateAdapter_Tests.swift,
 				Utils/StreamMediaDurationFormatter_Tests.swift,
 				Utils/ToastView_Tests.swift,
+				"Utils/View+OptionalPublisher_Tests.swift",
 			);
 			target = 84F7380D287C141000A363F4 /* StreamVideoSwiftUITests */;
 		};
