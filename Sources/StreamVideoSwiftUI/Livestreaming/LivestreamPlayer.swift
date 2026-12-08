@@ -63,7 +63,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     /// Whether the player opts in to HLS playback when it joins.
     var enableHLSPlayback: Bool
     
-    /// A callback for the leave button of a `.live` error view.
+    /// Called when the viewer of a `.live` player taps leave.
     var onDismiss: (() -> Void)?
 
     /// A callback triggered when the fullscreen state changes.
@@ -142,7 +142,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///     `false`.
     ///   - onFullScreenStateChange: A callback for fullscreen state changes.
     ///   - onDismiss: Called when the viewer of a `.live` player taps leave.
-    ///     Without it, the player dismisses its presentation.
+    ///     Without it, the player dismisses its presentation. Set it when
+    ///     the player is not presented.
     public init(
         viewFactory: Factory = DefaultViewFactory.shared,
         type: String,
