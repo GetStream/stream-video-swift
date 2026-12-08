@@ -65,6 +65,8 @@ struct DemoCallingViewModifier: ViewModifier {
                 autoJoinIfNeeded(from: appState.deeplinkInfo)
             }
             .onReceive(appState.$activeCall) { call in
+                // The `.live` cover player owns its call.
+                guard appState.livestreamPlayer == nil else { return }
                 viewModel.setActiveCall(call)
                 call?.setDisconnectionTimeout(AppEnvironment.disconnectionTimeout.duration)
             }

@@ -13,6 +13,7 @@ extension AppEnvironment {
         /// `CallViewModel` joins, and the player does not.
         case none
         /// A full-screen `LivestreamPlayer` loads, waits and joins.
+        /// It skips the demo's encryption setup.
         case live
 
         /// Label consumed by the shared debug menu renderer.
