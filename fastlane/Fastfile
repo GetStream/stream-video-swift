@@ -480,6 +480,9 @@ private_lane :build_example_app do |options|
     scheme: options[:scheme],
     clean: is_localhost,
     configuration: 'Debug',
+    # Scan's default simulator lookup fails with Xcode 26.6.
+    destination: 'generic/platform=iOS Simulator',
+    skip_detect_devices: true,
     derived_data_path: options[:derived_data_path],
     cloned_source_packages_path: source_packages_path,
     build_for_testing: true,
