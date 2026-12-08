@@ -157,6 +157,28 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func test_livestreamPlayer_live_leaveWhileLive_leavesAndCallsOnDismiss() async {
+        let call = makeLiveCall(backstage: false)
+        let session = makeLiveSession(call)
+        var dismissCount = 0
+        let subject = LivestreamPlayer(
+            call: call,
+            joinPolicy: .live,
+            showsLeaveCallButton: true,
+            session: session,
+            onDismiss: { dismissCount += 1 }
+        )
+        let window = host(subject)
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .live }
+
+        subject.didTapLeave()
+
+        XCTAssertEqual(dismissCount, 1)
+        XCTAssertEqual(call.leaveInitiators, [.user])
+    }
+
+    @MainActor
     func test_livestreamPlayer_live_joinFails_showsTheError() async {
         let call = makeLiveCall(backstage: false)
         call.stubbedJoinError = ClientError("join failed")

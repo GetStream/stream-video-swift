@@ -140,9 +140,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
     ///     it joins. The backend may then send the viewer to HLS. Defaults to
     ///     `false`.
-    ///   - onDismiss: Called when the viewer leaves from the error view of a
-    ///     `.live` player. Without it, the player dismisses its presentation.
     ///   - onFullScreenStateChange: A callback for fullscreen state changes.
+    ///   - onDismiss: Called when the viewer of a `.live` player taps leave.
+    ///     Without it, the player dismisses its presentation.
     public init(
         viewFactory: Factory = DefaultViewFactory.shared,
         type: String,
@@ -152,8 +152,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         joinPolicy: JoinPolicy = .auto,
         showsLeaveCallButton: Bool = false,
         enableHLSPlayback: Bool = false,
-        onDismiss: (() -> Void)? = nil,
-        onFullScreenStateChange: ((Bool) -> Void)? = nil
+        onFullScreenStateChange: ((Bool) -> Void)? = nil,
+        onDismiss: (() -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
         self.enableHLSPlayback = enableHLSPlayback
@@ -187,8 +187,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         streamPaused: Bool = false,
         enableHLSPlayback: Bool = false,
         session: LivestreamSession? = nil,
-        onDismiss: (() -> Void)? = nil,
-        onFullScreenStateChange: ((Bool) -> Void)? = nil
+        onFullScreenStateChange: ((Bool) -> Void)? = nil,
+        onDismiss: (() -> Void)? = nil
     ) {
         self.viewFactory = viewFactory
         self.enableHLSPlayback = enableHLSPlayback
@@ -721,12 +721,10 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         startLive(showsLoading: false)
     }
 
-    /// Leaves. On a `.live` error it also dismisses the screen, through
-    /// `onDismiss` when set.
+    /// Leaves. A `.live` player also dismisses, through `onDismiss` if set.
     func didTapLeave() {
-        let dismissesScreen = joinPolicy == .live && showsError
         leaveLivestream()
-        guard dismissesScreen else { return }
+        guard joinPolicy == .live else { return }
         if let onDismiss {
             onDismiss()
         } else {
