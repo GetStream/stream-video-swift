@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Keep the content of `onReceive` with an optional publisher when the publisher appears or goes. Before, SwiftUI rebuilt the content, for example the call screen under `onCallEnded`. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 ### 🔄 Changed
+- `LivestreamPlayer` no longer shows its controls on the error view. Give the viewer your own way to leave the screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 # [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
 _December 09, 2026_

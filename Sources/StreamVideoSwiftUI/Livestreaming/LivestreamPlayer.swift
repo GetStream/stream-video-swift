@@ -136,7 +136,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     ///   - joinPolicy: The policy dictating how users join the livestream. Defaults to `.auto`.
     ///     Use `.live` to wait for the livestream to go live.
     ///   - showsLeaveCallButton: Whether to show a button to leave the call. Defaults to `false`.
-    ///     The button always shows while the player shows an error.
     ///   - enableHLSPlayback: Whether the player opts in to HLS playback when
     ///     it joins. The backend may then send the viewer to HLS. Defaults to
     ///     `false`.
@@ -218,7 +217,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         ZStack {
             if showsError {
                 errorView
-                livestreamControls
             } else if livestreamState == .joining {
                 loadingView
             } else if livestreamState == .backstage {
@@ -371,24 +369,14 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         livestreamState == .error || state.hlsPlaybackError != nil
     }
     
-    /// Whether the controls show. An error keeps them on, so a viewer in full
-    /// screen can leave.
-    private func showsControls(inFullScreen fullScreen: Bool) -> Bool {
-        controlsShown || !fullScreen || showsError
-    }
-
-    /// Whether the full-screen button shows. A viewer in full screen with an
-    /// error needs it to return.
-    private func showsFullScreenButton(inFullScreen fullScreen: Bool) -> Bool {
-        !showsError || fullScreen
-    }
-
     @ViewBuilder
     private var errorView: some View {
         Text(L10n.Call.Livestream.error)
             .multilineTextAlignment(.center)
             .foregroundColor(colors.livestreamText)
             .padding()
+            // The error view has no controls to leave full screen.
+            .onAppear { fullScreen = false }
     }
     
     @ViewBuilder
@@ -535,40 +523,33 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     @ViewBuilder
     private var livestreamControls: some View {
-        if showsControls(inFullScreen: fullScreen) {
+        if controlsShown || !fullScreen {
             VStack {
                 Spacer()
                 HStack(spacing: 8) {
-                    if !showsError {
-                        LiveIndicator()
-                        if showParticipantCount {
-                            LivestreamParticipantsView(
-                                participantsCount:
-                                Int(state.participantCount)
-                            )
-                        }
+                    LiveIndicator()
+                    if showParticipantCount {
+                        LivestreamParticipantsView(
+                            participantsCount:
+                            Int(state.participantCount)
+                        )
                     }
 
                     Spacer()
 
-                    if !showsError {
-                        LivestreamButton(
-                            imageName: !muted
-                                ? "speaker.wave.2.fill"
-                                : "speaker.slash.fill"
-                        ) {
-                            toggleAudioOutput()
-                        }
+                    LivestreamButton(
+                        imageName: !muted
+                            ? "speaker.wave.2.fill"
+                            : "speaker.slash.fill"
+                    ) {
+                        toggleAudioOutput()
                     }
 
-                    if showsFullScreenButton(inFullScreen: fullScreen) {
-                        LivestreamButton(imageName: "viewfinder") {
-                            fullScreen.toggle()
-                        }
+                    LivestreamButton(imageName: "viewfinder") {
+                        fullScreen.toggle()
                     }
 
-                    // An error leaves the viewer no other way out.
-                    if showsLeaveCallButton || showsError {
+                    if showsLeaveCallButton {
                         LivestreamButton(
                             imageName: "phone.down.fill"
                         ) {
@@ -583,13 +564,9 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                 )
                 .foregroundColor(colors.livestreamCallControlsColor)
                 .overlay(
-                    Group {
-                        if !showsError {
-                            LivestreamDurationView(
-                                duration: formatter.format(state.duration)
-                            )
-                        }
-                    }
+                    LivestreamDurationView(
+                        duration: formatter.format(state.duration)
+                    )
                 )
             }
         }

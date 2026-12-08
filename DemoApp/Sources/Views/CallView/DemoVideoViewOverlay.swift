@@ -49,8 +49,9 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
         Group {
             if let call = viewModel.call, AppEnvironment.isCallTypeLivestream(call.callType) {
                 ZStack {
-                    // A `.live` viewer needs its hang-up button while it waits.
-                    if call.state.backstage == true || joinPolicy(for: call) == .live {
+                    // A player that joins by itself can wait or fail before a
+                    // join, so its viewer needs the hang-up button.
+                    if call.state.backstage == true || joinPolicy(for: call) != .none {
                         VStack {
                             viewFactory.makeCallTopView(viewModel: viewModel)
                             Spacer()
