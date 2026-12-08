@@ -65,8 +65,10 @@ struct DemoCallingViewModifier: ViewModifier {
                 autoJoinIfNeeded(from: appState.deeplinkInfo)
             }
             .onReceive(appState.$activeCall) { call in
-                // The `.live` cover player owns its call.
-                guard appState.livestreamPlayer == nil else { return }
+                // A `.live` player waits through Stop Live for the restart.
+                if call == nil, AppEnvironment.isLivePlayerCall(viewModel.call) {
+                    return
+                }
                 viewModel.setActiveCall(call)
                 call?.setDisconnectionTimeout(AppEnvironment.disconnectionTimeout.duration)
             }
@@ -76,11 +78,6 @@ struct DemoCallingViewModifier: ViewModifier {
                 }
             }
             .toastView(toast: $viewModel.toast)
-            .fullScreenCover(item: $appState.livestreamPlayer) { target in
-                DemoLivestreamPlayerCover(target: target) {
-                    appState.livestreamPlayer = nil
-                }
-            }
     }
 
     private func joinCallIfNeeded(with callId: String, callType: String) {
@@ -91,7 +88,7 @@ struct DemoCallingViewModifier: ViewModifier {
         Task {
             do {
                 try await streamVideo.connect()
-                guard !appState.presentLivestreamPlayerIfNeeded(
+                guard !viewModel.showLivestreamIfPlayerJoins(
                     callType: callType,
                     callId: callId
                 ) else { return }

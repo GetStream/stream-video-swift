@@ -257,7 +257,7 @@ struct SimpleCallingView: View {
                 members: []
             )
         case .join:
-            guard !appState.presentLivestreamPlayerIfNeeded(
+            guard !viewModel.showLivestreamIfPlayerJoins(
                 callType: callType,
                 callId: text
             ) else { return }

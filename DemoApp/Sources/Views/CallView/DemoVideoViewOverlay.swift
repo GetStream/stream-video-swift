@@ -49,7 +49,8 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
         Group {
             if let call = viewModel.call, AppEnvironment.isCallTypeLivestream(call.callType) {
                 ZStack {
-                    if call.state.backstage == true {
+                    // A `.live` viewer needs its hang-up button while it waits.
+                    if call.state.backstage == true || AppEnvironment.isLivePlayerCall(call) {
                         VStack {
                             viewFactory.makeCallTopView(viewModel: viewModel)
                             Spacer()
@@ -60,9 +61,11 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
                         viewFactory: viewFactory,
                         type: call.callType,
                         id: call.callId,
-                        joinPolicy: .none,
+                        joinPolicy: joinPolicy,
                         showsLeaveCallButton: true,
-                        onFullScreenStateChange: { [weak viewModel] in viewModel?.hideUIElements = $0 }
+                        enableHLSPlayback: AppEnvironment.hlsPlaybackIntegration == .enabled,
+                        onFullScreenStateChange: { [weak viewModel] in viewModel?.hideUIElements = $0 },
+                        onDismiss: { [weak viewModel] in viewModel?.setActiveCall(nil) }
                     )
                     .enablePictureInPicture(AppEnvironment.pictureInPictureIntegration == .enabled)
                 }
@@ -74,5 +77,17 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// `JoinPolicy` is nested in the generic player, so map the setting.
+    private var joinPolicy: LivestreamPlayer<Factory>.JoinPolicy {
+        switch AppEnvironment.livestreamJoinPolicy {
+        case .none:
+            return .none
+        case .auto:
+            return .auto
+        case .live:
+            return .live
+        }
     }
 }

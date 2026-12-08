@@ -152,7 +152,7 @@ struct DetailedCallingView<Factory: ViewFactory>: View {
                 Task {
                     await setPreferredVideoCodec(for: text)
                     if callAction == .joinCall {
-                        guard !appState.presentLivestreamPlayerIfNeeded(
+                        guard !viewModel.showLivestreamIfPlayerJoins(
                             callType: callType,
                             callId: text
                         ) else { return }
