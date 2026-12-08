@@ -52,9 +52,63 @@ Manually cover exclusions, including tests and test plans.
 If OCR is unavailable, disclose the limit and complete the manual review.
 Delegation requires no separate model provider.
 
+## Automated review comments
+
+Review bots also comment on pull requests. Check each finding against the current source before you act on it.
+With authorization to reply, answer each thread once:
+
+- For a valid finding, fix it and name the commit that contains the fix.
+- For a declined finding, give the reason in one or two sentences.
+
+These reasons are accepted for declining a finding. State the applicable one:
+
+- The code is in the demo app only, and the finding has no effect on the SDK.
+- The behavior is intentional and agrees with another SDK or with the backend contract.
+- The finding is about style only, and the formatter accepts the code.
+- The fix needs a seam in production code that only a test uses.
+- The scenario cannot occur. Name the caller or the invariant that prevents it.
+
+Do not rename tests or add abstractions only to satisfy a bot.
+
 ## Handoff
 
+### Explain the diff
+
+Reviewers most often ask why a change is necessary. Answer before they ask.
+In the chat handoff, list each hunk that a reader cannot understand from the diff alone, with its reason:
+
+- Removed code, and the code that replaces it.
+- Code that moved without a change.
+- A changed order of operations, queue, or priority.
+- A hardcoded value or a new default.
+- A change that is not related to the goal.
+- Generated files, and the command that generated them.
+
+With authorization, post these notes as review comments on the pull request.
+
+### Merge readiness
+
+An approval does not make a pull request ready to merge.
+Before you report it as ready, read the remote check results for the head commit. Report each failing check.
+For changes to audio, joining, reconnection, CallKit, or media, the team tests the branch on real calls before merge.
+List the scenarios to test in Manual Testing Notes. Report them as not tested until a person confirms them.
+
+### PR titles
+
+Start the title with a type tag, then a space, then an imperative summary of the user-visible result.
+Use `[Fix]`, `[Enhancement]`, `[Feature]`, `[CI]`, `[Docs]`, or `[Hygiene]`.
+Example: `[Fix] Keep local audio muted when signaling fails`.
+Put ticket identifiers in Issue Links, not in the title.
+
 ### PR descriptions
+
+`Dangerfile` checks every pull request that is not a draft. It warns in these conditions:
+
+- A checklist line marked `(required)` is not ticked.
+- The diff has more than 500 lines. Split the work, or stack pull requests on a feature branch.
+- The manual QA box is ticked and the pull request has no `QAed` label.
+
+Tick the manual QA box only when the change needs manual QA. Report each required box that you cannot tick truthfully.
 
 For every PR description you create or edit, read the current [GitHub template](../../.github/PULL_REQUEST_TEMPLATE.md).
 Preserve its headings, order, required sections, and checklist wording. Keep checklist states truthful.

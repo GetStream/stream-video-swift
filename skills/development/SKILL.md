@@ -63,6 +63,8 @@ Never add or edit entries under a released version.
 Include a pull request link when one exists.
 Do not cite a ticket number or a ticket URL.
 If no pull request exists yet, leave the entry without a link. Never invent links or use placeholders.
+Add the link as soon as the pull request exists. Reviewers request it when it is missing.
+After you merge the base branch, check again that the entry is under `# Upcoming` and has no duplicate.
 Describe the user-visible change briefly.
 
 ## Binary size

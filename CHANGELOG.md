@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### 🐞 Fixed
 - Stop joining a call from CallKit when accepting it fails or the call ends before it is accepted. [#1476](https://github.com/GetStream/stream-video-swift/pull/1476)
+- Leaving a call while it reconnects now ends the call and releases media. [#1475](https://github.com/GetStream/stream-video-swift/pull/1475)
 
 ### 🔄 Changed
 
@@ -27,6 +28,7 @@ _December 04, 2026_
 - Stop restarting an active recording when other audio session state changes. [#1439](https://github.com/GetStream/stream-video-swift/pull/1439)
 - Fix a rare crash or missed SFU connection state update when a call joins. [#1416](https://github.com/GetStream/stream-video-swift/pull/1416)
 - Stop reading the audio session state after a call ends. [#1462](https://github.com/GetStream/stream-video-swift/pull/1462)
+- Fix a rare hang when a call sets up or tears down its audio session. [#1467](https://github.com/GetStream/stream-video-swift/pull/1467)
 
 ### 🔄 Changed
 

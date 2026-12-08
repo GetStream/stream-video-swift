@@ -35,7 +35,7 @@ warn("Please provide a summary in the Pull Request description") if pr_body.leng
 # end
 
 # Make it clear that a PR is ready for QA and needs to be picked up by someone to test the changes
-has_ticked_qa_checkbox = pr_body.include?("[x] This PR should be manually QAed")
+has_ticked_qa_checkbox = pr_body.include?("[x] This change should receive manual QA")
 has_ready_for_qa_label = pr_labels.any? { |label| label.include?("Ready For QA") }
 has_qaed_label = pr_labels.any? { |label| label.include?("QAed") }
 if !has_qaed_label && (has_ready_for_qa_label || has_ticked_qa_checkbox)
