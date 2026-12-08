@@ -201,13 +201,14 @@ lane :create_credentials_config do
   sh('touch ../TestTools/Credentials.xcconfig')
 end
 
-lane :build_test_app_and_frameworks do |options|
+lane :build_test_app_and_frameworks do
   scan(
     project: xcode_project,
     scheme: 'DemoApp',
     testplan: 'SwiftUIDemoApp',
-    # Without a device, scan's default lookup fails on the CI image.
-    devices: options[:device],
+    # Scan's simulator lookup fails on the CI image. A build needs no device.
+    destination: 'generic/platform=iOS Simulator',
+    skip_detect_devices: true,
     result_bundle: true,
     derived_data_path: derived_data_path,
     cloned_source_packages_path: source_packages_path,
