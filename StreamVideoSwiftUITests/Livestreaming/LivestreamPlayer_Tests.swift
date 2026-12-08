@@ -56,9 +56,9 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_livestreamPlayer_join_enableHLSPlayback_passesTheOptInToTheCall() async {
         let call = MockCall()
         call.stub(for: .join, with: JoinCallResponse.dummy())
+        let subject = LivestreamPlayer(call: call, enableHLSPlayback: true)
 
-        let window = host(LivestreamPlayer(call: call, enableHLSPlayback: true))
-        defer { window.isHidden = true }
+        subject.joinLivestream()
 
         await fulfillment { call.recordedEnableHLSPlayback == [true] }
     }

@@ -36,8 +36,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         case none
         /// Automatically joins the livestream on appearance and leave on disappearance.
         case auto
-        /// Waits during backstage and joins when the livestream goes live,
-        /// again after each Stop Live. Leaves on disappearance.
+        /// Waits during backstage and joins when the livestream goes live.
+        /// Joins again each time it restarts. Leaves on disappearance.
         case live
     }
     
@@ -631,7 +631,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         let call = call
         liveTask = Task { @MainActor in
             do {
-                try await call.get()
+                _ = try await call.get()
                 guard !Task.isCancelled, call === session.call else { return }
                 if call.state.endedAt != nil {
                     livestreamState = .ended
