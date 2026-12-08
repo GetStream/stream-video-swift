@@ -795,6 +795,74 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_didUpdatePolicy_beforeCallKitActivation_appliesPolicyOnlyAfterActivation() async {
+        let callSettingsSubject = CurrentValueSubject<CallSettings, Never>(
+            CallSettings(audioOn: true, speakerOn: true)
+        )
+        let capabilitiesSubject = CurrentValueSubject<Set<OwnCapability>, Never>([.sendAudio])
+        let delegate = SpyAudioSessionAdapterDelegate()
+        let initialPolicy = MockAudioSessionPolicy()
+        initialPolicy.stub(
+            for: .configuration,
+            with: AudioSessionConfiguration(
+                isActive: true,
+                category: .playAndRecord,
+                mode: .voiceChat,
+                options: [.allowBluetoothHFP],
+                overrideOutputAudioPort: .speaker
+            )
+        )
+        let updatedPolicy = MockAudioSessionPolicy()
+        updatedPolicy.stub(
+            for: .configuration,
+            with: AudioSessionConfiguration(
+                isActive: true,
+                category: .playAndRecord,
+                mode: .voiceChat,
+                options: [.allowBluetoothA2DP],
+                overrideOutputAudioPort: .speaker
+            )
+        )
+        subject = .init(policy: initialPolicy)
+        await claimOwnership(of: subject)
+        subject.activate(
+            callSettingsPublisher: callSettingsSubject.eraseToAnyPublisher(),
+            ownCapabilitiesPublisher: capabilitiesSubject.eraseToAnyPublisher(),
+            delegate: delegate,
+            statsAdapter: nil,
+            shouldSetActive: false
+        )
+
+        let unexpectedActivation = expectation(
+            description: "Session stays inactive until CallKit activates."
+        )
+        unexpectedActivation.assertForOverFulfill = false
+        unexpectedActivation.isInverted = true
+        mockAudioStore.audioStore
+            .publisher(\.isActive)
+            .filter { $0 }
+            .sink { _ in unexpectedActivation.fulfill() }
+            .store(in: &cancellables)
+
+        subject.didUpdatePolicy(
+            updatedPolicy,
+            callSettings: callSettingsSubject.value,
+            ownCapabilities: capabilitiesSubject.value
+        )
+
+        await safeFulfillment(of: [unexpectedActivation], timeout: 1)
+        XCTAssertFalse(subject.didPerformActivation)
+
+        mockAudioStore.audioStore.dispatch(.callKit(.activate(.sharedInstance())))
+
+        await fulfillment {
+            let state = self.mockAudioStore.audioStore.state
+            return state.audioSessionConfiguration.options == [.allowBluetoothA2DP]
+                && state.isActive
+                && state.webRTCAudioSessionConfiguration.isAudioEnabled
+        }
+    }
+
     // MARK: - audio bitrate profile
 
     func test_setAudioBitrateProfile_music_overridesVoiceChatToDefault() async throws {
