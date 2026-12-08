@@ -8,13 +8,22 @@ on:
 permissions:
   contents: read
 
+env:
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  IOS_SIMULATOR_DEVICE: "iPhone 17 Pro (26.5)"
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 jobs:
-  no-bootstrap:
-    name: Like Build Test App (no bootstrap)
+  diag:
+    name: ${{ matrix.mode }}
     runs-on: { group: scaleway-macos }
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [lane-cold, lane-after-listing, generic-cold]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/ruby-cache
     - uses: ./.github/actions/xcode-cache
-    - run: ./.github/diag-simulator-state.sh
+    - run: ./.github/diag-simulator-state.sh "${{ matrix.mode }}"

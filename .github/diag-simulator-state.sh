@@ -1,43 +1,51 @@
 #!/usr/bin/env bash
 # Temporary. Reproduces the Build Test App failures with full output.
 set -uo pipefail
+mode="$1"
 
-sudo xcode-select -s /Applications/Xcode_26.6.app
-touch TestTools/Credentials.xcconfig
-echo "uptime: $(uptime)"
-
-devices() {
-  echo "::group::$1 ($(date -u +%T))"
-  xcrun simctl list devices | grep -E "^--|iPhone 17 Pro "
-  bundle exec ruby -e '
-    require "fastlane"
-    sims = FastlaneCore::DeviceManager.simulators("")
-    hits = sims.select { |s| s.os_version == "26.5" }
-    puts "fastlane sees #{sims.count} simulators, #{hits.count} at 26.5"
-    puts hits.select { |s| s.name == "iPhone 17 Pro" }.map { |s| "#{s.name} #{s.os_type} #{s.os_version} #{s.udid}" }
-  '
+state() {
+  echo "::group::state: $1 ($(date -u +%T), $(uptime | sed 's/.*up/up/'))"
+  xcrun simctl list devices | grep -vE "^    (iPad|Apple|iPhone (1[0-6]|SE|Air))" | head -60
+  xcrun simctl list runtimes
+  xcrun simctl runtime list
+  pgrep -fl "CoreSimulator|simdiskimaged" || true
   echo "::endgroup::"
 }
 
-devices "devices before any build"
+lane() {
+  echo "::group::fastlane lane with device, verbose"
+  bundle exec fastlane build_test_app_and_frameworks device:"$IOS_SIMULATOR_DEVICE" --verbose > lane.log 2>&1
+  echo "exit status: $?"
+  grep -nE "simulator|Simulator|simctl|-destination|rror|\*\* |finished" lane.log | cut -c1-400 | head -80
+  grep -hnE "error:|No simulator runtime" "$HOME"/Library/Logs/scan/*.log 2>/dev/null | cut -c1-600 | head -40
+  echo "::endgroup::"
+}
 
-echo "::group::A. raw xcodebuild, generic destination"
-xcodebuild -scheme DemoApp -project StreamVideo.xcodeproj -configuration Test \
-  -derivedDataPath derived_data -clonedSourcePackagesDirPath spm_cache \
-  -destination 'generic/platform=iOS Simulator' -testPlan SwiftUIDemoApp \
-  build-for-testing > generic.log 2>&1
-echo "exit status: $?"
-grep -nE "error:|warning: .*runtime|No simulator runtime|actool|\*\* " generic.log | cut -c1-600 | head -60
-echo "::endgroup::"
+case "$mode" in
+  lane-cold)
+    lane
+    ;;
+  lane-after-listing)
+    state "before lane"
+    lane
+    ;;
+  generic-cold)
+    # Same command order as scan: resolve, build settings, build.
+    touch TestTools/Credentials.xcconfig
+    args=(-scheme DemoApp -project StreamVideo.xcodeproj -configuration Test
+      -derivedDataPath derived_data -clonedSourcePackagesDirPath spm_cache
+      -destination "generic/platform=iOS Simulator")
+    echo "::group::raw xcodebuild, generic destination"
+    xcodebuild -resolvePackageDependencies "${args[@]}" > resolve.log 2>&1
+    echo "resolve exit status: $?"
+    xcodebuild -showBuildSettings "${args[@]}" > settings.log 2>&1
+    echo "settings exit status: $?"
+    xcodebuild "${args[@]}" -resultBundlePath ./DemoApp.xcresult \
+      -testPlan SwiftUIDemoApp build-for-testing > generic.log 2>&1
+    echo "build exit status: $?"
+    grep -nE "error:|No simulator runtime|\*\* " generic.log | cut -c1-900 | head -40
+    echo "::endgroup::"
+    ;;
+esac
 
-devices "devices after generic build"
-
-echo "::group::B. fastlane lane with device, verbose"
-bundle exec fastlane build_test_app_and_frameworks device:"iPhone 17 Pro (26.5)" --verbose > lane.log 2>&1
-echo "exit status: $?"
-grep -nE "simulator|Simulator|simctl|destination|error|\*\* |finished" lane.log | cut -c1-500 | head -120
-echo "--- raw xcodebuild errors"
-grep -hnE "error:|No simulator runtime" "$HOME"/Library/Logs/scan/*.log 2>/dev/null | cut -c1-600 | head -40
-echo "::endgroup::"
-
-devices "devices after lane"
+state "after"
