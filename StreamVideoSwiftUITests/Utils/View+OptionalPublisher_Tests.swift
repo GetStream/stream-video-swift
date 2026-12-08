@@ -18,6 +18,7 @@ final class View_OptionalPublisher_Tests: XCTestCase, @unchecked Sendable {
             rootView: Host(source: source, counter: counter)
         )
         window.makeKeyAndVisible()
+        defer { window.isHidden = true }
         await fulfilmentInMainActor { counter.appearances == 1 }
 
         source.subject = CurrentValueSubject(1)

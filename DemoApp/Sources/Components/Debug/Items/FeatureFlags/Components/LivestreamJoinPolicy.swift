@@ -27,31 +27,33 @@ extension AppEnvironment {
     /// The join policy of the demo's livestream player.
     nonisolated(unsafe) static var livestreamJoinPolicy:
         LivestreamPlayer<DefaultViewFactory>.JoinPolicy = .none
+}
 
-    /// Whether the livestream player joins the call, not `CallViewModel`.
-    /// The player skips the demo's encryption setup.
-    static func livestreamPlayerJoins(callType: String) -> Bool {
-        isCallTypeLivestream(callType) && livestreamJoinPolicy != .none
-    }
+extension AppState {
 
-    /// Whether a `.live` player shows this call. It stays through Stop Live
-    /// and closes through `onDismiss`.
-    static func isLivePlayerCall(_ call: Call?) -> Bool {
-        guard let call else { return false }
-        return isCallTypeLivestream(call.callType) && livestreamJoinPolicy == .live
+    /// The join policy of the player that shows `call`. Only a livestream
+    /// opened by `showLivestreamIfPlayerJoins` uses the setting.
+    func livestreamJoinPolicy(for call: Call?) -> LivestreamPlayer<DefaultViewFactory>.JoinPolicy {
+        guard let call, let player = livestreamPlayerCall, player.cId == call.cId else {
+            return .none
+        }
+        return player.policy
     }
 }
 
 extension CallViewModel {
 
     /// Shows the livestream player without a join when the player joins.
+    /// The player skips the demo's encryption setup.
     /// - Returns: Whether the player owns the join.
     func showLivestreamIfPlayerJoins(callType: String, callId: String) -> Bool {
-        guard AppEnvironment.livestreamPlayerJoins(callType: callType) else {
+        let policy = AppEnvironment.livestreamJoinPolicy
+        guard AppEnvironment.isCallTypeLivestream(callType), policy != .none else {
             return false
         }
-        let streamVideo = InjectedValues[\.streamVideo]
-        setActiveCall(streamVideo.call(callType: callType, callId: callId))
+        let call = InjectedValues[\.streamVideo].call(callType: callType, callId: callId)
+        AppState.shared.livestreamPlayerCall = (call.cId, policy)
+        setActiveCall(call)
         return true
     }
 }

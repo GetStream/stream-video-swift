@@ -624,8 +624,6 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
 
     /// Loads the call. Joins it if it is live, and waits otherwise.
     private func startLive(showsLoading: Bool = true) {
-        claimsPictureInPictureCall = true
-        setPictureInPictureCall()
         if showsLoading { livestreamState = .joining }
         liveTask?.cancel()
         let call = call
@@ -658,6 +656,8 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
         let fresh = streamVideo.call(callType: call.callType, callId: call.callId)
         fresh.updateParticipantsSorting(with: livestreamOrAudioRoomSortPreset)
         session.call = fresh
+        claimsPictureInPictureCall = true
+        setPictureInPictureCall()
         startLive()
     }
 

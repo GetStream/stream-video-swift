@@ -715,6 +715,7 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     /// A call whose `get` and `join` succeed, with the given `backstage`.
+    /// Injects `mockStreamVideo`, which gives the player its fresh call.
     @MainActor
     private func makeLiveCall(backstage: Bool) -> MockCall {
         let call = MockCall()

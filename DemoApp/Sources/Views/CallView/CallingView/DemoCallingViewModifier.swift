@@ -46,6 +46,8 @@ struct DemoCallingViewModifier: ViewModifier {
                 case .inCall where !self.text.wrappedValue.isEmpty:
                     appState.deeplinkInfo = .empty
                     self.text.wrappedValue = ""
+                case .idle:
+                    appState.livestreamPlayerCall = nil
                 default:
                     break
                 }
@@ -66,7 +68,7 @@ struct DemoCallingViewModifier: ViewModifier {
             }
             .onReceive(appState.$activeCall) { call in
                 // A `.live` player waits through Stop Live for the restart.
-                if call == nil, AppEnvironment.isLivePlayerCall(viewModel.call) {
+                if call == nil, appState.livestreamJoinPolicy(for: viewModel.call) == .live {
                     return
                 }
                 viewModel.setActiveCall(call)
