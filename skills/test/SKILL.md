@@ -89,7 +89,8 @@ Do not add stress runs, load, or ordering experiments without user approval.
 
 - Add tests for Swift behavior through public or internal APIs.
   Do not expose private methods for tests.
-- Use `Type_Tests.swift` and `test_scenario_action_result_()` names.
+- Use `Type_Tests.swift` and `test_scenario_action_result()` names.
+  Do not add an underscore before `()`.
 - Centralize setup reused across test functions or test cases in existing fixtures
   or small named helpers. Keep scenario-specific inputs and assertions visible.
   Keep test bodies short and readable. Split unrelated scenarios into separate tests.

@@ -31,7 +31,7 @@ Apply [shared rules](../../AGENTS.md).
 | Workflow | Purpose and boundary |
 | --- | --- |
 | `release-start.yml` | Triggers integration testing and runs `release` to create a release PR. |
-| `release-merge.yml` | Runs `merge_release` to merge the release and start publication. |
+| `release-merge.yml` | Runs `merge_release` to merge the release and start publication. A `/merge release` comment on the open release PR triggers it. |
 | `release-publish.yml` | Runs `publish_release`, triggers integration tests, and runs `merge_main` in a separate job. |
 
 Workflow paths are relative to `.github/workflows/`.
