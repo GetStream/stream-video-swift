@@ -144,9 +144,21 @@ jobs:
       env:
         INSTALL_YEETD: true
         SKIP_SWIFT_BOOTSTRAP: true
+    # The automatic token is not allowed to open pull requests.
+    - name: Generate release bot token
+      id: app-token
+      if: ${{ github.event.inputs.record_snapshots_swiftui == 'true' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.IOS_RELEASE_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.IOS_RELEASE_BOT_PRIVATE_KEY }}
+        permission-contents: read
+        permission-pull-requests: write
     - name: Run UI Tests (Debug)
       run: bundle exec fastlane test_swiftui device:"${{ env.IOS_SIMULATOR_DEVICE }}" record:"${{ github.event.inputs.record_snapshots_swiftui }}" ${{ env.VERBOSE }}
       timeout-minutes: 120
+      env:
+        GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
     - name: Parse xcresult
       if: failure()
       run: |
@@ -172,9 +184,21 @@ jobs:
       env:
         INSTALL_YEETD: true
         SKIP_SWIFT_BOOTSTRAP: true
+    # The automatic token is not allowed to open pull requests.
+    - name: Generate release bot token
+      id: app-token
+      if: ${{ github.event.inputs.record_snapshots_uikit == 'true' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.IOS_RELEASE_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.IOS_RELEASE_BOT_PRIVATE_KEY }}
+        permission-contents: read
+        permission-pull-requests: write
     - name: Run UI Tests (Debug)
       run: bundle exec fastlane test_uikit device:"${{ env.IOS_SIMULATOR_DEVICE }}" record:"${{ github.event.inputs.record_snapshots_uikit }}" ${{ env.VERBOSE }}
       timeout-minutes: 120
+      env:
+        GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
     - name: Parse xcresult
       if: failure()
       run: |
