@@ -1,0 +1,32 @@
+name: Diag Simulator State
+
+# Temporary. Dumps CoreSimulator state on the macOS runners.
+on:
+  push:
+    branches: [ipavlidakis/diag-ci-simulator-state]
+
+permissions:
+  contents: read
+
+jobs:
+  no-bootstrap:
+    name: Like Build Test App (no bootstrap)
+    runs-on: { group: scaleway-macos }
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/ruby-cache
+    - uses: ./.github/actions/xcode-cache
+    - run: ./.github/diag-simulator-state.sh
+
+  bootstrap:
+    name: Like Test SwiftUI (bootstrap)
+    runs-on: { group: scaleway-macos }
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/bootstrap
+      env:
+        INSTALL_YEETD: true
+        SKIP_SWIFT_BOOTSTRAP: true
+    - run: ./.github/diag-simulator-state.sh
