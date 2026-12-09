@@ -19,7 +19,7 @@ _December 09, 2026_
 - A call joined in the app keeps its audio when an earlier CallKit call ends. [#1477](https://github.com/GetStream/stream-video-swift/pull/1477)
 
 ### 🔄 Changed
-- The SDK now converts the track size to pixels before it requests remote video from the SFU. The `Call.updateTrackSize` input stays in points, so integrators who passed pixels must now pass points.
+- The SDK now converts the track size to pixels before it requests remote video from the SFU. The `Call.updateTrackSize` input stays in points, so integrators who passed pixels must now pass points. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)
 
 # [1.58.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.0)
 _December 04, 2026_
