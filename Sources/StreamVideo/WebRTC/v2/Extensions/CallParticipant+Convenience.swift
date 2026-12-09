@@ -33,8 +33,8 @@ extension CallParticipant {
                     for: userId,
                     sessionId: sessionId,
                     /// If the session is covered by the incoming video quality
-                    /// setting, use the target size (pixels). Otherwise, use the
-                    /// track's size converted from points to pixels.
+                    /// setting, use the target size (pixels). Otherwise, use
+                    /// the track's size converted from points to pixels.
                     size: incomingVideoQualitySettings.contains(sessionId) == true
                         ? incomingVideoQualitySettings.targetSize
                         : CGSize(
