@@ -4,6 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 # Upcoming
 
+### 🔄 Changed
+
+# [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
+_December 09, 2026_
+
 ### 🐞 Fixed
 - Stop joining a call from CallKit when accepting it fails or the call ends before it is accepted. [#1476](https://github.com/GetStream/stream-video-swift/pull/1476)
 - Leaving a call while it reconnects now ends the call and releases media. [#1475](https://github.com/GetStream/stream-video-swift/pull/1475)
