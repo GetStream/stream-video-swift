@@ -21,9 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [lane-cold, lane-settled, lane-settled-2, lane-settled-3]
+        mode: [remount-detail]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - uses: ./.github/actions/ruby-cache
-    - uses: ./.github/actions/xcode-cache
     - run: ./.github/diag-simulator-state.sh "${{ matrix.mode }}"

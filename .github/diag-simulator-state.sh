@@ -1,59 +1,41 @@
 #!/usr/bin/env bash
-# Temporary. Reproduces the Build Test App failures with full output.
+# Temporary. Records how the runner remounts the iOS 26.5 runtime.
 set -uo pipefail
-mode="$1"
 
-state() {
-  echo "::group::state: $1 ($(date -u +%T), $(uptime | sed 's/.*up/up/'))"
-  xcrun simctl list devices | grep -vE "^    (iPad|Apple|iPhone (1[0-6]|SE|Air))" | head -60
-  xcrun simctl list runtimes
-  xcrun simctl runtime list
-  pgrep -fl "CoreSimulator|simdiskimaged" || true
+snap() {
+  echo "::group::$1 ($(date -u +%T), $(uptime | sed 's/.*up/up/'))"
+  echo "--- runtime list -j"
+  xcrun simctl runtime list -j
+  echo "--- image directories"
+  sudo ls -la /Library/Developer/CoreSimulator/Images /Library/Developer/CoreSimulator/Cryptex/Images \
+    /Library/Developer/CoreSimulator/Cryptex/Images/bundle 2>&1 | head -80
+  sudo du -sh /Library/Developer/CoreSimulator/Images /Library/Developer/CoreSimulator/Cryptex 2>&1
+  echo "--- mounts"
+  mount | grep -iE "CoreSimulator|simruntime|Cryptex" || true
+  echo "--- images.plist"
+  sudo plutil -p /Library/Developer/CoreSimulator/Images/images.plist 2>&1 | head -120
   echo "::endgroup::"
 }
 
-lane() {
-  echo "::group::fastlane lane with device, verbose"
-  bundle exec fastlane build_test_app_and_frameworks device:"$IOS_SIMULATOR_DEVICE" --verbose > lane.log 2>&1
-  echo "exit status: $?"
-  grep -nE "simulator|Simulator|simctl|-destination|rror|\*\* |finished" lane.log | cut -c1-400 | head -80
-  grep -hnE "error:|No simulator runtime" "$HOME"/Library/Logs/scan/*.log 2>/dev/null | cut -c1-600 | head -40
-  echo "::endgroup::"
-}
+echo "boot: $(sysctl -n kern.boottime)"
+cat /etc/stream-image-info* 2>/dev/null | head -20 || true
+echo "::group::simdiskimaged log before first use"
+sudo log show --last 15m --style compact --predicate 'process == "simdiskimaged"' 2>&1 | tail -60 | cut -c1-400
+echo "::endgroup::"
 
-case "$mode" in
-  lane-cold)
-    lane
-    ;;
-  lane-settled*)
-    # First CoreSimulator use makes the runner remount the iOS 26.5 runtime.
-    start=$(date +%s)
-    xcrun simctl list devices > /dev/null
-    for _ in $(seq 1 60); do
-      xcrun simctl runtime list | grep -q "Cryptex Mount Preferred" && break
-      sleep 2
-    done
-    echo "settled after $(( $(date +%s) - start ))s"
-    xcrun simctl runtime list | grep "iOS 26.5"
-    lane
-    ;;
-  generic-cold)
-    # Same command order as scan: resolve, build settings, build.
-    touch TestTools/Credentials.xcconfig
-    args=(-scheme DemoApp -project StreamVideo.xcodeproj -configuration Test
-      -derivedDataPath derived_data -clonedSourcePackagesDirPath spm_cache
-      -destination "generic/platform=iOS Simulator")
-    echo "::group::raw xcodebuild, generic destination"
-    xcodebuild -resolvePackageDependencies "${args[@]}" > resolve.log 2>&1
-    echo "resolve exit status: $?"
-    xcodebuild -showBuildSettings "${args[@]}" > settings.log 2>&1
-    echo "settings exit status: $?"
-    xcodebuild "${args[@]}" -resultBundlePath ./DemoApp.xcresult \
-      -testPlan SwiftUIDemoApp build-for-testing > generic.log 2>&1
-    echo "build exit status: $?"
-    grep -nE "error:|No simulator runtime|\*\* " generic.log | cut -c1-900 | head -40
-    echo "::endgroup::"
-    ;;
-esac
+# No simctl call yet: read the files only.
+echo "::group::files before first simulator use"
+sudo ls -la /Library/Developer/CoreSimulator/Images /Library/Developer/CoreSimulator/Cryptex/Images 2>&1 | head -60
+mount | grep -iE "CoreSimulator|simruntime|Cryptex" || true
+echo "::endgroup::"
 
-state "after"
+snap "first simulator use"
+for i in 1 2 3 4 5 6 7 8; do
+  sleep 6
+  echo "$(date -u +%T) $(xcrun simctl runtime list | grep 'iOS 26.5' | tr '\n' '|')"
+done
+snap "after remount"
+
+echo "::group::simdiskimaged log after"
+sudo log show --last 5m --style compact --predicate 'process == "simdiskimaged"' 2>&1 | grep -viE "debug" | tail -150 | cut -c1-500
+echo "::endgroup::"
