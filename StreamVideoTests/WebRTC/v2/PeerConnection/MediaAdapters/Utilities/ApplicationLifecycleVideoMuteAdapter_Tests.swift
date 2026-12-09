@@ -176,6 +176,28 @@ final class ApplicationLifecycleVideoMuteAdapterTests: XCTestCase, @unchecked Se
         )
     }
 
+    func test_deinit_unmuteIsQueuedBehindSlowMute_unmuteIsNotSent() async {
+        mockCapturer.stub(for: .supportsBackgrounding, with: false)
+        await subject.didStartCapturing(with: mockCapturer)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesCompletedRequests.count == 1 }
+        mockSFUStack.service.updateMuteStatesDelays = [0.5]
+        mockMoveToBackground()
+        await fulfillment {
+            self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest?
+                .muteStates.first?.muted == true
+        }
+        mockMoveToForeground()
+
+        subject = nil
+
+        await wait(for: 1)
+        // Only the unmute sent at capture start. The queued one is dropped.
+        let unmuteCount = mockSFUStack.service.updateMuteStatesCompletedRequests
+            .filter { $0.muteStates.first?.muted == false }
+            .count
+        XCTAssertEqual(unmuteCount, 1)
+    }
+
     func test_didStartCapturing_supportsBackgroundingIsFalseAndMovesToBackground_sfuWasCalledWithMuteTrue() async throws {
         mockCapturer.stub(for: .supportsBackgrounding, with: false)
 

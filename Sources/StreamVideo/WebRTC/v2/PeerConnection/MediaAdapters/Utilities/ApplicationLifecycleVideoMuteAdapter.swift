@@ -40,6 +40,11 @@ final class ApplicationLifecycleVideoMuteAdapter {
         self.sfuAdapter = sfuAdapter
     }
 
+    deinit {
+        // A queued request must not run after a reconnect replaces the adapter.
+        processingQueue.cancelAllOperations()
+    }
+
     /// Updates the call settings and removes all disposables if video is off.
     ///
     /// - Parameter callSettings: The settings for the current call.
