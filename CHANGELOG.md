@@ -17,9 +17,9 @@ _December 09, 2026_
 - Leaving a call while it reconnects now ends the call and releases media. [#1475](https://github.com/GetStream/stream-video-swift/pull/1475)
 - Audio session policy updates made before CallKit activates the call now wait for the activation. [#1474](https://github.com/GetStream/stream-video-swift/pull/1474)
 - A call joined in the app keeps its audio when an earlier CallKit call ends. [#1477](https://github.com/GetStream/stream-video-swift/pull/1477)
+- Remote video is requested in pixels instead of points, so the SFU sends sharper video. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)
 
 ### 🔄 Changed
-- Remote video is requested in pixels instead of points, so the SFU sends sharper video. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)
 
 # [1.58.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.0)
 _December 04, 2026_
