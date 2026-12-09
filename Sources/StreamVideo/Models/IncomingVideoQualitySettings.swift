@@ -54,7 +54,8 @@ public enum IncomingVideoQualitySettings: CustomStringConvertible, Equatable, Se
     ///
     /// - Parameters:
     ///   - group: The group of session IDs to which the policy applies.
-    ///   - targetSize: The target resolution size for the video streams.
+    ///   - targetSize: The target resolution size for the video streams, in
+    ///     pixels. The SDK does not scale it.
     case manual(group: Group, targetSize: CGSize)
 
     /// Disables video streams for the specified group of session IDs.
