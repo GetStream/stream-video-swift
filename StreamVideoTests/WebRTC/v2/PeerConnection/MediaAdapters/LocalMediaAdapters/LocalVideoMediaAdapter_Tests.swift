@@ -534,6 +534,34 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertNotEqual(h264TrackInfo.trackID, av1TrackInfo.trackID)
     }
 
+    func test_trackInfo_captureStartedInBackgroundWithBackgroundingSupport_reportsMuted() async throws {
+        let appStateAdapter = MockAppStateAdapter()
+        appStateAdapter.makeShared()
+        defer { appStateAdapter.dismante() }
+        appStateAdapter.stubbedState = .background
+        mockVideoCapturer.stub(for: .supportsBackgrounding, with: true)
+        try await startCapturingAndPublish()
+
+        let trackInfo = subject.trackInfo(for: .allAvailable)
+
+        XCTAssertEqual(trackInfo.count, 1)
+        XCTAssertEqual(trackInfo.first?.muted, true)
+        XCTAssertTrue(subject.primaryTrack.isEnabled)
+    }
+
+    func test_trackInfo_captureStartedInForegroundWithBackgroundingSupport_reportsUnmuted() async throws {
+        let appStateAdapter = MockAppStateAdapter()
+        appStateAdapter.makeShared()
+        defer { appStateAdapter.dismante() }
+        mockVideoCapturer.stub(for: .supportsBackgrounding, with: true)
+        try await startCapturingAndPublish()
+
+        let trackInfo = subject.trackInfo(for: .allAvailable)
+
+        XCTAssertEqual(trackInfo.count, 1)
+        XCTAssertEqual(trackInfo.first?.muted, false)
+    }
+
     func test_trackInfo_allAvailable_onePublishedAndOneUnpublishedTransceivers_returnsCorrectArray() async throws {
         let h264Transceiver = try makeTransceiver(of: .video, videoOptions: .dummy(codec: .h264))
         let av1Transceiver = try makeTransceiver(of: .video, videoOptions: .dummy(codec: .av1))
@@ -729,6 +757,34 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(
             mockVideoCapturer.recordedInputPayload(VideoFilter.self, for: .setVideoFilter)?.first?.id,
             "test"
+        )
+    }
+
+    /// A rejoin keeps the live capture session and builds a new adapter.
+    func test_setUp_captureSessionKeptAfterReconnectionInBackground_sfuWasCalledWithMuteTrue() async throws {
+        let appStateAdapter = MockAppStateAdapter()
+        appStateAdapter.makeShared()
+        defer { appStateAdapter.dismante() }
+        appStateAdapter.stubbedState = .background
+        let survivingCapturer = MockStreamVideoCapturer()
+        survivingCapturer.stub(for: .supportsBackgrounding, with: true)
+        videoCaptureSessionProvider.activeSession = .init(
+            position: .front,
+            device: MockCaptureDevice(),
+            localTrack: peerConnectionFactory.mockVideoTrack(forScreenShare: false),
+            capturer: survivingCapturer
+        )
+
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: [.sendVideo]
+        )
+
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest != nil }
+        XCTAssertEqual(
+            mockSFUStack.service.updateMuteStatesWasCalledWithRequest?
+                .muteStates.first?.muted,
+            true
         )
     }
 
@@ -1139,6 +1195,22 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     }
 
     // MARK: - Private
+
+    private func startCapturingAndPublish() async throws {
+        let captureDevice = MockCaptureDevice()
+        captureDevice.stub(for: \.position, with: .front)
+        mockCaptureDeviceProvider.stubbedFunction[.deviceForAVPosition] = captureDevice
+        let transceiver = try makeTransceiver(
+            of: .video,
+            videoOptions: publishOptions[0]
+        )
+        mockPeerConnection.stub(for: .addTransceiver, with: transceiver)
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: [.sendVideo]
+        )
+        try await subject.didUpdateCallSettings(.init(videoOn: true))
+    }
 
     private func assertTrackEvent(
         isInverted: Bool = false,

@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### 🐞 Fixed
 - Publishing simulcast video no longer fails when the SFU rejects layers with duplicate quality. [#1496](https://github.com/GetStream/stream-video-swift/pull/1496)
 - Remote video is requested in pixels instead of points, so the SFU sends sharper video. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)
+- A call answered from the lock screen now sends video muted until the app is in the foreground.
 
 ### 🔄 Changed
 
