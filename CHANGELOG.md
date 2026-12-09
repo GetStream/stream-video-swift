@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Remote video is requested in pixels instead of points, so the SFU sends sharper video. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)
 - A call answered from the lock screen now sends video muted until the app is in the foreground. [#1491](https://github.com/GetStream/stream-video-swift/pull/1491)
 - Leaving a call no longer sends ICE restart and subscription update requests to the closed session. [#1492](https://github.com/GetStream/stream-video-swift/pull/1492)
+- Terminating the app during a call now sends a leave request, so other participants no longer see a frozen participant for 15 seconds.
 
 ### 🔄 Changed
 - `LivestreamPlayer` no longer shows its controls on the error view. Give the viewer your own way to leave the screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)

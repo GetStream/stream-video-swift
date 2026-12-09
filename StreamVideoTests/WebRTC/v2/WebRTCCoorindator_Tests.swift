@@ -5,6 +5,9 @@
 import Combine
 @testable import StreamVideo
 import StreamWebRTC
+#if canImport(UIKit)
+import UIKit
+#endif
 @preconcurrency import XCTest
 
 final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
@@ -27,6 +30,7 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         .init(peerConnectionFactory: mockPeerConnectionFactory)
     private lazy var mockSFUStack: MockSFUStack! = .init()
     private lazy var mockClientEventReporter: MockClientEventReporter! = .init()
+    private lazy var notificationCenter: NotificationCenter! = .init()
     private lazy var subject: WebRTCCoordinator! = .init(
         user: user,
         apiKey: apiKey,
@@ -36,6 +40,7 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         clientEventReporter: mockClientEventReporter,
         rtcPeerConnectionCoordinatorFactory: rtcPeerConnectionCoordinatorFactory,
         webRTCAuthenticator: mockWebRTCAuthenticator,
+        notificationCenter: notificationCenter,
         callAuthentication: mockCallAuthenticator.authenticate
     )
 
@@ -48,6 +53,7 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
 
     override func tearDown() async throws {
         subject = nil
+        notificationCenter = nil
         mockClientEventReporter = nil
         mockSFUStack = nil
         rtcPeerConnectionCoordinatorFactory = nil
@@ -240,37 +246,67 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
     }
 
     func test_leave_shouldTransitionStateMachineToLeaving() async throws {
-        mockWebRTCAuthenticator
-            .stub(
-                for: .authenticate,
-                with: Result<(SFUAdapter, JoinCallResponse), Error>
-                    .success((mockSFUStack.adapter, JoinCallResponse.dummy()))
-            )
-        mockWebRTCAuthenticator.stub(
-            for: .waitForAuthentication,
-            with: Result<Void, Error>.success(())
-        )
+        try await connectToCall()
 
-        try await assertTransitionToStage(
-            .connected,
-            operation: {
-                try await self
-                    .subject
-                    .connect(
-                        callSettings: nil,
-                        options: nil,
-                        ring: true,
-                        notify: true,
-                        source: .inApp,
-                        joinResponseHandler: .init()
-                    )
-            }
-        ) { _ in
-            await self.assertTransitionToStage(.leaving) {
-                self.subject.leave(reason: nil)
-            } handler: { _ in }
-        }
+        await assertTransitionToStage(.leaving) {
+            self.subject.leave(reason: nil)
+        } handler: { _ in }
     }
+
+    // MARK: - applicationWillTerminate
+
+    #if canImport(UIKit)
+    func test_applicationWillTerminate_inCall_sendsLeaveRequestAndDisconnects() async throws {
+        try await connectToCall()
+        let sessionId = await subject.stateAdapter.sessionID
+        mockSFUStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        let didLeave = expectation(description: "The call enters leaving.")
+        let didCleanUp = expectation(description: "The call is cleaned up.")
+        let cancellable = subject
+            .stateMachine
+            .publisher
+            .sink {
+                switch $0.id {
+                case .leaving: didLeave.fulfill()
+                case .cleanUp: didCleanUp.fulfill()
+                default: break
+                }
+            }
+
+        // The handler blocks its thread, so post it away from the test.
+        DispatchQueue.global().async { [notificationCenter] in
+            notificationCenter?.post(
+                name: UIApplication.willTerminateNotification,
+                object: nil
+            )
+        }
+
+        await fulfillment(
+            of: [didLeave, didCleanUp],
+            timeout: defaultTimeout,
+            enforceOrder: true
+        )
+        cancellable.cancel()
+        let webSocket = mockSFUStack.webSocket
+        // The joining stage can record a join request before the leave.
+        let leaveRequest = webSocket
+            .recordedInputPayload(
+                Stream_Video_Sfu_Event_SfuRequest.self,
+                for: .send
+            )?
+            .first {
+                if case .leaveCallRequest = $0.requestPayload { return true }
+                return false
+            }?
+            .leaveCallRequest
+        XCTAssertEqual(leaveRequest?.sessionID, sessionId)
+        XCTAssertEqual(
+            leaveRequest?.reason,
+            Call.LeaveReason.appTerminated.rawValue
+        )
+        XCTAssertEqual(webSocket.timesCalled(.disconnectAsync), 1)
+    }
+    #endif
 
     // MARK: - changeCameraMode
 
@@ -769,6 +805,35 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
             let thrower = { throw error }
             XCTAssertNoThrow(try thrower(), file: file, line: line)
         }
+    }
+
+    private func connectToCall() async throws {
+        mockWebRTCAuthenticator
+            .stub(
+                for: .authenticate,
+                with: Result<(SFUAdapter, JoinCallResponse), Error>
+                    .success((mockSFUStack.adapter, JoinCallResponse.dummy()))
+            )
+        mockWebRTCAuthenticator.stub(
+            for: .waitForAuthentication,
+            with: Result<Void, Error>.success(())
+        )
+
+        try await assertTransitionToStage(
+            .connected,
+            operation: {
+                try await self
+                    .subject
+                    .connect(
+                        callSettings: nil,
+                        options: nil,
+                        ring: true,
+                        notify: true,
+                        source: .inApp,
+                        joinResponseHandler: .init()
+                    )
+            }
+        ) { _ in }
     }
 
     private func assertTransitionToStage(

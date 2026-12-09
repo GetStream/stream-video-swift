@@ -5,6 +5,9 @@
 import Combine
 import Foundation
 import StreamWebRTC
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// A coordinator that manages WebRTC connections, state transitions, and media
 /// operations. It interacts with a state machine to handle different WebRTC
@@ -73,6 +76,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
     ///   - rtcPeerConnectionCoordinatorFactory: Factory for creating peer
     ///     connection coordinators.
     ///   - webRTCAuthenticator: The authenticator used during WebRTC flows.
+    ///   - notificationCenter: The center that posts the application
+    ///     termination notification.
     ///   - callAuthentication: A closure for handling call authentication.
     init(
         user: User,
@@ -84,6 +89,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         peerConnectionFactory: PeerConnectionFactory? = nil,
         rtcPeerConnectionCoordinatorFactory: RTCPeerConnectionCoordinatorProviding = StreamRTCPeerConnectionCoordinatorFactory(),
         webRTCAuthenticator: WebRTCAuthenticating = WebRTCAuthenticator(),
+        notificationCenter: NotificationCenter = .default,
         callAuthentication: @escaping AuthenticationHandler
     ) {
         let stateMachine = StateMachine.init(.init(coordinator: nil))
@@ -108,6 +114,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
         // Initialize the state machine.
         stateMachine.transition(.idle(.init(coordinator: self)))
         stateMachine.currentStage.context.authenticator = webRTCAuthenticator
+
+        observeApplicationWillTerminate(notificationCenter)
 
         #if OBSERVE_RECONNECTION_NOTIFICATIONS
         observeForceReconnectionRequests()
@@ -550,6 +558,45 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// - Returns: The newly created state machine.
     private func makeStateMachine() async -> WebRTCCoordinator.StateMachine {
         .init(.init(coordinator: self))
+    }
+
+    /// Observes the application termination to leave the call.
+    private func observeApplicationWillTerminate(
+        _ notificationCenter: NotificationCenter
+    ) {
+        #if canImport(UIKit)
+        notificationCenter
+            .publisher(for: UIApplication.willTerminateNotification)
+            .sink { [weak self] _ in self?.leaveOnApplicationWillTerminate() }
+            .store(in: disposableBag)
+        #endif
+    }
+
+    /// Leaves the call through the leaving stage.
+    ///
+    /// The notification arrives on the main thread, and the leaving stage
+    /// never uses the main thread. The main thread waits until the stage
+    /// ends, with a timeout.
+    ///
+    /// ponytail: Best effort. There is no delivery confirmation. The wait
+    /// ends after 0.5 s. A crash, a suspended app, or a jetsam kill sends
+    /// no notification, so the SFU still waits for its reconnect window.
+    private func leaveOnApplicationWillTerminate() {
+        switch stateMachine.currentStage.id {
+        case .idle, .leaving, .cleanUp, .error, .blocked:
+            return
+        default:
+            break
+        }
+
+        leave(reason: Call.LeaveReason.appTerminated.rawValue)
+        let semaphore = DispatchSemaphore(value: 0)
+        let cancellable = stateMachine
+            .publisher
+            .filter { $0.id != .leaving }
+            .sink { _ in semaphore.signal() }
+        _ = semaphore.wait(timeout: .now() + 0.5)
+        cancellable.cancel()
     }
 
     #if OBSERVE_RECONNECTION_NOTIFICATIONS
