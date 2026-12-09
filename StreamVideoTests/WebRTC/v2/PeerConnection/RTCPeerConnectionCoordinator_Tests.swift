@@ -1128,6 +1128,17 @@ final class RTCPeerConnectionCoordinator_Tests: XCTestCase, @unchecked Sendable 
         XCTAssertEqual(mockSFUStack?.service.iceRestartWasCalledWithRequest?.peerType, .subscriber)
     }
 
+    func test_restartICE_afterClose_doesNotCallSFU() async throws {
+        peerType = .subscriber
+        _ = subject
+        await subject.close()
+
+        subject.restartICE()
+
+        await wait(for: 0.3)
+        XCTAssertNil(mockSFUStack.service.iceRestartWasCalledWithRequest)
+    }
+
     func test_restartICE_subjectIsSubscriber_eventWasPublished() async throws {
         peerType = .subscriber
         _ = subject

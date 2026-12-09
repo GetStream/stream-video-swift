@@ -135,6 +135,11 @@ final class MockSignalServer: SFUSignalService, Mockable, @unchecked Sendable {
         stubbedFunctionInput[.updateSubscriptions]?.append(
             .updateSubscriptions(request: updateSubscriptionsRequest)
         )
+        if let operation = stubbedFunction[.updateSubscriptions]
+            as? @Sendable (Stream_Video_Sfu_Signal_UpdateSubscriptionsRequest)
+            async throws -> Stream_Video_Sfu_Signal_UpdateSubscriptionsResponse {
+            return try await operation(updateSubscriptionsRequest)
+        }
         return stubbedFunction[.updateSubscriptions] as! Stream_Video_Sfu_Signal_UpdateSubscriptionsResponse
     }
 
