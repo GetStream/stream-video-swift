@@ -46,6 +46,10 @@ final class MockSignalServer: SFUSignalService, Mockable, @unchecked Sendable {
     }
 
     var updateMuteStatesWasCalledWithRequest: Stream_Video_Sfu_Signal_UpdateMuteStatesRequest?
+    /// Delays for the next mute requests. Each request removes the first one.
+    @Atomic var updateMuteStatesDelays: [TimeInterval] = []
+    /// The mute requests in the order that they finished.
+    @Atomic private(set) var updateMuteStatesCompletedRequests: [Stream_Video_Sfu_Signal_UpdateMuteStatesRequest] = []
     var sendStatsWasCalledWithRequest: Stream_Video_Sfu_Signal_SendStatsRequest?
     var sendStatsDelay: TimeInterval = 0
     private(set) var startNoiseCancellationWasCalledWithRequest: Stream_Video_Sfu_Signal_StartNoiseCancellationRequest?
@@ -80,6 +84,11 @@ final class MockSignalServer: SFUSignalService, Mockable, @unchecked Sendable {
         updateMuteStatesRequest: Stream_Video_Sfu_Signal_UpdateMuteStatesRequest
     ) async throws -> Stream_Video_Sfu_Signal_UpdateMuteStatesResponse {
         updateMuteStatesWasCalledWithRequest = updateMuteStatesRequest
+        if !updateMuteStatesDelays.isEmpty {
+            let delay = updateMuteStatesDelays.removeFirst()
+            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        }
+        updateMuteStatesCompletedRequests.append(updateMuteStatesRequest)
         return stubbedFunction[.updateTrackMuteState] as! Stream_Video_Sfu_Signal_UpdateMuteStatesResponse
     }
 

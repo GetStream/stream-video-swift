@@ -159,6 +159,23 @@ final class ApplicationLifecycleVideoMuteAdapterTests: XCTestCase, @unchecked Se
         XCTAssertFalse(subject.isMuted)
     }
 
+    func test_didStartCapturing_supportsBackgroundingIsFalseAndMuteIsSlow_unmuteIsSentAfterMute() async {
+        mockCapturer.stub(for: .supportsBackgrounding, with: false)
+        await subject.didStartCapturing(with: mockCapturer)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesCompletedRequests.count == 1 }
+        mockSFUStack.service.updateMuteStatesDelays = [0.5]
+
+        mockMoveToBackground()
+        mockMoveToForeground()
+
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesCompletedRequests.count == 3 }
+        XCTAssertEqual(
+            mockSFUStack.service.updateMuteStatesCompletedRequests
+                .compactMap { $0.muteStates.first?.muted },
+            [false, true, false]
+        )
+    }
+
     func test_didStartCapturing_supportsBackgroundingIsFalseAndMovesToBackground_sfuWasCalledWithMuteTrue() async throws {
         mockCapturer.stub(for: .supportsBackgrounding, with: false)
 

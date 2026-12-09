@@ -19,6 +19,10 @@ final class ApplicationLifecycleVideoMuteAdapter {
     /// A container for managing disposables.
     private let disposableBag = DisposableBag()
 
+    /// Sends the mute requests in order, so a late mute can't override a
+    /// newer unmute.
+    private let processingQueue = OperationQueue(maxConcurrentOperationCount: 1)
+
     /// `true` while this adapter keeps the video track muted because the
     /// application is in the background.
     @Atomic private(set) var isMuted = false
@@ -44,6 +48,7 @@ final class ApplicationLifecycleVideoMuteAdapter {
             return
         }
         disposableBag.removeAll()
+        processingQueue.cancelAllOperations()
         isMuted = false
         log.debug("\(type(of: self)) is now deactivated.", subsystems: .webRTC)
     }
@@ -90,7 +95,7 @@ final class ApplicationLifecycleVideoMuteAdapter {
             // Set the flag before the SFU request, so a SetPublisher call
             // that runs in between reports the same state.
             .handleEvents(receiveOutput: { [weak self] in self?.isMuted = $0 == .background })
-            .sinkTask(storeIn: disposableBag) { [weak sfuAdapter, sessionID] state in
+            .sinkTask(queue: processingQueue) { [weak sfuAdapter, sessionID] state in
                 try await sfuAdapter?.updateTrackMuteState(
                     .video,
                     isMuted: state == .background,

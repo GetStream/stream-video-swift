@@ -788,6 +788,35 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func test_publish_captureSessionKeptAfterReconnectionInBackground_muteIsSentOnce() async throws {
+        let appStateAdapter = MockAppStateAdapter()
+        appStateAdapter.makeShared()
+        defer { appStateAdapter.dismante() }
+        appStateAdapter.stubbedState = .background
+        let survivingCapturer = MockStreamVideoCapturer()
+        survivingCapturer.stub(for: .supportsBackgrounding, with: true)
+        videoCaptureSessionProvider.activeSession = .init(
+            position: .front,
+            device: MockCaptureDevice(),
+            localTrack: peerConnectionFactory.mockVideoTrack(forScreenShare: false),
+            capturer: survivingCapturer
+        )
+        mockPeerConnection.stub(
+            for: .addTransceiver,
+            with: try makeTransceiver(of: .video, videoOptions: publishOptions[0])
+        )
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: [.sendVideo]
+        )
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesCompletedRequests.count == 1 }
+
+        try await subject.publish()
+
+        await wait(for: 0.5)
+        XCTAssertEqual(mockSFUStack.service.updateMuteStatesCompletedRequests.count, 1)
+    }
+
     func test_setVideoFilter_captureSessionKeptAfterReconnection_appliesFilterToSurvivingCapturer() async throws {
         let survivingCapturer = MockStreamVideoCapturer()
         let track = peerConnectionFactory.mockVideoTrack(forScreenShare: false)
