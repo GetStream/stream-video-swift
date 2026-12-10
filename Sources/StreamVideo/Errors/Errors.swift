@@ -31,6 +31,21 @@ extension Error {
         return false
     }
     
+    /// A Boolean value indicating whether the SFU answered with an error.
+    ///
+    /// The generated `signal.twirp.swift` throws an `NSError` in the
+    /// `"stream"` domain with a `"message"` entry when a response carries
+    /// an error. The SFU models error is used when the error is read from
+    /// the response. Neither is a transport failure, so repeating the
+    /// request cannot recover. A `"stream"` error without a message, such
+    /// as an invalid URL, is not an SFU response.
+    var isSFUResponseError: Bool {
+        if self is Stream_Video_Sfu_Models_Error { return true }
+        let nsError = self as NSError
+        return nsError.domain == "stream"
+            && nsError.userInfo["message"] is String
+    }
+
     var hasClientErrors: Bool {
         if let apiError = self as? APIError,
            ClosedRange.clientErrorCodes ~= apiError.statusCode {

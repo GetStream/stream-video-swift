@@ -842,6 +842,31 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
+    // MARK: - setMaxConsecutiveNegotiationFailures
+
+    func test_setMaxConsecutiveNegotiationFailures_setMaxConsecutiveNegotiationFailuresOnCallController() async throws {
+        let mockCallController = MockCallController()
+        let call = MockCall(.dummy(callController: mockCallController))
+        call.stub(for: \.state, with: .init(.dummy()))
+
+        call.setMaxConsecutiveNegotiationFailures(5)
+
+        XCTAssertEqual(
+            mockCallController.recordedInputPayload(
+                Int.self,
+                for: .setMaxConsecutiveNegotiationFailures
+            )?.first,
+            5
+        )
+    }
+
+    func test_leaveReason_repeatedNegotiationFailures_hasExpectedRawValue() {
+        XCTAssertEqual(
+            Call.LeaveReason.repeatedNegotiationFailures.rawValue,
+            "repeated_negotiation_failures"
+        )
+    }
+
     // MARK: - ClosedCaptions
 
     func test_updateState_fromClosedCaptionsStoppedEvent() async throws {

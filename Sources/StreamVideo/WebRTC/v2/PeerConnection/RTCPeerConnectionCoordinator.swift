@@ -52,6 +52,7 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
     private let subscriberOfferProcessingQueue = OperationQueue(maxConcurrentOperationCount: 1)
     @Atomic private var isClosing = false
     private let negotiationFailureSubject = PassthroughSubject<Void, Never>()
+    private let publisherNegotiationSubject = PassthroughSubject<Bool, Never>()
 
     // MARK: Adapters
 
@@ -128,6 +129,15 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             .map { _ in () }
             .merge(with: negotiationFailureSubject)
             .eraseToAnyPublisher()
+    }
+
+    /// Emits `true` when the SFU accepts a publisher negotiation and `false`
+    /// when it rejects one with a ``NegotiationError``.
+    ///
+    /// Other negotiation failures emit nothing. A failed rollback does not
+    /// hide a rejection, because the rejection is emitted before the rollback.
+    var publisherNegotiationPublisher: AnyPublisher<Bool, Never> {
+        publisherNegotiationSubject.eraseToAnyPublisher()
     }
 
     private let connectionStateSubject: CurrentValueSubject<RTCPeerConnectionState, Never> = .init(.new)
@@ -916,6 +926,11 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             )
 
             try Task.checkCancellation()
+            // The SFU accepted the offer. A local answer failure below
+            // must not keep an earlier rejection streak alive.
+            if !isClosing {
+                publisherNegotiationSubject.send(true)
+            }
             try await setRemoteDescription(
                 .init(
                     type: .answer,
@@ -926,6 +941,11 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             return
         } catch {
             log.error(error, subsystems: subsystem)
+            // Emit before the rollback, so a failed rollback cannot hide
+            // the SFU decision.
+            if error is NegotiationError, !isClosing {
+                publisherNegotiationSubject.send(false)
+            }
             await rollbackPendingNegotiation()
         }
     }

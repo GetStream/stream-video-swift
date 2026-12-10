@@ -607,6 +607,14 @@ class CallController: @unchecked Sendable {
         webRTCCoordinator.setDisconnectionTimeout(timeout)
     }
 
+    /// Sets how many consecutive publisher negotiations the SFU may reject
+    /// before the call is left.
+    ///
+    /// - Parameter count: The limit. Values below `1` are raised to `1`.
+    func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        webRTCCoordinator.setMaxConsecutiveNegotiationFailures(count)
+    }
+
     // MARK: - Codec preference
 
     /// Updates video publishing options with the preferred video codec and max bitrate for video

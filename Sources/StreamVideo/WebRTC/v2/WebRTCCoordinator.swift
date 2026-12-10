@@ -57,6 +57,12 @@ final class WebRTCCoordinator: @unchecked Sendable {
     @Injected(\.applicationTerminationAdapter) private var applicationTerminationAdapter
 
     private let disposableBag = DisposableBag()
+    /// Serializes the negotiation failure count and its limit.
+    private let negotiationQueue = DispatchQueue(
+        label: "io.getstream.webrtc.coordinator.negotiation"
+    )
+    private var consecutiveNegotiationFailures = 0
+    private var negotiationFailuresLimit = 3
 
     /// Initializes the `WebRTCCoordinator` with user details, video settings,
     /// and connection handlers.
@@ -110,6 +116,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         // Initialize the state machine.
         stateMachine.transition(.idle(.init(coordinator: self)))
         stateMachine.currentStage.context.authenticator = webRTCAuthenticator
+        observePublisherNegotiations()
 
         observeApplicationWillTerminate()
 
@@ -476,6 +483,98 @@ final class WebRTCCoordinator: @unchecked Sendable {
     func setDisconnectionTimeout(_ timeout: TimeInterval) {
         stateMachine.currentStage.context.disconnectionTimeout = timeout
         log.debug("Disconnection timeout was set to \(timeout).")
+    }
+
+    /// How many consecutive publisher negotiations the SFU may reject before
+    /// the call is left.
+    ///
+    /// The coordinator owns the value for the whole call, so it survives
+    /// stage transitions and rejoins.
+    var maxConsecutiveNegotiationFailures: Int {
+        negotiationQueue.sync { negotiationFailuresLimit }
+    }
+
+    /// Sets how many consecutive publisher negotiations the SFU may reject
+    /// before the call is left.
+    ///
+    /// - Parameter count: The limit. Values below `1` are raised to `1`.
+    func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        let count = max(1, count)
+        negotiationQueue.sync { negotiationFailuresLimit = count }
+        log.debug("Max consecutive negotiation failures was set to \(count).")
+    }
+
+    /// Clears the failure count and restores the default limit of `3`.
+    func resetNegotiationFailures() {
+        negotiationQueue.sync {
+            consecutiveNegotiationFailures = 0
+            negotiationFailuresLimit = 3
+        }
+    }
+
+    /// Observes the SFU decision for every publisher negotiation.
+    ///
+    /// The sink must not hop queues, so the outcomes keep their order.
+    private func observePublisherNegotiations() {
+        stateAdapter
+            .publisherNegotiationPublisher
+            .sink { [weak self] in self?.didNegotiatePublisher(accepted: $0) }
+            .store(in: disposableBag)
+    }
+
+    /// Rejoins when the SFU rejects a publisher negotiation and leaves the
+    /// call after `maxConsecutiveNegotiationFailures` rejections in a row.
+    ///
+    /// Only the stages that own the session (`joining`,
+    /// `peerConnectionPreparing`, `joined`) are considered. Any other stage
+    /// means the peer connection is being replaced, so the outcome is stale.
+    /// An acceptance resets the count. A rejection counts only in `joined`,
+    /// so one that ends earlier is not counted. A rejection before `joined`
+    /// is ignored because leaving during a pending join does not fail
+    /// `joinResponseHandler` yet (IOS-2343).
+    ///
+    /// The stage check, the count and the transition share the state machine
+    /// lock. The lock order is always state machine, then `negotiationQueue`.
+    private func didNegotiatePublisher(accepted: Bool) {
+        stateMachine.withLock { stage, transition in
+            guard [.joining, .peerConnectionPreparing, .joined]
+                .contains(stage.id) else {
+                return
+            }
+            guard !accepted else {
+                negotiationQueue.sync { consecutiveNegotiationFailures = 0 }
+                return
+            }
+            guard stage.id == .joined else { return }
+
+            let isLimitReached = negotiationQueue.sync {
+                consecutiveNegotiationFailures += 1
+                return consecutiveNegotiationFailures
+                    >= negotiationFailuresLimit
+            }
+            if isLimitReached {
+                log.warning(
+                    "The SFU rejected too many publisher negotiations. Leaving.",
+                    subsystems: .webRTC
+                )
+                transition(
+                    .leaving(
+                        stage.context,
+                        reason: Call.LeaveReason
+                            .repeatedNegotiationFailures.rawValue,
+                        initiator: .sdkError
+                    )
+                )
+            } else {
+                log.warning(
+                    "The SFU rejected a publisher negotiation. Rejoining.",
+                    subsystems: .webRTC
+                )
+                var context = stage.context
+                context.reconnectionStrategy = .rejoin
+                transition(.disconnected(context))
+            }
+        }
     }
 
     // MARK: - Codec preference
