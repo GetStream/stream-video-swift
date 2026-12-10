@@ -904,6 +904,8 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let creator = UserResponse.dummy(id: "creator")
         let (call, callUUID) = await reportIncomingCall(creator: creator)
         let action = RecordingAnswerCallAction(call: callUUID)
+        let acceptCallCount = Atomic(wrappedValue: 0)
+        call.onAccept = { acceptCallCount.mutate { $0 + 1 } }
         let events = Atomic(wrappedValue: [CallKitService.Event]())
         let observation = subject.eventPipelineSubject
             .dropFirst()
@@ -912,13 +914,18 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             }
         defer { observation.cancel() }
 
-        // Synchronously deliver rejection before the main-actor answer task runs.
+        // Deliver rejection synchronously before the answer task starts.
         subject.provider(callProvider, perform: action)
         subject.callRejected(makeCreatorRejectedEvent(creator: creator))
-        await Task.yield()
+        // Drain the main-actor answer task before asserting.
+        await Task { @MainActor in }.value
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
 
         XCTAssertEqual(action.failCount, 1)
         XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(acceptCallCount.wrappedValue, 0)
         XCTAssertEqual(call.timesCalled(.join), 0)
         XCTAssertEqual(subject.callCount, 0)
         XCTAssertEqual(subject.callId, "")

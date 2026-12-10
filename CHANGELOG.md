@@ -5,11 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### ✅ Added
-- Add `CallSessionResponse.shouldAbortOnCreatorRejection(creatorId:currentUserId:)` to check whether a creator rejection should abort a pending incoming call answer.
+- Add `CallSessionResponse.shouldAbortOnCreatorRejection(creatorId:currentUserId:)` to check whether a creator rejection should abort a pending incoming call answer. [#1497](https://github.com/GetStream/stream-video-swift/pull/1497)
 - Add `LivestreamPlayer.JoinPolicy.live`, which joins when the livestream goes live and again after each restart, and `onDismiss` to close the player screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 ### 🐞 Fixed
-- Accepting an incoming call no longer joins an empty call when the caller cancels at the same time.
+- Accepting an incoming call no longer joins an empty call when the caller cancels at the same time. [#1497](https://github.com/GetStream/stream-video-swift/pull/1497)
 - Keep the content of `onReceive` with an optional publisher when the publisher appears or goes. Before, SwiftUI rebuilt the content, for example the call screen under `onCallEnded`. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 - Publishing simulcast video no longer fails when the SFU rejects layers with duplicate quality. [#1496](https://github.com/GetStream/stream-video-swift/pull/1496)
 - Remote video is requested in pixels instead of points, so the SFU sends sharper video. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)

@@ -983,6 +983,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
         let failPendingAnswer: (@Sendable () -> Void)? = storageAccessQueue.sync {
             guard
+                active == entry.callUUID,
                 _storage[entry.callUUID] === entry,
                 let fail = entry.failPendingAnswer
             else {
@@ -990,9 +991,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             }
             entry.failPendingAnswer = nil
             _storage[entry.callUUID] = nil
-            if active == entry.callUUID {
-                active = nil
-            }
+            active = nil
             return fail
         }
 
