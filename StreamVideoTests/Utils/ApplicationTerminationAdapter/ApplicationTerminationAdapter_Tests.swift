@@ -29,7 +29,7 @@ final class ApplicationTerminationAdapter_Tests: XCTestCase, @unchecked Sendable
     #if canImport(UIKit)
     func test_publisher_applicationWillTerminate_emitsOneEventSynchronously() {
         var eventsCount = 0
-        subject
+        subject!
             .publisher
             .sink { _ in eventsCount += 1 }
             .store(in: &cancellables)
@@ -44,7 +44,7 @@ final class ApplicationTerminationAdapter_Tests: XCTestCase, @unchecked Sendable
 
     func test_publisher_unrelatedNotification_emitsNothing() {
         var eventsCount = 0
-        subject
+        subject!
             .publisher
             .sink { _ in eventsCount += 1 }
             .store(in: &cancellables)
