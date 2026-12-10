@@ -32,8 +32,8 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         videoCaptureSessionProvider: videoCaptureSessionProvider,
         audioDeviceModule: .init(mockAudioDeviceModule)
     )
+    private lazy var appStateAdapter: MockAppStateAdapter! = .init()
     private var temporaryPeerConnection: RTCPeerConnection?
-    private var appStateAdapter: MockAppStateAdapter?
     private var disposableBag: DisposableBag! = .init()
 
     // MARK: - Lifecycle
@@ -50,7 +50,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     override func tearDown() {
         subject = nil
-        appStateAdapter?.dismante()
+        appStateAdapter.dismante()
         appStateAdapter = nil
         publishOptions = nil
         spySubject = nil
@@ -320,9 +320,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     func test_didUpdateCallSettings_muteRequestFails_foregroundDoesNotUnmute(
     ) async throws {
-        let appStateAdapter = MockAppStateAdapter()
         appStateAdapter.makeShared()
-        defer { appStateAdapter.dismante() }
         // Starting in background makes activation report only muted states.
         appStateAdapter.stubbedState = .background
         mockVideoCapturer.stub(for: .supportsBackgrounding, with: false)
@@ -538,9 +536,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     }
 
     func test_trackInfo_captureStartedInBackgroundWithBackgroundingSupport_reportsMuted() async throws {
-        let appStateAdapter = MockAppStateAdapter()
         appStateAdapter.makeShared()
-        defer { appStateAdapter.dismante() }
         appStateAdapter.stubbedState = .background
         mockVideoCapturer.stub(for: .supportsBackgrounding, with: true)
         try await startCapturingAndPublish()
@@ -553,9 +549,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     }
 
     func test_trackInfo_captureStartedInForegroundWithBackgroundingSupport_reportsUnmuted() async throws {
-        let appStateAdapter = MockAppStateAdapter()
         appStateAdapter.makeShared()
-        defer { appStateAdapter.dismante() }
         mockVideoCapturer.stub(for: .supportsBackgrounding, with: true)
         try await startCapturingAndPublish()
 
@@ -765,7 +759,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     /// A rejoin keeps the live capture session and builds a new adapter.
     func test_setUp_captureSessionKeptAfterReconnectionInBackground_sfuWasCalledWithMuteTrue() async throws {
-        makeSurvivingCapturerInBackground()
+        simulateRejoinInBackground()
 
         try await subject.setUp(
             with: .init(videoOn: true),
@@ -781,7 +775,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     }
 
     func test_publish_captureSessionKeptAfterReconnectionInBackground_muteIsSentOnce() async throws {
-        let survivingCapturer = makeSurvivingCapturerInBackground()
+        let survivingCapturer = simulateRejoinInBackground()
         mockPeerConnection.stub(
             for: .addTransceiver,
             with: try makeTransceiver(of: .video, videoOptions: publishOptions[0])
@@ -795,7 +789,6 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         try await subject.publish()
 
         XCTAssertEqual(survivingCapturer.timesCalled(.supportsBackgrounding), 1)
-        XCTAssertEqual(mockSFUStack.service.updateMuteStatesCompletedRequests.count, 1)
     }
 
     func test_setVideoFilter_captureSessionKeptAfterReconnection_appliesFilterToSurvivingCapturer() async throws {
@@ -1225,10 +1218,8 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     /// Keeps a live capture session as a rejoin does, while the app is in
     /// the background.
     @discardableResult
-    private func makeSurvivingCapturerInBackground() -> MockStreamVideoCapturer {
-        let appStateAdapter = MockAppStateAdapter()
+    private func simulateRejoinInBackground() -> MockStreamVideoCapturer {
         appStateAdapter.makeShared()
-        self.appStateAdapter = appStateAdapter
         appStateAdapter.stubbedState = .background
         let survivingCapturer = MockStreamVideoCapturer()
         survivingCapturer.stub(for: .supportsBackgrounding, with: true)

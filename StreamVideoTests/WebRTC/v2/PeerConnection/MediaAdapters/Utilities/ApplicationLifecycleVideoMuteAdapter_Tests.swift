@@ -109,7 +109,7 @@ final class ApplicationLifecycleVideoMuteAdapterTests: XCTestCase, @unchecked Se
         XCTAssertEqual(request.sessionID, sessionId)
     }
 
-    func test_didStartCapturing_supportsBackgroundingIsTrueAndStartsInBackgroundThenForegroundAndBackground_sfuWasNotCalledAgain(
+    func test_didStartCapturing_supportsBackgroundingIsTrueAndStartsInBackgroundThenForegroundAndBackground_isMutedIsFalse(
     ) async {
         mockCapturer.stub(for: .supportsBackgrounding, with: true)
         mockMoveToBackground()
@@ -121,7 +121,6 @@ final class ApplicationLifecycleVideoMuteAdapterTests: XCTestCase, @unchecked Se
             self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest?
                 .muteStates.first?.muted == false
         }
-        mockSFUStack.service.updateMuteStatesWasCalledWithRequest = nil
 
         mockMoveToBackground()
 

@@ -89,7 +89,7 @@ final class MockStreamVideoCapturer: StreamVideoCapturing, Mockable, @unchecked 
 
     func supportsBackgrounding() async -> Bool {
         stubbedFunctionInput[.supportsBackgrounding]?.append(.supportsBackgrounding)
-        (stubbedFunction[.supportsBackgrounding] as? Bool) ?? false
+        return (stubbedFunction[.supportsBackgrounding] as? Bool) ?? false
     }
 
     func startCapture(
