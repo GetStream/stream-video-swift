@@ -53,6 +53,12 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
     }
 
     override func tearDown() async throws {
+        stageCancellable = nil
+        if let previousInternetConnectionObserver {
+            InjectedValues[\.internetConnectionObserver] =
+                previousInternetConnectionObserver
+        }
+        previousInternetConnectionObserver = nil
         subject = nil
         mockApplicationTerminationAdapter.dismantle()
         mockApplicationTerminationAdapter = nil
@@ -88,6 +94,263 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
 
     func test_init_stateMachineStartsInIdleStage() {
         XCTAssertEqual(subject.stateMachine.currentStage.id, .idle)
+    }
+
+    // MARK: - setMaxConsecutiveNegotiationFailures
+
+    func test_init_maxConsecutiveNegotiationFailures_defaultsToThree() {
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 3)
+    }
+
+    func test_setMaxConsecutiveNegotiationFailures_validCount_updatesLimit() {
+        subject.setMaxConsecutiveNegotiationFailures(5)
+
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 5)
+    }
+
+    func test_setMaxConsecutiveNegotiationFailures_countBelowOne_clampsToOne() {
+        subject.setMaxConsecutiveNegotiationFailures(-2)
+
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 1)
+    }
+
+    func test_setMaxConsecutiveNegotiationFailures_stageContextReplaced_keepsLimit() {
+        subject.setMaxConsecutiveNegotiationFailures(5)
+
+        subject.stateMachine.currentStage.context = .init(coordinator: subject)
+
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 5)
+    }
+
+    func test_resetNegotiationFailures_restoresDefaultLimit() {
+        subject.setMaxConsecutiveNegotiationFailures(5)
+
+        subject.resetNegotiationFailures()
+
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 3)
+    }
+
+    // MARK: - publisher negotiation failures
+
+    func test_publisherNegotiation_rejectionBelowLimit_requestsRejoin() async throws {
+        let publisher = try await preparePublisher()
+        let strategies = Atomic(wrappedValue: [WebRTCCoordinator.StateMachine.ReconnectionStrategy]())
+        let cancellable = subject.stateMachine.publisher
+            .filter { $0.id == .disconnected }
+            .sink { stage in
+                strategies.mutate { $0.append(stage.context.reconnectionStrategy) }
+            }
+        defer { cancellable.cancel() }
+
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+
+        XCTAssertEqual(strategies.wrappedValue, [.rejoin])
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_rejectionsReachLimit_leavesWithRepeatedNegotiationFailures()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(2)
+
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.visitedStageIDs.wrappedValue.contains(.leaving) }
+
+        await fulfillment {
+            await !self.mockClientEventReporter.abortedFailures.isEmpty
+        }
+        let failures = await mockClientEventReporter.abortedFailures
+        let failure = try XCTUnwrap(failures.last)
+        XCTAssertEqual(failure.leaveReason, "repeated_negotiation_failures")
+        XCTAssertEqual(failure.leaveInitiator, .sdkError)
+    }
+
+    func test_publisherNegotiation_limitBelowOne_leavesOnFirstRejection()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(0)
+
+        await reject(in: .joined, with: publisher)
+
+        await fulfillment { self.visitedStageIDs.wrappedValue.contains(.leaving) }
+    }
+
+    func test_publisherNegotiation_rejectionWhileJoining_isNotCountedAndKeepsStage()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(1)
+
+        await reject(in: .joining, with: publisher)
+
+        XCTAssertEqual(currentStageID, .joining)
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_rejectionWhilePreparingPeerConnections_isNotCountedAndKeepsStage()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(1)
+
+        await reject(in: .peerConnectionPreparing, with: publisher)
+
+        XCTAssertEqual(currentStageID, .peerConnectionPreparing)
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_acceptanceWhileSettingUpOrJoined_resetsStreak()
+        async throws {
+        let publisher = try await preparePublisher()
+
+        for id in [
+            WebRTCCoordinator.StateMachine.Stage.ID.joining,
+            .peerConnectionPreparing,
+            .joined
+        ] {
+            subject.resetNegotiationFailures()
+            subject.setMaxConsecutiveNegotiationFailures(2)
+            await reject(in: .joined, with: publisher)
+            await fulfillment { self.currentStageID == .disconnected }
+
+            await accept(in: id, with: publisher)
+            await reject(in: .joined, with: publisher)
+
+            XCTAssertEqual(currentStageID, .disconnected, "\(id)")
+        }
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_acceptanceWhileRejoining_doesNotResetStreak()
+        async throws {
+        try await assertAcceptanceDoesNotResetStreak(in: .rejoining)
+    }
+
+    func test_publisherNegotiation_acceptanceWhileMigrating_doesNotResetStreak()
+        async throws {
+        try await assertAcceptanceDoesNotResetStreak(in: .migrating)
+    }
+
+    func test_publisherNegotiation_acceptanceWhileDisconnected_doesNotResetStreak()
+        async throws {
+        try await assertAcceptanceDoesNotResetStreak(in: .disconnected)
+    }
+
+    func test_publisherNegotiation_staleRejectionWhileDisconnected_keepsMigrateStrategy()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(3)
+
+        await enter(.disconnected, strategy: .migrate)
+        publisher.stubPublisherNegotiationSubject.send(false)
+
+        XCTAssertEqual(currentStageID, .disconnected)
+        XCTAssertEqual(
+            subject.stateMachine.currentStage.context.reconnectionStrategy,
+            .migrate
+        )
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_rejectionOutsideNegotiationStages_isIgnored()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(1)
+
+        for id in [
+            WebRTCCoordinator.StateMachine.Stage.ID.rejoining,
+            .migrating,
+            .fastReconnecting,
+            .disconnected
+        ] {
+            await reject(in: id, with: publisher)
+
+            XCTAssertEqual(currentStageID, id)
+        }
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_acceptedBetweenRejections_resetsStreak()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(3)
+
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+        await accept(in: .joined, with: publisher)
+        await reject(in: .joined, with: publisher)
+
+        XCTAssertEqual(currentStageID, .disconnected)
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_rejectionFollowedByAcceptance_resetsStreak()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(2)
+
+        await enter(.joined)
+        publisher.stubPublisherNegotiationSubject.send(false)
+        await enter(.joined)
+        publisher.stubPublisherNegotiationSubject.send(true)
+        await reject(in: .joined, with: publisher)
+
+        XCTAssertEqual(currentStageID, .disconnected)
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_retainedPeerReentersJoined_doesNotCountTwice()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(2)
+
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+        await enter(.joined)
+
+        XCTAssertEqual(currentStageID, .joined)
+        await assertDidNotLeave()
+
+        publisher.stubPublisherNegotiationSubject.send(false)
+        await fulfillment { self.visitedStageIDs.wrappedValue.contains(.leaving) }
+    }
+
+    func test_publisherNegotiation_resetNegotiationFailures_clearsStreak()
+        async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(2)
+
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+        subject.resetNegotiationFailures()
+        subject.setMaxConsecutiveNegotiationFailures(2)
+        await reject(in: .joined, with: publisher)
+
+        XCTAssertEqual(currentStageID, .disconnected)
+        await assertDidNotLeave()
+    }
+
+    func test_publisherNegotiation_cleanUpStage_resetsStreakAndLimit()
+        async throws {
+        var publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(2)
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+
+        subject.stateMachine.transition(
+            .cleanUp(subject.stateMachine.currentStage.context)
+        )
+        await fulfillment { self.currentStageID == .idle }
+        publisher = try await preparePublisher()
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+        await reject(in: .joined, with: publisher)
+
+        XCTAssertEqual(currentStageID, .disconnected)
+        await assertDidNotLeave()
     }
 
     // MARK: - connect
@@ -715,6 +978,101 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
     }
 
     // MARK: - Private helpers
+
+    /// A stage that accepts any previous stage, so tests can place the
+    /// coordinator in a given stage without running its logic.
+    private final class StubStage: WebRTCCoordinator.StateMachine.Stage,
+        @unchecked Sendable {
+        override func transition(
+            from previousStage: WebRTCCoordinator.StateMachine.Stage
+        ) -> Self? { self }
+    }
+
+    /// Every stage the coordinator entered, because a leave can reach `idle`
+    /// before a test observes `leaving`.
+    private let visitedStageIDs = Atomic(
+        wrappedValue: [WebRTCCoordinator.StateMachine.Stage.ID]()
+    )
+    private var stageCancellable: AnyCancellable?
+    private var previousInternetConnectionObserver: InternetConnectionProtocol?
+
+    private var currentStageID: WebRTCCoordinator.StateMachine.Stage.ID {
+        subject.stateMachine.currentStage.id
+    }
+
+    /// Prepares the peer connections and keeps the internet offline, so a
+    /// disconnected stage stays in place.
+    private func preparePublisher() async throws -> MockRTCPeerConnectionCoordinator {
+        let internetConnection = MockInternetConnection()
+        // Keep the first original, so a second call can't restore a mock.
+        if previousInternetConnectionObserver == nil {
+            previousInternetConnectionObserver =
+                InjectedValues[\.internetConnectionObserver]
+        }
+        InjectedValues[\.internetConnectionObserver] = internetConnection
+        internetConnection.subject.send(.unknown)
+        stageCancellable = subject.stateMachine.publisher.sink { [visitedStageIDs] stage in
+            visitedStageIDs.mutate { $0.append(stage.id) }
+        }
+        try await prepareAsConnected(videoFilter: nil)
+        return try await XCTAsyncUnwrap(
+            await subject.stateAdapter.publisher as? MockRTCPeerConnectionCoordinator
+        )
+    }
+
+    private func assertDidNotLeave(
+        file: StaticString = #file,
+        line: UInt = #line
+    ) async {
+        let failures = await mockClientEventReporter.abortedFailures
+        XCTAssertTrue(failures.isEmpty, file: file, line: line)
+        XCTAssertFalse(visitedStageIDs.wrappedValue.contains(.leaving), file: file, line: line)
+    }
+
+    private func enter(
+        _ id: WebRTCCoordinator.StateMachine.Stage.ID,
+        strategy: WebRTCCoordinator.StateMachine.ReconnectionStrategy? = nil
+    ) async {
+        var context = subject.stateMachine.currentStage.context
+        if let strategy { context.reconnectionStrategy = strategy }
+        subject.stateMachine.transition(StubStage(id: id, context: context))
+        await fulfillment { self.currentStageID == id }
+    }
+
+    /// Accepts a negotiation while the coordinator is in `id`.
+    private func accept(
+        in id: WebRTCCoordinator.StateMachine.Stage.ID,
+        with publisher: MockRTCPeerConnectionCoordinator
+    ) async {
+        await enter(id)
+        publisher.stubPublisherNegotiationSubject.send(true)
+    }
+
+    /// Proves an acceptance outside the session stages leaves the streak, by
+    /// reaching the limit with the next rejection.
+    private func assertAcceptanceDoesNotResetStreak(
+        in id: WebRTCCoordinator.StateMachine.Stage.ID
+    ) async throws {
+        let publisher = try await preparePublisher()
+        subject.setMaxConsecutiveNegotiationFailures(2)
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.currentStageID == .disconnected }
+
+        await accept(in: id, with: publisher)
+        await reject(in: .joined, with: publisher)
+
+        await fulfillment { self.visitedStageIDs.wrappedValue.contains(.leaving) }
+    }
+
+    /// Rejects a negotiation while the coordinator is in `id`, like the
+    /// publisher of a rejoined session does.
+    private func reject(
+        in id: WebRTCCoordinator.StateMachine.Stage.ID,
+        with publisher: MockRTCPeerConnectionCoordinator
+    ) async {
+        await enter(id)
+        publisher.stubPublisherNegotiationSubject.send(false)
+    }
 
     private func assertTeardownAfterReleasingCoordinator(
         stageID: WebRTCCoordinator.StateMachine.Stage.ID

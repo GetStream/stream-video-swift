@@ -137,6 +137,8 @@ final class WebRTCCoordinatorStateMachine_CleanUpStageTests: XCTestCase, @unchec
         subject.context.rejoinMaxAttempts = 2
         subject.context.rejoinAttemptWindow = 30
         subject.context.rejoinAttemptTimestamps = [.init()]
+        mockCoordinatorStack.coordinator.setMaxConsecutiveNegotiationFailures(5)
+        XCTAssertEqual(mockCoordinatorStack.coordinator.maxConsecutiveNegotiationFailures, 5)
         subject.context.isRejoiningFromSessionID = .unique
         subject.context.migratingFromSFU = .unique
         subject.context.migrationStatusObserver = .init(
@@ -152,26 +154,30 @@ final class WebRTCCoordinatorStateMachine_CleanUpStageTests: XCTestCase, @unchec
         )
         subject.context.previousSFUAdapter = mockCoordinatorStack.sfuStack.adapter
 
-        _ = subject.transition(from: .disconnected(subject.context))
-        await wait(for: 0.5)
-
-        XCTAssertTrue(subject.context.coordinator === mockCoordinatorStack.coordinator)
-        XCTAssertNil(subject.context.sfuEventObserver)
-        XCTAssertEqual(subject.context.reconnectAttempts, 0)
-        XCTAssertTrue(subject.context.currentSFU.isEmpty)
-        XCTAssertEqual(subject.context.fastReconnectDeadlineSeconds, 0)
-        XCTAssertEqual(subject.context.reconnectionStrategy, .unknown)
-        XCTAssertNil(subject.context.disconnectionSource)
-        XCTAssertNil(subject.context.flowError)
-        XCTAssertEqual(subject.context.rejoinMaxAttempts, 10)
-        XCTAssertEqual(subject.context.rejoinAttemptWindow, 120)
-        XCTAssertTrue(subject.context.rejoinAttemptTimestamps.isEmpty)
-        XCTAssertNil(subject.context.isRejoiningFromSessionID)
-        XCTAssertTrue(subject.context.migratingFromSFU.isEmpty)
-        XCTAssertNil(subject.context.migrationStatusObserver)
-        XCTAssertNil(subject.context.previousSessionPublisher)
-        XCTAssertNil(subject.context.previousSessionSubscriber)
-        XCTAssertNil(subject.context.previousSFUAdapter)
+        try await assertTransition(
+            from: .disconnected,
+            expectedTarget: .idle,
+            subject: subject
+        ) { [self] _ in
+            XCTAssertTrue(subject.context.coordinator === mockCoordinatorStack.coordinator)
+            XCTAssertNil(subject.context.sfuEventObserver)
+            XCTAssertEqual(subject.context.reconnectAttempts, 0)
+            XCTAssertTrue(subject.context.currentSFU.isEmpty)
+            XCTAssertEqual(subject.context.fastReconnectDeadlineSeconds, 0)
+            XCTAssertEqual(subject.context.reconnectionStrategy, .unknown)
+            XCTAssertNil(subject.context.disconnectionSource)
+            XCTAssertNil(subject.context.flowError)
+            XCTAssertEqual(subject.context.rejoinMaxAttempts, 10)
+            XCTAssertEqual(subject.context.rejoinAttemptWindow, 120)
+            XCTAssertTrue(subject.context.rejoinAttemptTimestamps.isEmpty)
+            XCTAssertEqual(mockCoordinatorStack.coordinator.maxConsecutiveNegotiationFailures, 3)
+            XCTAssertNil(subject.context.isRejoiningFromSessionID)
+            XCTAssertTrue(subject.context.migratingFromSFU.isEmpty)
+            XCTAssertNil(subject.context.migrationStatusObserver)
+            XCTAssertNil(subject.context.previousSessionPublisher)
+            XCTAssertNil(subject.context.previousSessionSubscriber)
+            XCTAssertNil(subject.context.previousSFUAdapter)
+        }
     }
 
     func test_transition_withoutCoordinator_transitionsToIdle() async throws {
@@ -193,6 +199,7 @@ final class WebRTCCoordinatorStateMachine_CleanUpStageTests: XCTestCase, @unchec
         file: StaticString = #file,
         line: UInt = #line
     ) async throws {
+        defer { subject.transition = nil }
         let transitionExpectation =
             expectation(description: "Stage id:\(subject.id) is expected to transition to id:\(expectedTarget).")
         subject.transition = { [validator] target in

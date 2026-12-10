@@ -403,6 +403,132 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func test_setPublisher_responseHasError_throwsNegotiationError() async throws {
+        mockWebSocket.simulate(state: connectedState)
+        var response = Stream_Video_Sfu_Signal_SetPublisherResponse()
+        response.error.code = .requestValidationFailed
+        response.error.message = "Injected SetPublisher rejection"
+        mockService.stub(for: .setPublisher, with: response)
+
+        do {
+            _ = try await subject.setPublisher(
+                sessionDescription: .unique,
+                tracks: [],
+                for: .unique
+            )
+            XCTFail("Expected setPublisher to throw.")
+        } catch let error as NegotiationError {
+            XCTAssertTrue(error.underlyingError is Stream_Video_Sfu_Models_Error)
+            XCTAssertTrue(
+                error.localizedDescription.contains("Injected SetPublisher rejection")
+            )
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func test_setPublisher_responseErrorWithoutMessage_throwsNegotiationError() async throws {
+        mockWebSocket.simulate(state: connectedState)
+        var response = Stream_Video_Sfu_Signal_SetPublisherResponse()
+        response.error.code = .requestValidationFailed
+        XCTAssertTrue(response.hasError)
+        XCTAssertTrue(response.error.message.isEmpty)
+        mockService.stub(for: .setPublisher, with: response)
+
+        do {
+            _ = try await subject.setPublisher(
+                sessionDescription: .unique,
+                tracks: [],
+                for: .unique
+            )
+            XCTFail("Expected setPublisher to throw.")
+        } catch let error as NegotiationError {
+            XCTAssertEqual(
+                error.localizedDescription,
+                "The SFU rejected the publisher negotiation."
+            )
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func test_setPublisher_serviceThrowsSFUResponseError_callsServiceOnce() async throws {
+        mockWebSocket.simulate(state: connectedState)
+        let calls = Atomic(wrappedValue: 0)
+        let operation: @Sendable (Stream_Video_Sfu_Signal_SetPublisherRequest)
+            async throws -> Stream_Video_Sfu_Signal_SetPublisherResponse = { _ in
+                calls.mutate { $0 += 1 }
+                throw NSError(
+                    domain: "stream",
+                    code: Stream_Video_Sfu_Models_ErrorCode.requestValidationFailed.rawValue,
+                    userInfo: ["message": "Injected SetPublisher rejection"]
+                )
+            }
+        mockService.stub(for: .setPublisher, with: operation)
+
+        do {
+            _ = try await subject.setPublisher(
+                sessionDescription: .unique,
+                tracks: [],
+                for: .unique
+            )
+            XCTFail("Expected setPublisher to throw.")
+        } catch let error as NegotiationError {
+            XCTAssertTrue(
+                error.localizedDescription.contains("Injected SetPublisher rejection")
+            )
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        XCTAssertEqual(calls.wrappedValue, 1)
+    }
+
+    func test_setPublisher_serviceThrowsStreamErrorWithoutMessage_retries() async throws {
+        mockWebSocket.simulate(state: connectedState)
+        let calls = Atomic(wrappedValue: 0)
+        let operation: @Sendable (Stream_Video_Sfu_Signal_SetPublisherRequest)
+            async throws -> Stream_Video_Sfu_Signal_SetPublisherResponse = { _ in
+                calls.mutate { $0 += 1 }
+                if calls.wrappedValue == 1 {
+                    // Mirrors the invalid-URL failure in signal.twirp.swift.
+                    throw NSError(domain: "stream", code: 123)
+                }
+                return Stream_Video_Sfu_Signal_SetPublisherResponse()
+            }
+        mockService.stub(for: .setPublisher, with: operation)
+
+        _ = try await subject.setPublisher(
+            sessionDescription: .unique,
+            tracks: [],
+            for: .unique
+        )
+
+        XCTAssertEqual(calls.wrappedValue, 2)
+    }
+
+    func test_setPublisher_serviceThrowsTransportError_retries() async throws {
+        mockWebSocket.simulate(state: connectedState)
+        let calls = Atomic(wrappedValue: 0)
+        let operation: @Sendable (Stream_Video_Sfu_Signal_SetPublisherRequest)
+            async throws -> Stream_Video_Sfu_Signal_SetPublisherResponse = { _ in
+                calls.mutate { $0 += 1 }
+                if calls.wrappedValue == 1 {
+                    throw ClientError("Injected transport failure")
+                }
+                return Stream_Video_Sfu_Signal_SetPublisherResponse()
+            }
+        mockService.stub(for: .setPublisher, with: operation)
+
+        _ = try await subject.setPublisher(
+            sessionDescription: .unique,
+            tracks: [],
+            for: .unique
+        )
+
+        XCTAssertEqual(calls.wrappedValue, 2)
+    }
+
     // MARK: - updateSubscriptions
 
     func test_updateSubscriptions_serviceWasCalledWithCorrectRequest() async throws {
