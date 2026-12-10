@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### 🐞 Fixed
-- A VoIP push that launches the app before `StreamVideo` is set no longer ends the call. It stays pending until `StreamVideo` is set.
+- A VoIP push that launches the app before `StreamVideo` is set no longer ends the call. It stays pending for up to 30 seconds until `StreamVideo` is set.
 
 ### 🔄 Changed
 - `CallKitAdapter.registerForIncomingCalls()` now checks `availabilityPolicy`.

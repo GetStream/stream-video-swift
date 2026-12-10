@@ -78,7 +78,8 @@ open class CallKitAdapter {
     /// `streamVideo`, so that a VoIP push that cold-starts the app is
     /// delivered. It does nothing when the `availabilityPolicy` doesn't
     /// allow CallKit. Calls that arrive before `streamVideo` is set stay
-    /// pending until it is set.
+    /// pending until it is set. A pending call fails after 30 seconds if
+    /// `streamVideo` is still not set.
     open func registerForIncomingCalls() {
         guard
             currentDevice.deviceType != .simulator,

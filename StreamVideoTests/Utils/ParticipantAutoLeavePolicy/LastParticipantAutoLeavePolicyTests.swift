@@ -29,6 +29,15 @@ final class LastParticipantAutoLeavePolicyTests: XCTestCase, @unchecked Sendable
         super.tearDown()
     }
 
+    func test_init_noGlobalStreamVideo_doesNotCrash() {
+        StreamVideoProviderKey.currentValue = nil
+        subject = nil
+
+        subject = .init()
+
+        XCTAssertNotNil(subject)
+    }
+
     func test_ringingCallAndActiveCallUpdates_maxParticipantsWasMoreThanOne_whenParticipantCountBecomesOneTriggersPolicy() async {
         await assertPolicyWasTriggered(
             true,

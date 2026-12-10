@@ -62,6 +62,24 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         init(cid: String) { self.cid = cid }
     }
 
+    /// How a pushed call continues once it has been reserved.
+    private enum IncomingCallRoute {
+        /// The call has an entry and a client. Fetch it now.
+        case handle(CallEntry, StreamVideo)
+        /// A pending call or an earlier push owns the next step.
+        case wait
+        /// The cid can't identify a call.
+        case invalid
+    }
+
+    /// What an answer action finds for its call UUID.
+    private enum AnswerTarget {
+        case entry(CallEntry)
+        case held
+        case duplicate
+        case unknown
+    }
+
     /// Current `StreamVideo` client. Update when user logs in.
     public var streamVideo: StreamVideo? {
         didSet {
@@ -236,7 +254,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         hasVideo: Bool = false,
         completion: @Sendable @escaping (Error?) -> Void
     ) {
-        let (callUUID, callUpdate) = buildCallUpdate(
+        let (callUUID, callUpdate, route) = buildCallUpdate(
             cid: cid,
             localizedCallerName: localizedCallerName,
             callerId: callerId,
@@ -245,9 +263,11 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
         callProvider.reportNewIncomingCall(
             with: callUUID,
-            update: callUpdate,
-            completion: completion
-        )
+            update: callUpdate
+        ) { [weak self] error in
+            if let error { self?.callKitRefusedCall(callUUID, error: error) }
+            completion(error)
+        }
 
         log.debug(
             """
@@ -261,15 +281,14 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             subsystems: .callKit
         )
 
-        if let streamVideo, let callEntry = callEntry(for: callUUID) {
+        switch route {
+        case let .handle(callEntry, streamVideo):
             handleIncomingCall(callEntry, streamVideo: streamVideo)
-        } else if hasPendingCall(callUUID) {
-            // StreamVideo isn't set yet (cold start). Keep the call until it
-            // arrives, or fail it when it doesn't.
-            startPendingCallTimeout(callUUID)
-            // Close the race with a `streamVideo` update that just landed.
-            if streamVideo != nil { resolvePendingCall(callUUID) }
-        } else {
+        case .wait:
+            // StreamVideo isn't set yet (cold start). The pending call is
+            // promoted or failed when it is set or the timeout elapses.
+            break
+        case .invalid:
             log.warning(
                 "CallKit operation:reportIncomingCall received an invalid cid:\(cid).",
                 subsystems: .callKit
@@ -488,20 +507,23 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         }
 
         // StreamVideo may not be set yet (cold start). The pending call keeps
-        // the action until it is promoted to a call entry.
-        let (existingEntry, isHeld) = storageAccessQueue.sync { () -> (CallEntry?, Bool) in
+        // the first action until it is promoted to a call entry.
+        let target = storageAccessQueue.sync { () -> AnswerTarget in
             if let entry = _storage[action.callUUID] {
-                return (entry, false)
+                return .entry(entry)
             }
             guard let pendingCall = _pendingStorage[action.callUUID] else {
-                return (nil, false)
+                return .unknown
+            }
+            guard pendingCall.answerAction == nil else {
+                return .duplicate
             }
             pendingCall.answerAction = action
-            return (nil, true)
+            return .held
         }
-        guard let callToJoinEntry = existingEntry else {
-            if !isHeld { action.fail() }
-            return
+        guard case let .entry(callToJoinEntry) = target else {
+            if case .held = target { return }
+            return action.fail()
         }
 
         ringingTimerCancellable?.cancel()
@@ -643,9 +665,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         _ provider: CXProvider,
         timedOutPerforming action: CXAction
     ) {
-        if
-            let callAction = action as? CXCallAction,
-            let pendingCall = removePendingCall(callAction.callUUID) {
+        if let pendingCall = removePendingCall(heldAnswerAction: action) {
             // CallKit already dropped the action. Do not join it later.
             pendingCall.timeout?.cancel()
             log.warning(
@@ -995,19 +1015,72 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     // MARK: - Pending calls
 
-    private func startPendingCallTimeout(_ uuid: UUID) {
-        let timeout = DefaultTimer.schedule(
-            timeInterval: pendingIncomingCallTimeout,
-            queue: .global()
-        ) { [weak self] in self?.pendingCallTimedOut(uuid) }
-
-        let isPending = storageAccessQueue.sync {
-            guard let pendingCall = _pendingStorage[uuid] else { return false }
-            pendingCall.timeout?.cancel()
-            pendingCall.timeout = timeout
-            return true
+    /// Reserves the call of a push in one synchronized step and decides how
+    /// the push continues. Duplicate pushes reuse the existing entry or
+    /// pending call, so they keep its UUID and its timeout.
+    private func reserveIncomingCall(_ cid: String) -> (UUID, IncomingCallRoute) {
+        let uuid = uuidFactory.get()
+        let idComponents = cid.components(separatedBy: ":")
+        guard
+            idComponents.count >= 2,
+            !idComponents[0].isEmpty,
+            !idComponents[1].isEmpty
+        else {
+            return (uuid, .invalid)
         }
-        if !isPending { timeout.cancel() }
+
+        while true {
+            let streamVideo = streamVideo
+            let call = streamVideo?.call(
+                callType: idComponents[0],
+                callId: idComponents[1]
+            )
+            let reservation = storageAccessQueue.sync { () -> (UUID, IncomingCallRoute)? in
+                // A newer client arrived while the call was being built.
+                guard self.streamVideo === streamVideo else { return nil }
+
+                if let existing = _storage.values.first(where: { $0.call.cId == cid }) {
+                    return (
+                        existing.callUUID,
+                        streamVideo.map { .handle(existing, $0) } ?? .wait
+                    )
+                }
+                if let existing = _pendingStorage.first(where: { $0.value.cid == cid }) {
+                    return (existing.key, .wait)
+                }
+                if let streamVideo, let call {
+                    let entry = CallEntry(call: call, callUUID: uuid)
+                    _storage[uuid] = entry
+                    return (uuid, .handle(entry, streamVideo))
+                }
+
+                let pendingCall = PendingCall(cid: cid)
+                pendingCall.timeout = DefaultTimer.schedule(
+                    timeInterval: pendingIncomingCallTimeout,
+                    queue: .global()
+                ) { [weak self] in self?.pendingCallTimedOut(uuid) }
+                _pendingStorage[uuid] = pendingCall
+                return (uuid, .wait)
+            }
+            if let reservation { return reservation }
+        }
+    }
+
+    /// Drops a pending call that CallKit refused, for example because of Do
+    /// Not Disturb. An already reported UUID keeps the original call.
+    private func callKitRefusedCall(_ uuid: UUID, error: Error) {
+        guard
+            (error as? CXErrorCodeIncomingCallError)?.code != .callUUIDAlreadyExists,
+            let pendingCall = removePendingCall(uuid)
+        else {
+            return
+        }
+        log.warning(
+            "CallKit refused pending call:\(pendingCall.cid) error:\(error).",
+            subsystems: .callKit
+        )
+        pendingCall.timeout?.cancel()
+        pendingCall.answerAction?.fail()
     }
 
     private func pendingCallTimedOut(_ uuid: UUID) {
@@ -1027,16 +1100,16 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     /// Promotes a pending call once `streamVideo` is set. Fails it otherwise.
     private func resolvePendingCall(_ uuid: UUID) {
         let streamVideo = streamVideo
-        let components = storageAccessQueue
+        let idComponents = storageAccessQueue
             .sync { _pendingStorage[uuid]?.cid }?
             .components(separatedBy: ":")
-        let callEntry = components
-            .flatMap {
-                streamVideo?.call(callType: $0[0], callId: $0[1])
-            }
+        let callEntry = idComponents
+            .flatMap { streamVideo?.call(callType: $0[0], callId: $0[1]) }
             .map { CallEntry(call: $0, callUUID: uuid) }
 
         let pendingCall: PendingCall? = storageAccessQueue.sync {
+            // A newer client arrived. Its own update resolves the call.
+            guard self.streamVideo === streamVideo else { return nil }
             let pendingCall = _pendingStorage.removeValue(forKey: uuid)
             if pendingCall != nil, let callEntry { _storage[uuid] = callEntry }
             return pendingCall
@@ -1195,34 +1268,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         localizedCallerName: String,
         callerId: String,
         hasVideo: Bool
-    ) -> (UUID, CXCallUpdate) {
+    ) -> (UUID, CXCallUpdate, IncomingCallRoute) {
         let update = CXCallUpdate()
-        let idComponents = cid.components(separatedBy: ":")
-        var uuid = uuidFactory.get()
-        if idComponents.count >= 2 {
-            if let call = streamVideo?.call(
-                callType: idComponents[0],
-                callId: idComponents[1]
-            ) {
-                storageAccessQueue.sync {
-                    // Duplicate pushes must retain the original call entry.
-                    if let existing = _storage.values.first(where: { $0.call.cId == cid }) {
-                        uuid = existing.callUUID
-                    } else {
-                        _storage[uuid] = .init(call: call, callUUID: uuid)
-                    }
-                }
-            } else {
-                storageAccessQueue.sync {
-                    // Duplicate pushes must retain the original pending call.
-                    if let existing = _pendingStorage.first(where: { $0.value.cid == cid }) {
-                        uuid = existing.key
-                    } else {
-                        _pendingStorage[uuid] = .init(cid: cid)
-                    }
-                }
-            }
-        }
+        let (uuid, route) = reserveIncomingCall(cid)
 
         update.localizedCallerName = localizedCallerName
         update.remoteHandle = CXHandle(type: .generic, value: callerId)
@@ -1240,7 +1288,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             update.supportsUngrouping = false
         }
 
-        return (uuid, update)
+        return (uuid, update, route)
     }
 
     // MARK: - Storage Access
@@ -1251,12 +1299,21 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         }
     }
 
-    private func hasPendingCall(_ uuid: UUID) -> Bool {
-        storageAccessQueue.sync { _pendingStorage[uuid] != nil }
-    }
-
     private func removePendingCall(_ uuid: UUID) -> PendingCall? {
         storageAccessQueue.sync { _pendingStorage.removeValue(forKey: uuid) }
+    }
+
+    /// Removes the pending call only if `action` is its held answer action.
+    private func removePendingCall(heldAnswerAction action: CXAction) -> PendingCall? {
+        storageAccessQueue.sync {
+            guard
+                let callAction = action as? CXCallAction,
+                _pendingStorage[callAction.callUUID]?.answerAction?.uuid == action.uuid
+            else {
+                return nil
+            }
+            return _pendingStorage.removeValue(forKey: callAction.callUUID)
+        }
     }
 
     private func removeAllPendingCalls() -> [PendingCall] {

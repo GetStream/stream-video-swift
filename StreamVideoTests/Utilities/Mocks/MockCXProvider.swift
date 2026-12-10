@@ -11,8 +11,13 @@ final class MockCXProvider: CXProvider {
         case reportCall(uuid: UUID, endedAt: Date?, reason: CXCallEndedReason)
     }
 
-    private(set) var invocations: [Invocation] = []
+    private let lock = NSLock()
+    private var _invocations: [Invocation] = []
+    /// Recorded from several queues, so reads and writes are locked.
+    var invocations: [Invocation] { lock.withLock { _invocations } }
     var reportNewIncomingCallError: Error?
+    /// Runs inside `reportNewIncomingCall`, before the completion.
+    var onReportNewIncomingCall: (() -> Void)?
 
     convenience init() {
         self.init(configuration: .init(localizedName: "test"))
@@ -23,13 +28,16 @@ final class MockCXProvider: CXProvider {
         update: CXCallUpdate,
         completion: @escaping (Error?) -> Void
     ) {
-        invocations.append(
-            .reportNewIncomingCall(
-                uuid: UUID,
-                update: update,
-                completion: completion
+        lock.withLock {
+            _invocations.append(
+                .reportNewIncomingCall(
+                    uuid: UUID,
+                    update: update,
+                    completion: completion
+                )
             )
-        )
+        }
+        onReportNewIncomingCall?()
         completion(reportNewIncomingCallError)
     }
 
@@ -38,16 +46,18 @@ final class MockCXProvider: CXProvider {
         endedAt dateEnded: Date?,
         reason endedReason: CXCallEndedReason
     ) {
-        invocations.append(
-            .reportCall(
-                uuid: UUID,
-                endedAt: dateEnded,
-                reason: endedReason
+        lock.withLock {
+            _invocations.append(
+                .reportCall(
+                    uuid: UUID,
+                    endedAt: dateEnded,
+                    reason: endedReason
+                )
             )
-        )
+        }
     }
 
     func reset() {
-        invocations = []
+        lock.withLock { _invocations = [] }
     }
 }

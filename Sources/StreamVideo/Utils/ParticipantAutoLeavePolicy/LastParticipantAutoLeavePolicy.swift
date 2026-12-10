@@ -9,9 +9,6 @@ import Foundation
 /// participant left in a call, after having previously had multiple participants.
 public final class LastParticipantAutoLeavePolicy: ParticipantAutoLeavePolicy, @unchecked Sendable {
 
-    /// Injected dependency for accessing the stream video service.
-    @Injected(\.streamVideo) private var streamVideo
-
     private let disposableBag = DisposableBag()
 
     /// Subscription for observing changes to the ringing call.
@@ -53,17 +50,28 @@ public final class LastParticipantAutoLeavePolicy: ParticipantAutoLeavePolicy, @
 
     /// Initializes a new instance of `LastParticipantAutoLeavePolicy`.
     public init() {
+        // The policy can be created before a client exists (for example when
+        // a VoIP push cold-starts the app), so follow the current client.
+
         // Observing changes to the ringing call state.
-        ringingCallCancellable = streamVideo
-            .state
-            .$ringingCall
+        ringingCallCancellable = StreamVideoProviderKey
+            .publisher
+            .map { streamVideo -> AnyPublisher<Call?, Never> in
+                streamVideo?.state.$ringingCall.eraseToAnyPublisher()
+                    ?? Just(nil).eraseToAnyPublisher()
+            }
+            .switchToLatest()
             .compactMap(\.?.cId)
             .assign(to: \.latestRingingCallCid, onWeak: self)
 
         // Observing changes to the active call state.
-        activeCallCancellable = streamVideo
-            .state
-            .$activeCall
+        activeCallCancellable = StreamVideoProviderKey
+            .publisher
+            .map { streamVideo -> AnyPublisher<Call?, Never> in
+                streamVideo?.state.$activeCall.eraseToAnyPublisher()
+                    ?? Just(nil).eraseToAnyPublisher()
+            }
+            .switchToLatest()
             .assign(to: \.activeCall, onWeak: self)
     }
 
