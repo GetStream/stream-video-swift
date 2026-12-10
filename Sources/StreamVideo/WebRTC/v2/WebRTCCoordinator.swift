@@ -559,13 +559,23 @@ final class WebRTCCoordinator: @unchecked Sendable {
     private func observeApplicationWillTerminate() {
         applicationTerminationAdapter
             .publisher
-            .sink { [weak self] _ in self?.didReceiveApplicationWillTerminate() }
+            .sink { [weak self] in self?.didReceiveApplicationWillTerminate($0) }
             .store(in: disposableBag)
     }
 
-    /// Leaves the call through the leaving stage.
-    private func didReceiveApplicationWillTerminate() {
+    /// Leaves the call through the leaving stage, and asks the adapter to
+    /// wait until the stage is no longer `leaving`.
+    private func didReceiveApplicationWillTerminate(
+        _ addWork: (@escaping ApplicationTerminationAdapter.Work) -> Void
+    ) {
         leave(reason: Call.LeaveReason.appTerminated.rawValue)
+        addWork { [weak self] in
+            _ = try await self?
+                .stateMachine
+                .publisher
+                .filter { $0.id != .leaving }
+                .nextValue()
+        }
     }
 
     #if OBSERVE_RECONNECTION_NOTIFICATIONS

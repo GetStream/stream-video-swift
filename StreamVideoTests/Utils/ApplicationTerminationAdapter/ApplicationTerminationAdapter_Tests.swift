@@ -16,6 +16,7 @@ final class ApplicationTerminationAdapter_Tests: XCTestCase, @unchecked Sendable
         notificationCenter: notificationCenter
     )
     private var cancellables: [AnyCancellable]! = []
+    private var didFinish = false
 
     override func tearDown() {
         cancellables = nil
@@ -40,6 +41,46 @@ final class ApplicationTerminationAdapter_Tests: XCTestCase, @unchecked Sendable
         )
 
         XCTAssertEqual(eventsCount, 1)
+    }
+
+    func test_publisher_listenerAddsWork_waitsUntilWorkFinishes() {
+        subject!
+            .publisher
+            .sink { addWork in
+                addWork {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                    self.didFinish = true
+                }
+            }
+            .store(in: &cancellables)
+
+        notificationCenter.post(
+            name: UIApplication.willTerminateNotification,
+            object: nil
+        )
+
+        XCTAssertTrue(didFinish)
+    }
+
+    func test_publisher_workExceedsBound_stopsWaitingAndCancelsWork() {
+        subject!
+            .publisher
+            .sink { addWork in
+                addWork {
+                    try await Task.sleep(nanoseconds: 10_000_000_000)
+                    self.didFinish = true
+                }
+            }
+            .store(in: &cancellables)
+
+        let start = Date()
+        notificationCenter.post(
+            name: UIApplication.willTerminateNotification,
+            object: nil
+        )
+
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertFalse(didFinish)
     }
 
     func test_publisher_unrelatedNotification_emitsNothing() {

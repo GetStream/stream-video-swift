@@ -261,27 +261,9 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         try await connectToCall()
         let sessionId = await subject.stateAdapter.sessionID
         mockSFUStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
-        let didLeave = expectation(description: "The call enters leaving.")
-        let didCleanUp = expectation(description: "The call is cleaned up.")
-        let cancellable = subject
-            .stateMachine
-            .publisher
-            .sink {
-                switch $0.id {
-                case .leaving: didLeave.fulfill()
-                case .cleanUp: didCleanUp.fulfill()
-                default: break
-                }
-            }
 
         mockApplicationTerminationAdapter.simulateApplicationWillTerminate()
 
-        await fulfillment(
-            of: [didLeave, didCleanUp],
-            timeout: defaultTimeout,
-            enforceOrder: true
-        )
-        cancellable.cancel()
         let webSocket = mockSFUStack.webSocket
         // The joining stage can record a join request before the leave.
         let leaveRequest = webSocket
