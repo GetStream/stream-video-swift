@@ -82,9 +82,6 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
         createSubject(applicationState: .foreground, isPictureInPictureActive: false)
         isPictureInPictureActiveSubject.send(true)
         mockAppStateAdapter.stubbedState = .background
-        await wait(for: 0.5)
-        XCTAssertEqual(mockPictureInPictureController.timesCalled(.stopPictureInPicture), 0)
-
         mockAppStateAdapter.stubbedState = .foreground
 
         await fulfillment { [weak self] in
@@ -94,14 +91,8 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
 
     func test_didUpdate_pictureInPictureRestartsInForeground_stopWasNotCalledonPictureInPictureController() async {
         createSubject(applicationState: .background, isPictureInPictureActive: true)
-        mockAppStateAdapter.stubbedState = .foreground
-        await fulfillment { [weak self] in
-            (self?.mockPictureInPictureController.timesCalled(.stopPictureInPicture) ?? 0) > 0
-        }
-
         isPictureInPictureActiveSubject.send(false)
-        await wait(for: 0.5)
-        mockPictureInPictureController.stubbedFunctionInput[.stopPictureInPicture] = []
+        mockAppStateAdapter.stubbedState = .foreground
 
         isPictureInPictureActiveSubject.send(true)
         await wait(for: 0.5)

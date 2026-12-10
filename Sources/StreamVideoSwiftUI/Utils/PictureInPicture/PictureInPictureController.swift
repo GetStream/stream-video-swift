@@ -187,19 +187,20 @@ final class PictureInPictureController: @unchecked Sendable {
                 .state
                 .canStartPictureInPictureAutomaticallyFromInline
             pictureInPictureController?.delegate = proxyDelegate
-            logContentSourceUpdate(contentViewController, usesPlayerLayer: usesPlayerLayer)
         } else if !isShowing(contentSource) {
             // A new source while the window starts can stop the start.
             pictureInPictureController?.contentSource = contentSource
-            logContentSourceUpdate(contentViewController, usesPlayerLayer: usesPlayerLayer)
         }
         // A livestream has no seeking in the Picture-in-Picture window.
         pictureInPictureController?.requiresLinearPlayback = hlsPlayerLayer != nil
+        log.debug(
+            "SourceView updated and contentViewController preferredContentSize:\(contentViewController.preferredContentSize) "
+                + "content:\(hlsPlayerLayer == nil ? "video call" : "HLS player layer")",
+            subsystems: .pictureInPicture
+        )
     }
 
     /// Whether the live content source holds the same objects as `source`.
-    /// It compares the objects, so a freed object that shares an address
-    /// with a new one cannot match by mistake.
     private func isShowing(_ source: AVPictureInPictureController.ContentSource) -> Bool {
         guard let live = pictureInPictureController?.contentSource else { return false }
         if let playerLayer = source.playerLayer {
@@ -208,17 +209,6 @@ final class PictureInPictureController: @unchecked Sendable {
         return live.playerLayer == nil
             && live.activeVideoCallSourceView === source.activeVideoCallSourceView
             && live.activeVideoCallContentViewController === source.activeVideoCallContentViewController
-    }
-
-    private func logContentSourceUpdate(
-        _ contentViewController: PictureInPictureVideoCallViewController,
-        usesPlayerLayer: Bool
-    ) {
-        log.debug(
-            "SourceView updated and contentViewController preferredContentSize:\(contentViewController.preferredContentSize) "
-                + "content:\(usesPlayerLayer ? "HLS player layer" : "video call")",
-            subsystems: .pictureInPicture
-        )
     }
 
     /// Updates the content view controller when the view factory changes.
