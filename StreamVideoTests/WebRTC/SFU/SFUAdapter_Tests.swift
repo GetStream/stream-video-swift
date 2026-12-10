@@ -420,6 +420,45 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(request.sessionID, sessionID)
     }
 
+    func test_updateSubscriptions_whenDisconnected_doesNotCallService() async {
+        do {
+            try await subject.updateSubscriptions(tracks: [], for: .unique)
+            XCTFail("Expected updateSubscriptions to throw.")
+        } catch {
+            XCTAssertNil(mockService.updateSubscriptionsWasCalledWithRequest)
+        }
+    }
+
+    func test_updateSubscriptions_whenSocketDisconnectsDuringRetries_stopsRetrying() async {
+        mockWebSocket.simulate(state: connectedState)
+        mockService.stub(
+            for: .updateSubscriptions,
+            with: { @Sendable [mockWebSocket, mockService] _ async throws
+                -> Stream_Video_Sfu_Signal_UpdateSubscriptionsResponse in
+                let callCount = mockService?
+                    .stubbedFunctionInput[.updateSubscriptions]?.count ?? 0
+                guard callCount > 1 else {
+                    mockWebSocket?.simulate(
+                        state: .disconnected(source: .systemInitiated)
+                    )
+                    throw ClientError("Failed.")
+                }
+                return .init()
+            } as @Sendable (Stream_Video_Sfu_Signal_UpdateSubscriptionsRequest)
+                async throws -> Stream_Video_Sfu_Signal_UpdateSubscriptionsResponse
+        )
+
+        do {
+            try await subject.updateSubscriptions(tracks: [], for: .unique)
+            XCTFail("Expected updateSubscriptions to throw.")
+        } catch {
+            XCTAssertEqual(
+                mockService.stubbedFunctionInput[.updateSubscriptions]?.count,
+                1
+            )
+        }
+    }
+
     func test_updateSubscriptions_eventWasPublished() async throws {
         _ = subject
         mockWebSocket.simulate(state: connectedState)

@@ -473,7 +473,7 @@ final class SFUAdapter: CustomStringConvertible, @unchecked Sendable {
     ///   - sessionId: The ID of the current session.
     /// - Throws: An error if the subscription update fails after all retry attempts.
     /// - Note: This method uses a retry policy named ".neverGonnaGiveYouUp", which  will persistently
-    /// retry until successful.
+    /// retry until successful or until the SFU connection is lost.
     func updateSubscriptions(
         tracks: [Stream_Video_Sfu_Signal_TrackSubscriptionDetails],
         for sessionId: String
@@ -483,6 +483,7 @@ final class SFUAdapter: CustomStringConvertible, @unchecked Sendable {
         request.tracks = tracks
 
         try Task.checkCancellation()
+        guard isConnected else { throw ClientError("Not connected.") }
 
         log
             .debug(
@@ -491,7 +492,11 @@ final class SFUAdapter: CustomStringConvertible, @unchecked Sendable {
             )
 
         subjectSendEvent.send(UpdateSubscriptionsEvent(hostname: host, payload: request))
-        let response = try await executeTask(retryPolicy: .neverGonnaGiveYouUp { true }) {
+        let response = try await executeTask(
+            retryPolicy: .neverGonnaGiveYouUp { [weak self] in
+                self?.isConnected == true
+            }
+        ) {
             try Task.checkCancellation()
             return try await signalService.updateSubscriptions(updateSubscriptionsRequest: request)
         }
