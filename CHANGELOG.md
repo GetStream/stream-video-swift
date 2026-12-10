@@ -4,6 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 # Upcoming
 
+### 🐞 Fixed
+- A delayed notification for a call with no active session no longer rings in CallKit or dismisses a new incoming call.
+
 ### 🔄 Changed
 
 # [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)

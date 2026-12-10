@@ -4,6 +4,7 @@
 
 import CallKit
 import Foundation
+import StreamCore
 
 #if compiler(>=6.0)
 extension CXAction: @retroactive @unchecked Sendable {}
@@ -12,18 +13,39 @@ extension CXAction: @unchecked Sendable {}
 #endif
 
 final class MockCXCallController: CXCallController, @unchecked Sendable {
-    private(set) var requestWasCalledWith: (CXTransaction, (Error?) -> Void)?
+    private let access = UnfairQueue()
+    private var actions: [CXAction] = []
+    private var lastRequest: (CXTransaction, (Error?) -> Void)?
 
-    func reset() { requestWasCalledWith = nil }
+    var requestWasCalledWith: (CXTransaction, (Error?) -> Void)? {
+        access.sync { lastRequest }
+    }
+
+    var requestedActions: [CXAction] {
+        access.sync { actions }
+    }
+
+    func reset() {
+        access.sync {
+            lastRequest = nil
+            actions = []
+        }
+    }
 
     override func request(
         _ transaction: CXTransaction,
         completion: @escaping ((any Error)?) -> Void
     ) {
-        requestWasCalledWith = (transaction, completion)
+        access.sync {
+            actions.append(contentsOf: transaction.actions)
+            lastRequest = (transaction, completion)
+        }
     }
 
     override func requestTransaction(with action: CXAction) async throws {
-        requestWasCalledWith = (.init(action: action), { _ in })
+        access.sync {
+            actions.append(action)
+            lastRequest = (.init(action: action), { _ in })
+        }
     }
 }

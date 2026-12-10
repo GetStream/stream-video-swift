@@ -35,6 +35,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         var isEndedElsewhere: Bool = false
         var leaveReason: String?
         @Atomic var leaveInitiator: Call.LeaveInitiator = .callkit
+        fileprivate var ringingTimerCancellable: AnyCancellable?
+        fileprivate var ringingTimerToken: UUID?
 
         init(
             call: Call,
@@ -162,7 +164,6 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     var callCount: Int { storageAccessQueue.sync { _storage.count } }
 
     private var callEndedNotificationCancellable: AnyCancellable?
-    private var ringingTimerCancellable: AnyCancellable?
 
     private let muteActionSubject = PassthroughSubject<MuteRequest, Never>()
     private var muteActionCancellable: AnyCancellable?
@@ -288,10 +289,6 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                     !callEntry.hasBeenAnswered
                 else { return }
 
-                if streamVideo.state.ringingCall?.cId != callEntry.call.cId {
-                    streamVideo.state.ringingCall = callEntry.call
-                }
-
                 try missingPermissionPolicy
                     .policy
                     .reportCall()
@@ -308,12 +305,19 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                         "Ending call with reason:\(leaveReason) { uuid:\(callUUID), cid:\(cid), callerId:\(callerId), callerName:\(localizedCallerName) }",
                         subsystems: .callKit
                     )
-                    callEnded(
-                        cid,
-                        ringingTimedOut: false,
-                        leaveReason: leaveReason
-                    )
+                    if leaveReason == StreamRejectionReasonProvider.HandledCallReason.noActiveSession.rawValue {
+                        retireInactiveRingingEntry(callEntry)
+                    } else {
+                        callEnded(
+                            cid,
+                            ringingTimedOut: false,
+                            leaveReason: leaveReason
+                        )
+                    }
                 } else {
+                    if streamVideo.state.ringingCall?.cId != callEntry.call.cId {
+                        streamVideo.state.ringingCall = callEntry.call
+                    }
                     callEntry.createdBy = callState.call.createdBy.toUser
                     setUpRingingTimer(for: callState)
                 }
@@ -373,8 +377,6 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             endedAt: nil,
             reason: .answeredElsewhere
         )
-        ringingTimerCancellable?.cancel()
-        ringingTimerCancellable = nil
         set(nil, for: newCallEntry.callUUID)
         callCache.remove(for: newCallEntry.call.cId)
     }
@@ -415,8 +417,6 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             endedAt: nil,
             reason: .declinedElsewhere
         )
-        ringingTimerCancellable?.cancel()
-        ringingTimerCancellable = nil
         set(nil, for: newCallEntry.callUUID)
         callCache.remove(for: newCallEntry.call.cId)
     }
@@ -464,15 +464,20 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     /// Provider reset: end and clean up calls.
     open func providerDidReset(_ provider: CXProvider) {
         log.debug("CXProvider didReset.", subsystems: .callKit)
-        storageAccessQueue.sync {
+        let timers: [AnyCancellable] = storageAccessQueue.sync {
+            let timers = _storage.values.compactMap(\.ringingTimerCancellable)
             for (_, entry) in _storage {
+                entry.ringingTimerCancellable = nil
+                entry.ringingTimerToken = nil
                 entry.call.didPerform(.didReset)
                 entry.call.leave(
                     initiator: .callkit,
                     reason: Call.LeaveReason.callkitProviderReset.rawValue
                 )
             }
+            return timers
         }
+        timers.forEach { $0.cancel() }
     }
 
     open func provider(
@@ -552,8 +557,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             return action.fail()
         }
 
-        ringingTimerCancellable?.cancel()
-        ringingTimerCancellable = nil
+        cancelRingingTimer(for: action.callUUID)
         active = action.callUUID
         callToJoinEntry.hasBeenAnswered = true
         callToJoinEntry.call.didPerform(.performAnswerCall)
@@ -724,14 +728,13 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         _ provider: CXProvider,
         perform action: CXEndCallAction
     ) {
-        ringingTimerCancellable?.cancel()
-        ringingTimerCancellable = nil
         let currentCallWasEnded = action.callUUID == active
 
         guard let stackEntry = callEntry(for: action.callUUID) else {
             action.fail()
             return
         }
+        cancelRingingTimer(for: action.callUUID)
         let actionCallUUID = action.callUUID
 
         Task(disposableBag: disposableBag) { [weak self] in
@@ -758,16 +761,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 )
             } else {
                 do {
-                    let rejectionReason = if let leaveReason = stackEntry.leaveReason {
-                        leaveReason
-                    } else {
-                        await streamVideo?
-                            .rejectionReasonProvider
-                            .reason(
-                                for: stackEntry.call.cId,
-                                ringTimeout: stackEntry.ringingTimedOut
-                            )
-                    }
+                    let rejectionReason = await rejectionReason(for: stackEntry)
                     log.debug(
                         """
                         Rejecting with reason: \(rejectionReason ?? "nil")
@@ -863,16 +857,68 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     /// Start the ringing timeout timer for the call.
     open func setUpRingingTimer(for callState: GetCallResponse) {
         let timeout = TimeInterval(callState.call.settings.ring.autoCancelTimeoutMs / 1000)
-        ringingTimerCancellable = DefaultTimer
+        let cid = callState.call.cid
+        let preparation: (
+            previous: AnyCancellable?,
+            token: UUID,
+            entryUUID: UUID
+        )? = storageAccessQueue.sync {
+            guard
+                let entry = _storage.values.first(where: { $0.call.cId == cid })
+            else {
+                return nil
+            }
+            let previous = entry.ringingTimerCancellable
+            let token = UUID()
+            let entryUUID = entry.callUUID
+            entry.ringingTimerToken = token
+            entry.ringingTimerCancellable = nil
+            return (previous, token, entryUUID)
+        }
+        guard let preparation else {
+            return
+        }
+        preparation.previous?.cancel()
+
+        let timerToken = preparation.token
+        let entryUUID = preparation.entryUUID
+        let cancellable = DefaultTimer
             .publish(every: timeout)
             .sink { [weak self] _ in
+                let shouldEnd = self?.storageAccessQueue.sync { () -> Bool in
+                    guard
+                        let entry = self?._storage[entryUUID],
+                        entry.ringingTimerToken == timerToken
+                    else {
+                        return false
+                    }
+                    entry.ringingTimerCancellable = nil
+                    entry.ringingTimerToken = nil
+                    return true
+                } ?? false
+                guard shouldEnd else {
+                    return
+                }
                 log.debug(
                     "Detected ringing timeout, hanging up...",
                     subsystems: .callKit
                 )
-                self?.callEnded(callState.call.cid, ringingTimedOut: true)
-                self?.ringingTimerCancellable = nil
+                self?.callEnded(cid, ringingTimedOut: true)
             }
+
+        let shouldKeep = storageAccessQueue.sync { () -> Bool in
+            guard
+                let entry = _storage[entryUUID],
+                entry.ringingTimerToken == timerToken
+            else {
+                return false
+            }
+            entry.ringingTimerCancellable = cancellable
+            return true
+        }
+        if shouldKeep == false {
+            cancellable.cancel()
+        }
     }
 
     /// Called when `StreamVideo` changes. Adds/removes the audio reducer and
@@ -1112,9 +1158,62 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     // MARK: - Storage Access
 
     private func set(_ value: CallEntry?, for key: UUID) {
-        storageAccessQueue.sync {
+        let removedTimer: AnyCancellable? = storageAccessQueue.sync {
+            let removedTimer = value == nil ? _storage[key]?.ringingTimerCancellable : nil
+            if value == nil {
+                _storage[key]?.ringingTimerCancellable = nil
+                _storage[key]?.ringingTimerToken = nil
+            }
             _storage[key] = value
+            return removedTimer
         }
+        removedTimer?.cancel()
+    }
+
+    private func cancelRingingTimer(for callUUID: UUID) {
+        let timer: AnyCancellable? = storageAccessQueue.sync {
+            guard let entry = _storage[callUUID] else {
+                return nil
+            }
+            let timer = entry.ringingTimerCancellable
+            entry.ringingTimerCancellable = nil
+            entry.ringingTimerToken = nil
+            return timer
+        }
+        timer?.cancel()
+    }
+
+    /// Drops one finished ringing entry and its cached call
+    /// without rejecting the call.
+    private func retireInactiveRingingEntry(_ callEntry: CallEntry) {
+        let callUUID = callEntry.callUUID
+        let cid = callEntry.call.cId
+        set(nil, for: callUUID)
+        callCache.remove(for: cid)
+        callProvider.reportCall(
+            with: callUUID,
+            endedAt: nil,
+            reason: .remoteEnded
+        )
+    }
+
+    private func rejectionReason(for stackEntry: CallEntry) async -> String? {
+        if let leaveReason = stackEntry.leaveReason {
+            return leaveReason
+        }
+        guard let provider = streamVideo?.rejectionReasonProvider else {
+            return nil
+        }
+        if let streamProvider = provider as? StreamRejectionReasonProvider {
+            return await streamProvider.reason(
+                for: stackEntry.call,
+                ringTimeout: stackEntry.ringingTimedOut
+            )
+        }
+        return await provider.reason(
+            for: stackEntry.call.cId,
+            ringTimeout: stackEntry.ringingTimedOut
+        )
     }
 
     private func callEntry(for cId: String) -> CallEntry? {

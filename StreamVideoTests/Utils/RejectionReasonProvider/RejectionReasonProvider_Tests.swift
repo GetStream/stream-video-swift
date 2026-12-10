@@ -148,12 +148,15 @@ final class StreamRejectionReasonProviderTests: XCTestCase, @unchecked Sendable 
     func test_handledCallReason_givenCurrentUserAcceptedElsewhere_thenReturnsUserRespondedElsewhereReason() async {
         let callCid = "default:\(String.unique)"
 
+        let sessionId = "session-\(callCid)"
         let reason = subject.reason(
             callState: .dummy(
                 call: .dummy(
                     cid: callCid,
+                    currentSessionId: sessionId,
                     session: .dummy(
-                        acceptedBy: [mockStreamVideo.user.id: Date()]
+                        acceptedBy: [mockStreamVideo.user.id: Date()],
+                        id: sessionId
                     )
                 )
             )
@@ -169,12 +172,15 @@ final class StreamRejectionReasonProviderTests: XCTestCase, @unchecked Sendable 
         let callCid = "default:\(String.unique)"
         let creatorId = "creator"
 
+        let sessionId = "session-\(callCid)"
         let reason = subject.reason(
             callState: .dummy(
                 call: .dummy(
                     cid: callCid,
                     createdBy: .dummy(id: creatorId),
+                    currentSessionId: sessionId,
                     session: .dummy(
+                        id: sessionId,
                         rejectedBy: [creatorId: Date()]
                     )
                 ),
@@ -196,13 +202,16 @@ final class StreamRejectionReasonProviderTests: XCTestCase, @unchecked Sendable 
         let creatorId = "creator"
         let acceptedParticipantId = "participant-1"
 
+        let sessionId = "session-\(callCid)"
         let reason = subject.reason(
             callState: .dummy(
                 call: .dummy(
                     cid: callCid,
                     createdBy: .dummy(id: creatorId),
+                    currentSessionId: sessionId,
                     session: .dummy(
                         acceptedBy: [acceptedParticipantId: Date()],
+                        id: sessionId,
                         rejectedBy: [creatorId: Date()]
                     )
                 ),
@@ -221,12 +230,15 @@ final class StreamRejectionReasonProviderTests: XCTestCase, @unchecked Sendable 
         let callCid = "default:\(String.unique)"
         let creatorId = "creator"
 
+        let sessionId = "session-\(callCid)"
         let reason = subject.reason(
             callState: .dummy(
                 call: .dummy(
                     cid: callCid,
                     createdBy: .dummy(id: creatorId),
+                    currentSessionId: sessionId,
                     session: .dummy(
+                        id: sessionId,
                         rejectedBy: [
                             "participant-1": Date(),
                             "participant-2": Date()
@@ -246,5 +258,61 @@ final class StreamRejectionReasonProviderTests: XCTestCase, @unchecked Sendable 
             reason,
             StreamRejectionReasonProvider.HandledCallReason.allOtherParticipantsRejected.rawValue
         )
+    }
+
+    func test_inactiveSession_checkHandled_returnsNoActiveSession() {
+        let callCid = "default:\(String.unique)"
+        let expected = "no-active-session"
+        let missingSession = subject.reason(
+            callState: .dummy(
+                call: .dummy(
+                    cid: callCid,
+                    currentSessionId: "session",
+                    session: nil
+                )
+            )
+        )
+        let emptySessionId = subject.reason(
+            callState: .dummy(
+                call: .dummy(
+                    cid: callCid,
+                    currentSessionId: "",
+                    session: .dummy(endedAt: nil, id: "session")
+                )
+            )
+        )
+        let endedSession = subject.reason(
+            callState: .dummy(
+                call: .dummy(
+                    cid: callCid,
+                    currentSessionId: "session",
+                    session: .dummy(endedAt: Date(), id: "session")
+                )
+            )
+        )
+
+        XCTAssertEqual(missingSession, expected)
+        XCTAssertEqual(emptySessionId, expected)
+        XCTAssertEqual(endedSession, expected)
+    }
+
+    func test_activeSessionWithNoResponses_checkHandled_returnsNil() {
+        let callCid = "default:\(String.unique)"
+        let sessionId = "session-\(String.unique)"
+
+        let reason = subject.reason(
+            callState: .dummy(
+                call: .dummy(
+                    cid: callCid,
+                    currentSessionId: sessionId,
+                    session: .dummy(
+                        endedAt: nil,
+                        id: sessionId
+                    )
+                )
+            )
+        )
+
+        XCTAssertNil(reason)
     }
 }

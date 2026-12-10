@@ -50,6 +50,8 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
 
         case get
 
+        case accept
+
         case updateRingState(callSessionId: String)
 
         var payload: Any {
@@ -76,6 +78,9 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
                 return videoFilter ?? NSNull()
 
             case .get:
+                return NSNull()
+
+            case .accept:
                 return NSNull()
 
             case let .updateRingState(callSessionId):
@@ -265,6 +270,7 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
     }
 
     override func accept() async throws -> AcceptCallResponse {
+        stubbedFunctionInput[.accept]?.append(.accept)
         try await onAccept?()
         return stubbedFunction[.accept] as! AcceptCallResponse
     }

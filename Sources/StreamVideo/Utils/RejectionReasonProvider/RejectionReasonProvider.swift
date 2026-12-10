@@ -62,6 +62,10 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
         /// ended before CallKit starts ringing locally.
         case callHasEnded = "call-has-ended"
 
+        /// Used when the latest call state has no live session. A reusable
+        /// call can close its session and still leave `call.endedAt` empty.
+        case noActiveSession = "no-active-session"
+
         /// Used when the local SDK already ended the call and CallKit is being
         /// brought back in sync through `CallNotification.callEnded`.
         case callEndedLocally = "call-ended-locally"
@@ -99,8 +103,6 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
         for callCid: String,
         ringTimeout: Bool
     ) async -> String? {
-        let activeCall = streamVideo?.state.activeCall
-
         guard
             let rejectingCall = streamVideo?.state.ringingCall,
             rejectingCall.cId == callCid
@@ -108,12 +110,21 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
             return nil
         }
 
+        return await reason(for: rejectingCall, ringTimeout: ringTimeout)
+    }
+
+    /// Reject reason for `call`, or `nil` when a callee already accepted.
+    func reason(
+        for call: Call,
+        ringTimeout: Bool
+    ) async -> String? {
+        let activeCall = streamVideo?.state.activeCall
         let isUserBusy = activeCall != nil
         let userId = streamVideo?.user.id
         let (isUserRejectingOutgoingCall, hasAcceptedCallee) = await Task(disposableBag: disposableBag) { @MainActor in
             (
-                rejectingCall.state.createdBy?.id == userId,
-                rejectingCall.state.session?.acceptedBy.keys.contains { $0 != userId } == true
+                call.state.createdBy?.id == userId,
+                call.state.session?.acceptedBy.keys.contains { $0 != userId } == true
             )
         }.value
 
@@ -140,6 +151,8 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
 
         if callHasEnded(callState) {
             return HandledCallReason.callHasEnded.rawValue
+        } else if hasNoActiveSession(callState) {
+            return HandledCallReason.noActiveSession.rawValue
         } else if currentUserRespondedElsewhere(callState, currentUserId: currentUserId) {
             return HandledCallReason.userRespondedElsewhere.rawValue
         } else if creatorHungUpAndNoOneElseAccepted(callState) {
@@ -155,6 +168,12 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
 
     private func callHasEnded(_ callState: GetCallResponse) -> Bool {
         callState.call.endedAt != nil
+    }
+
+    private func hasNoActiveSession(_ callState: GetCallResponse) -> Bool {
+        callState.call.currentSessionId.isEmpty
+            || callState.call.session == nil
+            || callState.call.session?.endedAt != nil
     }
 
     private func currentUserRespondedElsewhere(

@@ -4,6 +4,7 @@
 
 import AVFoundation
 import CallKit
+import Combine
 import Foundation
 import StreamCore
 @testable import StreamVideo
@@ -31,11 +32,9 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         user: user
     )
     private lazy var defaultGetCallResponse: GetCallResponse! = .dummy(
-        call: .dummy(
+        call: liveCallResponse(
             cid: cid,
-            id: callId,
-            settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000)),
-            type: .default
+            id: callId
         )
     )
 
@@ -346,12 +345,9 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         stubConnectionState(to: .disconnected(error: nil))
         await stubCall(
             response: .dummy(
-                call: .dummy(
-                    session: .dummy(
-                        acceptedBy: [:],
-                        rejectedBy: [:]
-                    ),
-                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000))
+                call: liveCallResponse(
+                    cid: cid,
+                    id: callId
                 ),
                 members: [.dummy(userId: user.id)]
             )
@@ -433,10 +429,11 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let creatorId = "creator"
         await stubCall(
             response: .dummy(
-                call: .dummy(
+                call: liveCallResponse(
+                    cid: cid,
+                    id: callId,
                     createdBy: .dummy(id: creatorId),
-                    session: .dummy(rejectedBy: ["participant-1": Date()]),
-                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000))
+                    rejectedBy: ["participant-1": Date()]
                 ),
                 members: [
                     .dummy(userId: creatorId),
@@ -472,13 +469,12 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let ringingTimeoutSeconds = 1
         stubCall(
             response: .dummy(
-                call: .dummy(
+                call: liveCallResponse(
                     cid: cid,
                     id: callId,
                     settings: .dummy(
                         ring: .dummy(autoCancelTimeoutMs: ringingTimeoutSeconds * 1000)
-                    ),
-                    type: .default
+                    )
                 )
             )
         )
@@ -502,12 +498,10 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
     func test_reportIncomingCall_stateIsIdleAndCallWasAlreadyHandled_callWasEnded() async throws {
         stubCall(
             response: .dummy(
-                call: .dummy(
+                call: liveCallResponse(
                     cid: cid,
                     id: callId,
-                    session: .dummy(acceptedBy: [user.id: Date()]),
-                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000)),
-                    type: .default
+                    acceptedBy: [user.id: Date()]
                 ),
                 duration: "100",
                 members: [],
@@ -530,7 +524,10 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
     func test_reportIncomingCall_stateIsNotIdle_callWasEnded() async throws {
         stubCall(
             response: .dummy(
-                call: .dummy(settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000))),
+                call: liveCallResponse(
+                    cid: cid,
+                    id: callId
+                ),
                 duration: "100",
                 members: [],
                 ownCapabilities: []
@@ -566,12 +563,9 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
     func test_reportIncomingCall_hasNoMicrophonePermission_missingPermissionPolicyIsNone_callWasNotEnded() async throws {
         stubCall(
             response: .dummy(
-                call: .dummy(
-                    session: .dummy(
-                        acceptedBy: [:],
-                        rejectedBy: [:]
-                    ),
-                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000))
+                call: liveCallResponse(
+                    cid: cid,
+                    id: callId
                 ),
                 members: [.dummy(userId: user.id)]
             )
@@ -594,10 +588,10 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
     func test_reportIncomingCall_hasNoMicrophonePermission_missingPermissionPolicyIsEndCall_callWasEnded() async throws {
         stubCall(
             response: .dummy(
-                call: .dummy(
+                call: liveCallResponse(
                     cid: cid,
                     id: callId,
-                    type: .default
+                    settings: .dummy()
                 )
             )
         )
@@ -666,6 +660,8 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         case .get:
             XCTFail()
         case .updateRingState:
+            XCTFail()
+        case .accept:
             XCTFail()
         }
     }
@@ -1033,6 +1029,8 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             XCTFail()
         case .updateRingState:
             XCTFail()
+        case .accept:
+            XCTFail()
         }
         XCTAssertEqual(call.microphone.status, .enabled)
 
@@ -1218,11 +1216,9 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         uuidFactory.getResult = secondCallUUID
         let secondCallId = "default:test-call-2"
         stubCall(overrideCallId: secondCallId, response: .dummy(
-            call: .dummy(
+            call: liveCallResponse(
                 cid: callCid(from: secondCallId, callType: .default),
-                id: secondCallId,
-                settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000)),
-                type: .default
+                id: secondCallId
             )
         ))
 
@@ -1635,6 +1631,201 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    // MARK: - delayed finished push
+
+    @MainActor
+    func test_delayedFinishedPush_reportAlongsideLivePush_endsOnlyFinishedUUID() async throws {
+        let service = makeRecordingService()
+
+        let staleCallId = "stale-call"
+        let liveCallId = "live-call"
+        let staleCid = "default:\(staleCallId)"
+        let liveCid = "default:\(liveCallId)"
+        let staleUUID = UUID()
+        let liveUUID = UUID()
+        let (staleGate, staleContinuation) = AsyncStream<Void>.makeStream()
+        let (liveGate, liveContinuation) = AsyncStream<Void>.makeStream()
+        defer {
+            staleContinuation.finish()
+            liveContinuation.finish()
+        }
+
+        uuidFactory.getResult = staleUUID
+        let staleCall = stubCall(
+            overrideCallId: staleCallId,
+            response: .dummy(
+                call: .dummy(
+                    cid: staleCid,
+                    currentSessionId: "",
+                    id: staleCallId,
+                    session: nil,
+                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 30000)),
+                    type: .default
+                )
+            )
+        )
+        staleCall.onGet = {
+            for await _ in staleGate {}
+        }
+        subject.reportIncomingCall(
+            staleCid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        uuidFactory.getResult = liveUUID
+        let liveCall = stubCall(
+            overrideCallId: liveCallId,
+            response: .dummy(
+                call: liveCallResponse(
+                    cid: liveCid,
+                    id: liveCallId,
+                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 30000))
+                )
+            )
+        )
+        liveCall.onGet = {
+            for await _ in liveGate {}
+        }
+        subject.reportIncomingCall(
+            liveCid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        let reportedUUIDs = callProvider.invocations.compactMap { invocation -> UUID? in
+            if case let .reportNewIncomingCall(uuid, _, _) = invocation {
+                return uuid
+            }
+            return nil
+        }
+        XCTAssertEqual(reportedUUIDs, [staleUUID, liveUUID])
+
+        await fulfillment {
+            staleCall.timesCalled(.get) == 1 && liveCall.timesCalled(.get) == 1
+        }
+        liveContinuation.finish()
+        await fulfillment { service.setupCount == 1 }
+        XCTAssertTrue(self.endedReportUUIDs().isEmpty)
+
+        staleContinuation.finish()
+        await fulfillment {
+            self.endedReportUUIDs() == [staleUUID]
+        }
+
+        XCTAssertEqual(self.endedReportUUIDs(), [staleUUID])
+        XCTAssertEqual(staleCall.timesCalled(.reject), 0)
+        XCTAssertEqual(liveCall.timesCalled(.reject), 0)
+        XCTAssertTrue(self.endCallUUIDs().isEmpty)
+
+        subject.provider(callProvider, perform: CXAnswerCallAction(call: liveUUID))
+        await fulfillment {
+            liveCall.timesCalled(.accept) == 1 && liveCall.timesCalled(.join) == 1
+        }
+        XCTAssertEqual(liveCall.timesCalled(.accept), 1)
+        XCTAssertEqual(liveCall.timesCalled(.join), 1)
+        XCTAssertEqual(staleCall.timesCalled(.accept), 0)
+        XCTAssertEqual(staleCall.timesCalled(.reject), 0)
+        XCTAssertEqual(liveCall.timesCalled(.reject), 0)
+    }
+
+    @MainActor
+    func test_otherCallPublished_decline_rejectsWithDecline() async throws {
+        try await assertReportedCallRejection(
+            ringingTimedOut: false,
+            expectedReason: RejectCallRequest.Reason.decline
+        )
+    }
+
+    @MainActor
+    func test_otherCallPublished_timeout_rejectsWithTimeout() async throws {
+        try await assertReportedCallRejection(
+            ringingTimedOut: true,
+            expectedReason: RejectCallRequest.Reason.timeout
+        )
+    }
+
+    @MainActor
+    func test_customProviderReturnsNil_endRingingEntry_receivesEntryCidAndPreservesNil() async throws {
+        let provider = RecordingRejectionReasonProvider()
+        try await assertReportedCallRejection(
+            ringingTimedOut: false,
+            expectedReason: "",
+            provider: provider
+        )
+        XCTAssertEqual(provider.requestedCids, [cid])
+    }
+
+    @MainActor
+    func test_twoRingingCalls_answerFirst_onlySecondTimesOut() async throws {
+        let service = makeRecordingService()
+        let callAId = "call-a"
+        let callBId = "call-b"
+        let cidA = "default:\(callAId)"
+        let cidB = "default:\(callBId)"
+        let uuidA = UUID()
+        let uuidB = UUID()
+        let armed = expectation(description: "both ringing timers")
+        armed.expectedFulfillmentCount = 2
+        service.onRingingTimer = { armed.fulfill() }
+
+        let (gateA, continuationA) = AsyncStream<Void>.makeStream()
+        let (gateB, continuationB) = AsyncStream<Void>.makeStream()
+        defer {
+            continuationA.finish()
+            continuationB.finish()
+        }
+
+        uuidFactory.getResult = uuidA
+        let callA = stubCall(
+            overrideCallId: callAId,
+            response: .dummy(
+                call: liveCallResponse(
+                    cid: cidA,
+                    id: callAId,
+                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 1000))
+                )
+            )
+        )
+        callA.onGet = { for await _ in gateA {} }
+        subject.reportIncomingCall(
+            cidA,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        uuidFactory.getResult = uuidB
+        let callB = stubCall(
+            overrideCallId: callBId,
+            response: .dummy(
+                call: liveCallResponse(
+                    cid: cidB,
+                    id: callBId,
+                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 2000))
+                )
+            )
+        )
+        callB.onGet = { for await _ in gateB {} }
+        subject.reportIncomingCall(
+            cidB,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        await fulfillment {
+            callA.timesCalled(.get) == 1 && callB.timesCalled(.get) == 1
+        }
+        continuationA.finish()
+        continuationB.finish()
+        await fulfillment(of: [armed], timeout: 5)
+        subject.provider(callProvider, perform: CXAnswerCallAction(call: uuidA))
+
+        let expectedEnd = RecordingRingingService.End(cId: cidB, ringingTimedOut: true)
+        await fulfillment(timeout: 8) {
+            service.recordedEnds() == [expectedEnd] && self.endCallUUIDs() == [uuidB]
+        }
+    }
+
     // MARK: - Private Helpers
 
     @MainActor
@@ -1647,7 +1838,7 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         filePath: StaticString = #filePath,
         line: UInt = #line
     ) async throws {
-        let service = RecordingIncomingCallService()
+        let service = RecordingRingingService()
         subject = service
         subject.callController = callController
         subject.callProvider = callProvider
@@ -1890,15 +2081,18 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let creatorMember = includeCreatorInMembers && creatorId != user.id
             ? [MemberResponse.dummy(userId: creatorId)]
             : []
+        let sessionId = "session-\(callId)"
         let call = stubCall(
             response: .dummy(
                 call: .dummy(
                     cid: cid,
                     createdBy: .dummy(id: creatorId),
+                    currentSessionId: endedAt == nil ? sessionId : "",
                     endedAt: endedAt,
                     id: callId,
                     session: .dummy(
                         acceptedBy: acceptedBy,
+                        id: sessionId,
                         missedBy: missedBy,
                         rejectedBy: rejectedBy
                     )
@@ -1933,15 +2127,12 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let creatorId = "creator"
         let acceptedParticipantId = "participant-1"
         let response: GetCallResponse = .dummy(
-            call: .dummy(
+            call: liveCallResponse(
                 cid: cid,
-                createdBy: .dummy(id: creatorId),
                 id: callId,
-                session: .dummy(
-                    acceptedBy: [acceptedParticipantId: Date()],
-                    rejectedBy: [creatorId: Date()]
-                ),
-                settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000))
+                createdBy: .dummy(id: creatorId),
+                acceptedBy: [acceptedParticipantId: Date()],
+                rejectedBy: [creatorId: Date()]
             ),
             members: [
                 .dummy(userId: creatorId),
@@ -2073,13 +2264,40 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
 
     private func makeGetCallResponse(acceptedBy: [String: Date]) -> GetCallResponse {
         .dummy(
-            call: .dummy(
+            call: liveCallResponse(
                 cid: cid,
                 id: callId,
-                session: .dummy(acceptedBy: acceptedBy),
-                settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000)),
-                type: .default
+                acceptedBy: acceptedBy
             )
+        )
+    }
+
+    /// A ringing `CallResponse` whose session is still live.
+    /// `currentSessionId` matches `session.id`, and `session.endedAt` is nil.
+    private func liveCallResponse(
+        cid: String,
+        id: String,
+        createdBy: UserResponse = .dummy(),
+        acceptedBy: [String: Date] = [:],
+        rejectedBy: [String: Date] = [:],
+        settings: CallSettingsResponse = .dummy(
+            ring: .dummy(autoCancelTimeoutMs: 10 * 1000)
+        )
+    ) -> CallResponse {
+        let sessionId = "session-\(id)"
+        return .dummy(
+            cid: cid,
+            createdBy: createdBy,
+            currentSessionId: sessionId,
+            id: id,
+            session: .dummy(
+                acceptedBy: acceptedBy,
+                endedAt: nil,
+                id: sessionId,
+                rejectedBy: rejectedBy
+            ),
+            settings: settings,
+            type: .default
         )
     }
 
@@ -2119,6 +2337,78 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         mockedStreamVideo.stub(for: .call, with: call)
         return call
     }
+
+    private func endCallUUIDs() -> [UUID] {
+        callController.requestedActions.compactMap { ($0 as? CXEndCallAction)?.callUUID }
+    }
+
+    private func endedReportUUIDs() -> [UUID] {
+        callProvider.invocations.compactMap { invocation in
+            guard
+                case let .reportCall(uuid, _, reason) = invocation,
+                reason == .remoteEnded
+            else {
+                return nil
+            }
+            return uuid
+        }
+    }
+
+    @MainActor
+    @discardableResult
+    private func makeRecordingService() -> RecordingRingingService {
+        let service = RecordingRingingService()
+        subject = service
+        subject.callController = callController
+        subject.callProvider = callProvider
+        callController.reset()
+        callProvider.reset()
+        stubConnectionState(to: .connected)
+        subject.streamVideo = mockedStreamVideo
+        return service
+    }
+
+    @MainActor
+    private func assertReportedCallRejection(
+        ringingTimedOut: Bool,
+        expectedReason: String,
+        provider: RejectionReasonProviding? = nil
+    ) async throws {
+        let service = makeRecordingService()
+        if let provider {
+            mockedStreamVideo.rejectionReasonProvider = provider
+            subject.streamVideo = mockedStreamVideo
+        }
+
+        uuidFactory.getResult = UUID()
+        let reportedCall = stubCall(response: defaultGetCallResponse)
+        let publishedCall = MockCall(.dummy(callId: "other-call"))
+        publishedCall.stub(for: .reject, with: RejectCallResponse(duration: "0"))
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        await fulfillment { service.setupCount == 1 }
+        mockedStreamVideo.state.ringingCall = publishedCall
+
+        subject.callEnded(cid, ringingTimedOut: ringingTimedOut)
+        await fulfillment {
+            self.callController.requestWasCalledWith?.0.actions.last is CXEndCallAction
+        }
+        let action = try XCTUnwrap(
+            callController.requestWasCalledWith?.0.actions.last as? CXEndCallAction
+        )
+        subject.provider(callProvider, perform: action)
+
+        await fulfillment { reportedCall.timesCalled(.reject) == 1 }
+        XCTAssertEqual(
+            reportedCall.recordedInputPayload(String.self, for: .reject)?.first,
+            expectedReason
+        )
+        XCTAssertEqual(publishedCall.timesCalled(.reject), 0)
+    }
 }
 
 private class MockUUIDFactory: UUIDProviding {
@@ -2129,12 +2419,63 @@ private class MockUUIDFactory: UUIDProviding {
     }
 }
 
-private final class RecordingIncomingCallService: CallKitService, @unchecked Sendable {
-    @Atomic var ringingTimerCallCount = 0
+private final class RecordingRingingService: CallKitService, @unchecked Sendable {
+    struct End: Equatable {
+        var cId: String
+        var ringingTimedOut: Bool
+    }
+
+    private let access = UnfairQueue()
+    private var setupCountStorage = 0
+    private var ringingTimerCallCountStorage = 0
+    private var ends: [End] = []
+    var onRingingTimer: (@Sendable () -> Void)?
+
+    var setupCount: Int { access.sync { setupCountStorage } }
+
+    var ringingTimerCallCount: Int { access.sync { ringingTimerCallCountStorage } }
+
+    func recordedEnds() -> [End] {
+        access.sync { ends }
+    }
 
     override func setUpRingingTimer(for callState: GetCallResponse) {
-        ringingTimerCallCount += 1
         super.setUpRingingTimer(for: callState)
+        access.sync {
+            setupCountStorage += 1
+            ringingTimerCallCountStorage += 1
+        }
+        onRingingTimer?()
+    }
+
+    override func callEnded(
+        _ cId: String,
+        ringingTimedOut: Bool,
+        leaveReason: String? = nil
+    ) {
+        access.sync {
+            ends.append(.init(cId: cId, ringingTimedOut: ringingTimedOut))
+        }
+        super.callEnded(
+            cId,
+            ringingTimedOut: ringingTimedOut,
+            leaveReason: leaveReason
+        )
+    }
+}
+
+private final class RecordingRejectionReasonProvider: RejectionReasonProviding, @unchecked Sendable {
+    private let access = UnfairQueue()
+    private var cids: [String] = []
+
+    var requestedCids: [String] {
+        access.sync { cids }
+    }
+
+    func reason(for callCid: String, ringTimeout: Bool) async -> String? {
+        access.sync { cids.append(callCid) }
+        _ = ringTimeout
+        return nil
     }
 }
 
