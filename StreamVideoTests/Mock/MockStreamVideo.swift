@@ -29,6 +29,8 @@ final class MockStreamVideo: StreamVideo, Mockable, @unchecked Sendable {
         }
     }
 
+    /// Runs inside `call(callType:callId:)`, where the SDK builds the call.
+    var onCall: (@Sendable () -> Void)?
     var stubbedProperty: [String: Any] = [:]
     var stubbedFunction: [FunctionKey: Any] = [:]
     @Atomic var stubbedFunctionInput: [FunctionKey: [FunctionInputKey]] = FunctionKey.allCases
@@ -93,6 +95,7 @@ final class MockStreamVideo: StreamVideo, Mockable, @unchecked Sendable {
                 callSettings: callSettings
             )
         )
+        onCall?()
         return stubbedFunction[.call] as! Call
     }
 

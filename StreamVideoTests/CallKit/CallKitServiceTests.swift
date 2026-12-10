@@ -2136,6 +2136,139 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         call.resumeJoin()
     }
 
+    // MARK: - Locking
+
+    @MainActor
+    func test_reportIncomingCall_streamVideoIsSet_callIsBuiltOutsideTheLock() async throws {
+        stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        let probe = probeServiceLockWhileCallIsBuilt()
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        XCTAssertEqual(probe.callsBuilt, 1)
+        XCTAssertFalse(probe.wasBlocked, "The call was built while the service lock was held.")
+    }
+
+    @MainActor
+    func test_streamVideoIsSet_withReportedPendingCall_callIsBuiltOutsideTheLock() async throws {
+        stubCall(response: defaultGetCallResponse)
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        let probe = probeServiceLockWhileCallIsBuilt()
+
+        subject.streamVideo = mockedStreamVideo
+
+        XCTAssertEqual(probe.callsBuilt, 1)
+        XCTAssertFalse(probe.wasBlocked, "The call was built while the service lock was held.")
+    }
+
+    // MARK: - Held answer replay
+
+    @MainActor
+    func test_answer_afterPromotionAndBeforeReplay_actionIsNotReplayed() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        let service = DidUpdateHookService()
+        service.callProvider = callProvider
+        service.callController = callController
+        service.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+        let action = RecordingAnswerCallAction(call: callUUID)
+        service.onDidUpdate = { service.provider(self.callProvider, perform: action) }
+
+        service.streamVideo = mockedStreamVideo
+
+        await fulfillment { call.timesCalled(.join) == 1 }
+        await waitExpectation(timeout: 1)
+        XCTAssertEqual(action.failCount, 0)
+    }
+
+    @MainActor
+    func test_end_afterPromotionAndBeforeHeldAnswerReplay_heldAnswerIsNotAccepted() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        // The end action keeps rejecting, so only the end step can drop the call.
+        call.waitForRejectToResume = true
+        let service = DidUpdateHookService()
+        service.callProvider = callProvider
+        service.callController = callController
+        service.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+        let answerAction = RecordingAnswerCallAction(call: callUUID)
+        let endAction = RecordingEndCallAction(call: callUUID)
+        service.provider(callProvider, perform: answerAction)
+        service.onDidUpdate = { service.provider(self.callProvider, perform: endAction) }
+
+        service.streamVideo = mockedStreamVideo
+
+        await waitExpectation(timeout: 1)
+        XCTAssertEqual(endAction.fulfillCount, 1)
+        XCTAssertEqual(call.timesCalled(.join), 0)
+        XCTAssertEqual(answerAction.failCount, 1)
+        XCTAssertEqual(service.callCount, 0)
+        call.resumeReject()
+    }
+
+    // MARK: - Ringing timer
+
+    @MainActor
+    func test_streamVideoSetToNil_withRingingCall_oldRingingTimerDoesNotEndNewCall() async throws {
+        let service = RecordingIncomingCallService()
+        service.callProvider = callProvider
+        service.callController = callController
+        let call = stubCall(
+            response: .dummy(
+                call: .dummy(
+                    cid: cid,
+                    id: callId,
+                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 3000)),
+                    type: .default
+                )
+            )
+        )
+        service.streamVideo = mockedStreamVideo
+        service.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        await fulfillment { service.ringingTimerCallCount == 1 }
+
+        service.streamVideo = nil
+        // The next ring never fetches the call, so it sets no new timer.
+        call.onGet = { try await Task.sleep(nanoseconds: 30 * NSEC_PER_SEC) }
+        service.streamVideo = mockedStreamVideo
+        service.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        // The first ring would time out after three seconds. The margin
+        // covers a slow main actor between the ring and `nil`.
+        await waitExpectation(timeout: 4)
+        XCTAssertNil(callController.requestWasCalledWith)
+        XCTAssertEqual(service.callCount, 1)
+    }
+
     // MARK: - Private Helpers
 
     @MainActor
@@ -2544,6 +2677,21 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(action.failWasCalled, file: file, line: line)
     }
 
+    /// Makes `StreamVideo.call(...)` read the service from another thread.
+    /// The read blocks when the service lock is held while the call is built.
+    private func probeServiceLockWhileCallIsBuilt() -> CallCreationProbe {
+        let probe = CallCreationProbe()
+        mockedStreamVideo.onCall = { [weak subject, probe] in
+            let isReadable = XCTestExpectation(description: "Service is readable")
+            DispatchQueue.global().async {
+                _ = subject?.callCount
+                isReadable.fulfill()
+            }
+            probe.didBuildCall(wasBlocked: XCTWaiter().wait(for: [isReadable], timeout: 1) != .completed)
+        }
+        return probe
+    }
+
     /// Reports an incoming call and answers it, returning the stubbed call so
     /// tests can assert on the recorded join inputs.
     @MainActor
@@ -2630,12 +2778,38 @@ private class MockUUIDFactory: UUIDProviding {
     }
 }
 
+private final class CallCreationProbe: @unchecked Sendable {
+    private let queue = UnfairQueue()
+    private var _callsBuilt = 0
+    private var _wasBlocked = false
+    var callsBuilt: Int { queue.sync { _callsBuilt } }
+    var wasBlocked: Bool { queue.sync { _wasBlocked } }
+
+    func didBuildCall(wasBlocked: Bool) {
+        queue.sync {
+            _callsBuilt += 1
+            _wasBlocked = _wasBlocked || wasBlocked
+        }
+    }
+}
+
+/// Runs a closure between the client update and the promotion side effects.
+private final class DidUpdateHookService: CallKitService, @unchecked Sendable {
+    var onDidUpdate: (() -> Void)?
+
+    override func didUpdate(_ streamVideo: StreamVideo?) {
+        super.didUpdate(streamVideo)
+        onDidUpdate?()
+    }
+}
+
 private final class RecordingIncomingCallService: CallKitService, @unchecked Sendable {
     @Atomic var ringingTimerCallCount = 0
 
     override func setUpRingingTimer(for callState: GetCallResponse) {
-        ringingTimerCallCount += 1
         super.setUpRingingTimer(for: callState)
+        // Counted after the timer exists, so a test never races the setup.
+        ringingTimerCallCount += 1
     }
 }
 
