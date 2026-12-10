@@ -25,6 +25,10 @@ final class PictureInPictureEnforcedStopAdapter {
     /// A bag to store Combine subscriptions for cancellation.
     private let disposableBag = DisposableBag()
 
+    /// Whether the app entered the background while PiP was active.
+    /// Accessed only on `processingQueue`.
+    private var didEnterBackgroundWhileActive = false
+
     /// Initializes the adapter with a Picture in Picture controller and
     /// starts observing application state and PiP activity to enforce stop.
     ///
@@ -34,6 +38,7 @@ final class PictureInPictureEnforcedStopAdapter {
             applicationStateAdapter.statePublisher,
             pictureInPictureController.isPictureInPictureActivePublisher
         )
+        .receive(on: processingQueue)
         .sink {
             [weak self, weak pictureInPictureController] in self?.didUpdate(
                 applicationState: $0,
@@ -50,8 +55,10 @@ final class PictureInPictureEnforcedStopAdapter {
     }
 
     /// Handles updates to application state and PiP activity.
-    /// Starts a timer that attempts to stop PiP if the app is foregrounded
-    /// and PiP is active.
+    /// Starts a timer that attempts to stop PiP if the app returns to the
+    /// foreground while PiP is active. iOS can start PiP before the app
+    /// state changes to background. The stop is allowed only after the app
+    /// entered the background.
     ///
     /// - Parameters:
     ///   - applicationState: The current state of the application.
@@ -63,7 +70,10 @@ final class PictureInPictureEnforcedStopAdapter {
         pictureInPictureController: StreamPictureInPictureControllerProtocol?
     ) {
         switch (applicationState, isPictureInPictureActive) {
-        case (.foreground, true):
+        case (.background, true):
+            didEnterBackgroundWhileActive = true
+            disposableBag.remove(DisposableKey.stopEnforceOperation.rawValue)
+        case (.foreground, true) where didEnterBackgroundWhileActive:
             DefaultTimer
                 .publish(every: screenProperties.refreshRate)
                 .filter { [weak self] _ in self?.applicationStateAdapter.state == .foreground }
@@ -71,6 +81,9 @@ final class PictureInPictureEnforcedStopAdapter {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak pictureInPictureController] _ in pictureInPictureController?.stopPictureInPicture() }
                 .store(in: disposableBag, key: DisposableKey.stopEnforceOperation.rawValue)
+        case (_, false):
+            didEnterBackgroundWhileActive = false
+            disposableBag.remove(DisposableKey.stopEnforceOperation.rawValue)
         default:
             disposableBag.remove(DisposableKey.stopEnforceOperation.rawValue)
         }
