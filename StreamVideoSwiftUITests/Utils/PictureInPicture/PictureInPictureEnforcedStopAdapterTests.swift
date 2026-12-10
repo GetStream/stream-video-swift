@@ -13,6 +13,7 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
 
     private lazy var mockPictureInPictureController: MockAVPictureInPictureController! = .init()
     private lazy var mockAppStateAdapter: MockAppStateAdapter! = .init()
+    private lazy var isPictureInPictureActiveSubject: CurrentValueSubject<Bool, Never>! = .init(false)
     private lazy var subject: PictureInPictureEnforcedStopAdapter! = .init(mockPictureInPictureController)
     private var originalStateAdapter: AppStateProviding! = AppStateProviderKey.currentValue
 
@@ -27,6 +28,7 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
         AppStateProviderKey.currentValue = originalStateAdapter
         mockPictureInPictureController = nil
         mockAppStateAdapter = nil
+        isPictureInPictureActiveSubject = nil
         subject = nil
         originalStateAdapter = nil
         super.tearDown()
@@ -34,56 +36,100 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
 
     // MARK: - didUpdate
 
-    func test_didUpdate_appStateForeground_isPictureInPictureActiveTrue_stopWasCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+    func test_didUpdate_appStateForeground_isPictureInPictureActiveTrue_stopWasNotCalledonPictureInPictureController() async {
+        await assertNoStopPictureInPicture(
             applicationState: .foreground,
-            isPictureInPictureActive: true,
-            expectedCall: false
+            isPictureInPictureActive: true
         )
     }
 
     func test_didUpdate_appStateForeground_isPictureInPictureActiveFalse_stopWasNotCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+        await assertNoStopPictureInPicture(
             applicationState: .foreground,
-            isPictureInPictureActive: false,
-            expectedCall: false
+            isPictureInPictureActive: false
         )
     }
 
     func test_didUpdate_appStateBackground_isPictureInPictureActiveTrue_stopWasNotCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+        await assertNoStopPictureInPicture(
             applicationState: .background,
-            isPictureInPictureActive: true,
-            expectedCall: false
+            isPictureInPictureActive: true
         )
     }
 
     func test_didUpdate_appStateBackground_isPictureInPictureActiveFalse_stopWasNotCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+        await assertNoStopPictureInPicture(
             applicationState: .background,
-            isPictureInPictureActive: false,
-            expectedCall: false
+            isPictureInPictureActive: false
         )
     }
 
-    private func assertStopPictureInPicture(
+    func test_didUpdate_pictureInPictureStartsBeforeBackground_stopWasNotCalledonPictureInPictureController() async {
+        createSubject(applicationState: .foreground, isPictureInPictureActive: false)
+
+        // iOS can start PiP while the app is still inactive.
+        isPictureInPictureActiveSubject.send(true)
+        await wait(for: 0.5)
+
+        XCTAssertEqual(mockPictureInPictureController.timesCalled(.stopPictureInPicture), 0)
+    }
+
+    func test_didUpdate_pictureInPictureActiveInBackgroundThenForeground_stopWasCalledonPictureInPictureController() async {
+        createSubject(applicationState: .foreground, isPictureInPictureActive: false)
+        isPictureInPictureActiveSubject.send(true)
+        mockAppStateAdapter.stubbedState = .background
+        mockAppStateAdapter.stubbedState = .foreground
+
+        await fulfillment { [weak self] in
+            (self?.mockPictureInPictureController.timesCalled(.stopPictureInPicture) ?? 0) > 0
+        }
+    }
+
+    func test_didUpdate_pictureInPictureRestartsInForeground_stopWasNotCalledonPictureInPictureController() async {
+        createSubject(applicationState: .background, isPictureInPictureActive: true)
+        isPictureInPictureActiveSubject.send(false)
+        mockAppStateAdapter.stubbedState = .foreground
+
+        isPictureInPictureActiveSubject.send(true)
+        await wait(for: 0.5)
+
+        XCTAssertEqual(mockPictureInPictureController.timesCalled(.stopPictureInPicture), 0)
+    }
+
+    // MARK: - Private Helpers
+
+    /// Creates the adapter after the mocks hold the initial values.
+    private func createSubject(
+        applicationState: ApplicationState,
+        isPictureInPictureActive: Bool
+    ) {
+        mockAppStateAdapter.stubbedState = applicationState
+        isPictureInPictureActiveSubject.send(isPictureInPictureActive)
+        mockPictureInPictureController.stub(
+            for: \.isPictureInPictureActivePublisher,
+            with: isPictureInPictureActiveSubject.eraseToAnyPublisher()
+        )
+        _ = subject
+    }
+
+    private func assertNoStopPictureInPicture(
         applicationState: ApplicationState,
         isPictureInPictureActive: Bool,
-        expectedCall: Bool,
         file: StaticString = #file,
         function: StaticString = #function,
         line: UInt = #line
     ) async {
-        mockAppStateAdapter.stubbedState = applicationState
-        let subject: CurrentValueSubject<Bool, Never> = .init(isPictureInPictureActive)
-        mockPictureInPictureController.stub(
-            for: \.isPictureInPictureActivePublisher,
-            with: subject.eraseToAnyPublisher()
+        createSubject(
+            applicationState: applicationState,
+            isPictureInPictureActive: isPictureInPictureActive
         )
 
-        _ = subject
-
-        await wait(for: 0.2)
-        XCTAssertEqual(mockPictureInPictureController.timesCalled(.stopPictureInPicture) > 0, expectedCall)
+        await wait(for: 0.5)
+        XCTAssertEqual(
+            mockPictureInPictureController.timesCalled(.stopPictureInPicture),
+            0,
+            file: file,
+            line: line
+        )
     }
 }

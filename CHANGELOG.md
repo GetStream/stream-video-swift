@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A call answered from the lock screen now sends video muted until the app is in the foreground. [#1491](https://github.com/GetStream/stream-video-swift/pull/1491)
 - Leaving a call no longer sends ICE restart and subscription update requests to the closed session. [#1492](https://github.com/GetStream/stream-video-swift/pull/1492)
 - Other participants now see the user leave when the app is terminated during a call. [#1493](https://github.com/GetStream/stream-video-swift/pull/1493)
+- Picture-in-Picture now starts and stays open when the app goes to the background. [#1495](https://github.com/GetStream/stream-video-swift/pull/1495)
 
 ### 🔄 Changed
 - `LivestreamPlayer` no longer shows its controls on the error view. Give the viewer your own way to leave the screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
