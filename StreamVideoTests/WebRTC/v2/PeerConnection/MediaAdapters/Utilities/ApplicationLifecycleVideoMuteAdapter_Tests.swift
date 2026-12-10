@@ -78,6 +78,123 @@ final class ApplicationLifecycleVideoMuteAdapterTests: XCTestCase, @unchecked Se
         XCTAssertNil(mockSFUStack.service.updateMuteStatesWasCalledWithRequest)
     }
 
+    func test_didStartCapturing_supportsBackgroundingIsTrueAndStartsInBackground_sfuWasCalledWithMuteTrue() async throws {
+        mockCapturer.stub(for: .supportsBackgrounding, with: true)
+        mockMoveToBackground()
+
+        await subject.didStartCapturing(with: mockCapturer)
+
+        XCTAssertTrue(subject.isMuted)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest != nil }
+        let request = try XCTUnwrap(mockSFUStack.service.updateMuteStatesWasCalledWithRequest)
+        XCTAssertEqual(request.muteStates.count, 1)
+        XCTAssertEqual(request.muteStates.first?.muted, true)
+        XCTAssertEqual(request.sessionID, sessionId)
+    }
+
+    func test_didStartCapturing_supportsBackgroundingIsTrueAndStartsInBackgroundThenForeground_sfuWasCalledWithMuteFalse(
+    ) async throws {
+        mockCapturer.stub(for: .supportsBackgrounding, with: true)
+        mockMoveToBackground()
+        await subject.didStartCapturing(with: mockCapturer)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest != nil }
+        mockSFUStack.service.updateMuteStatesWasCalledWithRequest = nil
+
+        mockMoveToForeground()
+
+        XCTAssertFalse(subject.isMuted)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest != nil }
+        let request = try XCTUnwrap(mockSFUStack.service.updateMuteStatesWasCalledWithRequest)
+        XCTAssertEqual(request.muteStates.first?.muted, false)
+        XCTAssertEqual(request.sessionID, sessionId)
+    }
+
+    func test_didStartCapturing_supportsBackgroundingIsTrueAndStartsInBackgroundThenForegroundAndBackground_isMutedIsFalse(
+    ) async {
+        mockCapturer.stub(for: .supportsBackgrounding, with: true)
+        mockMoveToBackground()
+        await subject.didStartCapturing(with: mockCapturer)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest != nil }
+        mockSFUStack.service.updateMuteStatesWasCalledWithRequest = nil
+        mockMoveToForeground()
+        await fulfillment {
+            self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest?
+                .muteStates.first?.muted == false
+        }
+
+        mockMoveToBackground()
+
+        XCTAssertFalse(subject.isMuted)
+    }
+
+    func test_didStartCapturing_supportsBackgroundingIsTrueAndStartsInBackgroundThenUnknownAndForeground_sfuWasCalledWithMuteFalse(
+    ) async throws {
+        mockCapturer.stub(for: .supportsBackgrounding, with: true)
+        mockMoveToBackground()
+        await subject.didStartCapturing(with: mockCapturer)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest != nil }
+        mockSFUStack.service.updateMuteStatesWasCalledWithRequest = nil
+
+        applicationStateAdapter.stubbedState = .unknown
+        mockMoveToForeground()
+
+        await fulfillment {
+            self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest?
+                .muteStates.first?.muted == false
+        }
+        XCTAssertFalse(subject.isMuted)
+    }
+
+    func test_didUpdateCallSettings_supportsBackgroundingIsTrueAndStartedInBackgroundVideoOff_isMutedIsFalse() async {
+        mockCapturer.stub(for: .supportsBackgrounding, with: true)
+        mockMoveToBackground()
+        await subject.didStartCapturing(with: mockCapturer)
+        XCTAssertTrue(subject.isMuted)
+
+        subject.didUpdateCallSettings(.init(videoOn: false))
+
+        XCTAssertFalse(subject.isMuted)
+    }
+
+    func test_didStartCapturing_supportsBackgroundingIsFalseAndMuteIsSlow_unmuteIsSentAfterMute() async {
+        mockCapturer.stub(for: .supportsBackgrounding, with: false)
+        await subject.didStartCapturing(with: mockCapturer)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesCompletedRequests.count == 1 }
+        mockSFUStack.service.updateMuteStatesDelays = [0.5]
+
+        mockMoveToBackground()
+        mockMoveToForeground()
+
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesCompletedRequests.count == 3 }
+        XCTAssertEqual(
+            mockSFUStack.service.updateMuteStatesCompletedRequests
+                .compactMap { $0.muteStates.first?.muted },
+            [false, true, false]
+        )
+    }
+
+    func test_deinit_unmuteIsQueuedBehindSlowMute_unmuteIsNotSent() async {
+        mockCapturer.stub(for: .supportsBackgrounding, with: false)
+        await subject.didStartCapturing(with: mockCapturer)
+        await fulfillment { self.mockSFUStack.service.updateMuteStatesCompletedRequests.count == 1 }
+        mockSFUStack.service.updateMuteStatesDelays = [0.5]
+        mockMoveToBackground()
+        await fulfillment {
+            self.mockSFUStack.service.updateMuteStatesWasCalledWithRequest?
+                .muteStates.first?.muted == true
+        }
+        mockMoveToForeground()
+
+        subject = nil
+
+        await wait(for: 1)
+        // Only the unmute sent at capture start. The queued one is dropped.
+        let unmuteCount = mockSFUStack.service.updateMuteStatesCompletedRequests
+            .filter { $0.muteStates.first?.muted == false }
+            .count
+        XCTAssertEqual(unmuteCount, 1)
+    }
+
     func test_didStartCapturing_supportsBackgroundingIsFalseAndMovesToBackground_sfuWasCalledWithMuteTrue() async throws {
         mockCapturer.stub(for: .supportsBackgrounding, with: false)
 

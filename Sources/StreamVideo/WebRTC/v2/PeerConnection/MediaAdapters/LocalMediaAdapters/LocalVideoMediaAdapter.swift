@@ -396,7 +396,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                 trackInfo.trackID = track.trackId
                 trackInfo.layers = publishOptions.buildLayers(for: .video)
                 trackInfo.mid = transceiver.mid
-                trackInfo.muted = !track.isEnabled
+                // The adapter can mute the track in the background without
+                // disabling it.
+                trackInfo.muted = !track.isEnabled || backgroundMuteAdapter.isMuted
                 trackInfo.codec = .init(publishOptions.codec)
                 trackInfo.codec.fmtp = publishOptions.fmtp
                 trackInfo.publishOptionID = Int32(publishOptions.id)
@@ -698,6 +700,11 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
             // Reconnect keeps this session and builds a new adapter.
             // Adopt the live capturer so set and clear still reach it.
             capturer = videoCaptureSessionProvider.activeSession?.capturer
+            if let capturer, videoCaptureSessionProvider.activeSession?.device != nil {
+                // The capture session is live, so `publish()` won't start it
+                // again. Let the mute adapter observe the app state.
+                await backgroundMuteAdapter.didStartCapturing(with: capturer)
+            }
         }
     }
 
