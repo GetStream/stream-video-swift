@@ -5,9 +5,6 @@
 import Combine
 @testable import StreamVideo
 import StreamWebRTC
-#if canImport(UIKit)
-import UIKit
-#endif
 @preconcurrency import XCTest
 
 final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
@@ -30,7 +27,7 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         .init(peerConnectionFactory: mockPeerConnectionFactory)
     private lazy var mockSFUStack: MockSFUStack! = .init()
     private lazy var mockClientEventReporter: MockClientEventReporter! = .init()
-    private lazy var notificationCenter: NotificationCenter! = .init()
+    private lazy var mockApplicationTerminationAdapter: MockApplicationTerminationAdapter! = .init()
     private lazy var subject: WebRTCCoordinator! = .init(
         user: user,
         apiKey: apiKey,
@@ -40,11 +37,15 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         clientEventReporter: mockClientEventReporter,
         rtcPeerConnectionCoordinatorFactory: rtcPeerConnectionCoordinatorFactory,
         webRTCAuthenticator: mockWebRTCAuthenticator,
-        notificationCenter: notificationCenter,
         callAuthentication: mockCallAuthenticator.authenticate
     )
 
     // MARK: - Lifecycle
+
+    override func setUp() {
+        super.setUp()
+        mockApplicationTerminationAdapter.makeShared()
+    }
 
     override class func tearDown() {
         Self.videoConfig = nil
@@ -53,7 +54,8 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
 
     override func tearDown() async throws {
         subject = nil
-        notificationCenter = nil
+        mockApplicationTerminationAdapter.dismante()
+        mockApplicationTerminationAdapter = nil
         mockClientEventReporter = nil
         mockSFUStack = nil
         rtcPeerConnectionCoordinatorFactory = nil
@@ -255,7 +257,6 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
 
     // MARK: - applicationWillTerminate
 
-    #if canImport(UIKit)
     func test_applicationWillTerminate_inCall_sendsLeaveRequestAndDisconnects() async throws {
         try await connectToCall()
         let sessionId = await subject.stateAdapter.sessionID
@@ -273,13 +274,7 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
                 }
             }
 
-        // The handler blocks its thread, so post it away from the test.
-        DispatchQueue.global().async { [notificationCenter] in
-            notificationCenter?.post(
-                name: UIApplication.willTerminateNotification,
-                object: nil
-            )
-        }
+        mockApplicationTerminationAdapter.simulateApplicationWillTerminate()
 
         await fulfillment(
             of: [didLeave, didCleanUp],
@@ -306,7 +301,6 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         )
         XCTAssertEqual(webSocket.timesCalled(.disconnectAsync), 1)
     }
-    #endif
 
     // MARK: - changeCameraMode
 
