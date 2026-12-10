@@ -37,34 +37,30 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
     // MARK: - didUpdate
 
     func test_didUpdate_appStateForeground_isPictureInPictureActiveTrue_stopWasNotCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+        await assertNoStopPictureInPicture(
             applicationState: .foreground,
-            isPictureInPictureActive: true,
-            expectedCall: false
+            isPictureInPictureActive: true
         )
     }
 
     func test_didUpdate_appStateForeground_isPictureInPictureActiveFalse_stopWasNotCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+        await assertNoStopPictureInPicture(
             applicationState: .foreground,
-            isPictureInPictureActive: false,
-            expectedCall: false
+            isPictureInPictureActive: false
         )
     }
 
     func test_didUpdate_appStateBackground_isPictureInPictureActiveTrue_stopWasNotCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+        await assertNoStopPictureInPicture(
             applicationState: .background,
-            isPictureInPictureActive: true,
-            expectedCall: false
+            isPictureInPictureActive: true
         )
     }
 
     func test_didUpdate_appStateBackground_isPictureInPictureActiveFalse_stopWasNotCalledonPictureInPictureController() async {
-        await assertStopPictureInPicture(
+        await assertNoStopPictureInPicture(
             applicationState: .background,
-            isPictureInPictureActive: false,
-            expectedCall: false
+            isPictureInPictureActive: false
         )
     }
 
@@ -116,10 +112,9 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
         _ = subject
     }
 
-    private func assertStopPictureInPicture(
+    private func assertNoStopPictureInPicture(
         applicationState: ApplicationState,
         isPictureInPictureActive: Bool,
-        expectedCall: Bool,
         file: StaticString = #file,
         function: StaticString = #function,
         line: UInt = #line
@@ -131,8 +126,8 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
 
         await wait(for: 0.5)
         XCTAssertEqual(
-            mockPictureInPictureController.timesCalled(.stopPictureInPicture) > 0,
-            expectedCall,
+            mockPictureInPictureController.timesCalled(.stopPictureInPicture),
+            0,
             file: file,
             line: line
         )
