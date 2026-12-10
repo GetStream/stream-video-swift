@@ -11,12 +11,19 @@ class AppDelegate: NSObject, UIApplicationDelegate, @MainActor UNUserNotificatio
 
     @Injected(\.streamVideo) var streamVideo
     @Injected(\.permissions) var permissions
+    @Injected(\.callKitAdapter) var callKitAdapter
 
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Register for VoIP pushes before the user is logged in, so a push
+        // that cold-starts the app is delivered. `currentDevice` isn't
+        // resolved yet, so skip the simulator at compile time.
+        #if !targetEnvironment(simulator)
+        callKitAdapter.registerForIncomingCalls()
+        #endif
         setUpRemoteNotifications()
         setUpPerformanceTracking()
 
