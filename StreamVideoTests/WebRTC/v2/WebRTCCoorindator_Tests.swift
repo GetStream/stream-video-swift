@@ -54,7 +54,7 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
 
     override func tearDown() async throws {
         subject = nil
-        mockApplicationTerminationAdapter.dismante()
+        mockApplicationTerminationAdapter.dismantle()
         mockApplicationTerminationAdapter = nil
         mockClientEventReporter = nil
         mockSFUStack = nil

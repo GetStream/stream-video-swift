@@ -26,7 +26,7 @@ final class MockApplicationTerminationAdapter {
         #endif
     }
 
-    func dismante() {
+    func dismantle() {
         if let previousValue {
             ApplicationTerminationAdapterKey.currentValue = previousValue
             InjectedValues[\.applicationTerminationAdapter] = previousValue
