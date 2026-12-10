@@ -72,8 +72,18 @@ open class CallKitAdapter {
     public init() {}
 
     /// Registers for incoming calls.
+    ///
+    /// Call it as early as possible (for example in
+    /// `application(_:didFinishLaunchingWithOptions:)`), without waiting for
+    /// `streamVideo`, so that a VoIP push that cold-starts the app is
+    /// delivered. It does nothing when the `availabilityPolicy` doesn't
+    /// allow CallKit. Calls that arrive before `streamVideo` is set stay
+    /// pending until it is set.
     open func registerForIncomingCalls() {
-        guard currentDevice.deviceType != .simulator else {
+        guard
+            currentDevice.deviceType != .simulator,
+            availabilityPolicy.policy.isAvailable
+        else {
             return
         }
         callKitPushNotificationAdapter.register()

@@ -4,7 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 # Upcoming
 
+### 🐞 Fixed
+- A VoIP push that launches the app before `StreamVideo` is set no longer ends the call. It stays pending until `StreamVideo` is set.
+
 ### 🔄 Changed
+- `CallKitAdapter.registerForIncomingCalls()` now checks `availabilityPolicy`.
 
 # [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
 _December 09, 2026_

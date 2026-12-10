@@ -37,6 +37,17 @@ final class CallKitAdapterTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(callKitPushNotificationAdapter.registerWasCalled)
     }
 
+    func test_registerForIncomingCalls_policyNotAvailable_registerWasNotCalled() {
+        // Given
+        subject.availabilityPolicy = .custom(UnavailablePolicy())
+
+        // When
+        subject.registerForIncomingCalls()
+
+        // Then
+        XCTAssertFalse(callKitPushNotificationAdapter.registerWasCalled)
+    }
+
     // MARK: - unregisterForIncomingCalls
 
     func test_unregisterForIncomingCalls_callKitPushNotificationAdapterWasCalled() {
@@ -139,4 +150,8 @@ private final class MockParticipantAutoLeavePolicy:
 
 private final class StubCallJoinInterceptor: CallJoinIntercepting, @unchecked Sendable {
     func callReadyToJoin(_ call: Call) async throws { /* No-op */ }
+}
+
+private struct UnavailablePolicy: CallKitAvailabilityPolicyProtocol {
+    var isAvailable: Bool { false }
 }

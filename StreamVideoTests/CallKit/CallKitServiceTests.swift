@@ -778,6 +778,7 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let action = RecordingAnswerCallAction(call: firstCallUUID)
         subject.provider(callProvider, perform: action)
 
+        XCTAssertFalse(action.failWasCalled)
         await fulfillment { action.failWasCalled }
         XCTAssertFalse(action.fulfillWasCalled)
         XCTAssertEqual(call.stubbedFunctionInput[.leave]?.count, 1)
@@ -1635,6 +1636,188 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    // MARK: - reportIncomingCall (StreamVideo not set yet)
+
+    @MainActor
+    func test_reportIncomingCall_streamVideoIsNilThenSet_callIsConnectedAndFetched() async throws {
+        let callUUID = UUID()
+        uuidFactory.getResult = callUUID
+        stubConnectionState(to: .disconnected(error: nil))
+        let call = stubCall(response: defaultGetCallResponse)
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        subject.streamVideo = mockedStreamVideo
+
+        await fulfillment { call.timesCalled(.get) == 1 }
+        XCTAssertEqual(mockedStreamVideo.state.ringingCall?.cId, cid)
+        XCTAssertEqual(subject.callCount, 1)
+        for case .reportCall in callProvider.invocations {
+            XCTFail("The call must not be reported as ended.")
+        }
+    }
+
+    @MainActor
+    func test_reportIncomingCall_streamVideoIsNilDuplicatePush_reusesCallUUID() async throws {
+        for _ in 0..<2 {
+            subject.reportIncomingCall(
+                cid,
+                localizedCallerName: localizedCallerName,
+                callerId: callerId
+            ) { _ in }
+        }
+
+        let uuids = callProvider.invocations.compactMap { invocation -> UUID? in
+            guard case let .reportNewIncomingCall(uuid, _, _) = invocation else {
+                return nil
+            }
+            return uuid
+        }
+        XCTAssertEqual(uuids.count, 2)
+        XCTAssertEqual(Set(uuids).count, 1)
+    }
+
+    @MainActor
+    func test_answer_beforeStreamVideo_callIsAcceptedAndJoinedOnceStreamVideoArrives() async throws {
+        // A fixed UUID factory makes the report and answer tasks share an
+        // identifier and cancel each other, so use the reported UUID.
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+        let action = RecordingAnswerCallAction(call: callUUID)
+
+        subject.provider(callProvider, perform: action)
+
+        XCTAssertFalse(action.failWasCalled)
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(call.timesCalled(.join), 0)
+
+        subject.streamVideo = mockedStreamVideo
+
+        // The join runs only after the accept request succeeded.
+        await fulfillment { call.timesCalled(.join) == 1 }
+        XCTAssertFalse(action.failWasCalled)
+    }
+
+    @MainActor
+    func test_end_beforeStreamVideo_actionIsFulfilledAndCallIsNotPromoted() async throws {
+        let callUUID = UUID()
+        uuidFactory.getResult = callUUID
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        let action = RecordingEndCallAction(call: callUUID)
+
+        subject.provider(callProvider, perform: action)
+        subject.streamVideo = mockedStreamVideo
+
+        XCTAssertTrue(action.fulfillWasCalled)
+        XCTAssertFalse(action.failWasCalled)
+        await waitExpectation(timeout: 1)
+        XCTAssertEqual(call.timesCalled(.get), 0)
+        XCTAssertEqual(subject.callCount, 0)
+    }
+
+    @MainActor
+    func test_reportIncomingCall_streamVideoIsNilTimeoutElapsed_callIsReportedFailed() async throws {
+        subject.pendingIncomingCallTimeout = 0.2
+        let callUUID = UUID()
+        uuidFactory.getResult = callUUID
+
+        await assertReportCallEnded(.failed) {
+            subject.reportIncomingCall(
+                cid,
+                localizedCallerName: localizedCallerName,
+                callerId: callerId
+            ) { _ in }
+        }
+
+        guard case let .reportCall(uuid, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+        XCTAssertEqual(uuid, callUUID)
+    }
+
+    @MainActor
+    func test_answer_beforeStreamVideoTimeoutElapsed_answerActionIsFailed() async throws {
+        subject.pendingIncomingCallTimeout = 0.5
+        let callUUID = UUID()
+        uuidFactory.getResult = callUUID
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        let action = RecordingAnswerCallAction(call: callUUID)
+
+        subject.provider(callProvider, perform: action)
+
+        XCTAssertFalse(action.failWasCalled)
+        await fulfillment { action.failWasCalled }
+        XCTAssertFalse(action.fulfillWasCalled)
+    }
+
+    @MainActor
+    func test_streamVideoSetToNil_withPendingCall_callIsReportedFailed() async throws {
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        await assertReportCallEnded(.failed) {
+            subject.streamVideo = nil
+        }
+    }
+
+    @MainActor
+    func test_reportIncomingCall_invalidCid_callIsReportedFailed() async throws {
+        stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+
+        await assertReportCallEnded(.failed) {
+            subject.reportIncomingCall(
+                "unknown",
+                localizedCallerName: localizedCallerName,
+                callerId: callerId
+            ) { _ in }
+        }
+    }
+
+    @MainActor
+    func test_timedOutPerformingAnswerAction_pendingCall_callIsNotJoinedLater() async throws {
+        let callUUID = UUID()
+        uuidFactory.getResult = callUUID
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        let action = RecordingAnswerCallAction(call: callUUID)
+        subject.provider(callProvider, perform: action)
+        XCTAssertFalse(action.failWasCalled)
+
+        subject.provider(callProvider, timedOutPerforming: action)
+        subject.streamVideo = mockedStreamVideo
+
+        await waitExpectation(timeout: 1)
+        XCTAssertEqual(call.timesCalled(.join), 0)
+        XCTAssertEqual(subject.callCount, 0)
+    }
+
     // MARK: - Private Helpers
 
     @MainActor
@@ -2141,6 +2324,21 @@ private final class RecordingIncomingCallService: CallKitService, @unchecked Sen
 /// Records `fulfill`/`fail` invocations because `CXAction.isComplete` doesn't
 /// update for actions that aren't part of a system-delivered transaction.
 private final class RecordingAnswerCallAction: CXAnswerCallAction, @unchecked Sendable {
+    private(set) var fulfillWasCalled = false
+    private(set) var failWasCalled = false
+
+    override func fulfill() {
+        fulfillWasCalled = true
+        super.fulfill()
+    }
+
+    override func fail() {
+        failWasCalled = true
+        super.fail()
+    }
+}
+
+private final class RecordingEndCallAction: CXEndCallAction, @unchecked Sendable {
     private(set) var fulfillWasCalled = false
     private(set) var failWasCalled = false
 
