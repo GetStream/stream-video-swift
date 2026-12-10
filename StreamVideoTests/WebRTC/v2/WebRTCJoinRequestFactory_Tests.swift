@@ -424,15 +424,16 @@ final class WebRTCJoinRequestFactory_Tests: XCTestCase, @unchecked Sendable {
             .unique,
             sessionID: mockCoordinatorStack.coordinator.stateAdapter.sessionID,
             participants: Array(mockCoordinatorStack.coordinator.stateAdapter.participants.values),
-            incomingVideoQualitySettings: .none
+            incomingVideoQualitySettings: .none,
+            screenScale: 3
         ).sorted { $0.sessionID <= $1.sessionID }
 
         XCTAssertEqual(result.count, 4)
         XCTAssertEqual(result[0].userID, "1")
         XCTAssertEqual(result[0].sessionID, "1")
         XCTAssertEqual(result[0].trackType, .video)
-        XCTAssertEqual(result[0].dimension.width, 10)
-        XCTAssertEqual(result[0].dimension.height, 11)
+        XCTAssertEqual(result[0].dimension.width, 30)
+        XCTAssertEqual(result[0].dimension.height, 33)
         XCTAssertEqual(result[1].userID, "2")
         XCTAssertEqual(result[1].sessionID, "2")
         XCTAssertEqual(result[1].trackType, .audio)
