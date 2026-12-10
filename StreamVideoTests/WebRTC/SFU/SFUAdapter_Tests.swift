@@ -421,7 +421,6 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
     }
 
     func test_updateSubscriptions_whenDisconnected_doesNotCallService() async {
-        // The adapter is not connected.
         do {
             try await subject.updateSubscriptions(tracks: [], for: .unique)
             XCTFail("Expected updateSubscriptions to throw.")
@@ -432,13 +431,13 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
 
     func test_updateSubscriptions_whenSocketDisconnectsDuringRetries_stopsRetrying() async {
         mockWebSocket.simulate(state: connectedState)
-        let callCount = Atomic(wrappedValue: 0)
         mockService.stub(
             for: .updateSubscriptions,
-            with: { @Sendable [mockWebSocket] _ async throws
+            with: { @Sendable [mockWebSocket, mockService] _ async throws
                 -> Stream_Video_Sfu_Signal_UpdateSubscriptionsResponse in
-                callCount.wrappedValue += 1
-                guard callCount.wrappedValue > 1 else {
+                let callCount = mockService?
+                    .stubbedFunctionInput[.updateSubscriptions]?.count ?? 0
+                guard callCount > 1 else {
                     mockWebSocket?.simulate(
                         state: .disconnected(source: .systemInitiated)
                     )
@@ -453,7 +452,10 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
             try await subject.updateSubscriptions(tracks: [], for: .unique)
             XCTFail("Expected updateSubscriptions to throw.")
         } catch {
-            XCTAssertEqual(callCount.wrappedValue, 1)
+            XCTAssertEqual(
+                mockService.stubbedFunctionInput[.updateSubscriptions]?.count,
+                1
+            )
         }
     }
 

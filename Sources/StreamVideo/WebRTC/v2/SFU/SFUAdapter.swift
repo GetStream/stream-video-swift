@@ -496,11 +496,8 @@ final class SFUAdapter: CustomStringConvertible, @unchecked Sendable {
             retryPolicy: .neverGonnaGiveYouUp { [weak self] in
                 self?.isConnected == true
             }
-        ) { [weak self] in
+        ) {
             try Task.checkCancellation()
-            guard let self, isConnected == true else {
-                throw ClientError("Not connected.")
-            }
             return try await signalService.updateSubscriptions(updateSubscriptionsRequest: request)
         }
         signalService.subject.send(response)
