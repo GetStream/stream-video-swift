@@ -111,7 +111,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         stateMachine.transition(.idle(.init(coordinator: self)))
         stateMachine.currentStage.context.authenticator = webRTCAuthenticator
 
-        observeApplicationTermination()
+        observeApplicationWillTerminate()
 
         #if OBSERVE_RECONNECTION_NOTIFICATIONS
         observeForceReconnectionRequests()
@@ -556,7 +556,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         .init(.init(coordinator: self))
     }
 
-    private func observeApplicationTermination() {
+    private func observeApplicationWillTerminate() {
         applicationTerminationAdapter
             .publisher
             .sink { [weak self] _ in self?.didReceiveApplicationWillTerminate() }
@@ -564,16 +564,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
     }
 
     /// Leaves the call through the leaving stage.
-    ///
-    /// Best effort. iOS gives no delivery confirmation and does not send the
-    /// notification for a crash or a suspended app.
     private func didReceiveApplicationWillTerminate() {
-        switch stateMachine.currentStage.id {
-        case .idle, .leaving, .cleanUp, .error, .blocked:
-            return
-        default:
-            leave(reason: Call.LeaveReason.appTerminated.rawValue)
-        }
+        leave(reason: Call.LeaveReason.appTerminated.rawValue)
     }
 
     #if OBSERVE_RECONNECTION_NOTIFICATIONS
