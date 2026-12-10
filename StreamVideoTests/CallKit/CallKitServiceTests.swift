@@ -1862,14 +1862,20 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
-    func test_reportIncomingCall_duplicateAfterPromotion_reusesCallUUID() async throws {
-        stubCall(response: defaultGetCallResponse)
+    func test_reportIncomingCall_duplicateForAnsweredCallWithoutStreamVideo_reusesCallUUID() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        call.waitForJoinToResume = true
         subject.reportIncomingCall(
             cid,
             localizedCallerName: localizedCallerName,
             callerId: callerId
         ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+        subject.provider(callProvider, perform: RecordingAnswerCallAction(call: callUUID))
         subject.streamVideo = mockedStreamVideo
+        await fulfillment { call.timesCalled(.join) == 1 }
         subject.streamVideo = nil
 
         subject.reportIncomingCall(
@@ -1878,58 +1884,54 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             callerId: callerId
         ) { _ in }
 
-        let uuids = callProvider.invocations.compactMap { invocation -> UUID? in
-            guard case let .reportNewIncomingCall(uuid, _, _) = invocation else {
-                return nil
-            }
-            return uuid
+        guard case let .reportNewIncomingCall(duplicateUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
         }
-        XCTAssertEqual(uuids.count, 2)
-        XCTAssertEqual(Set(uuids).count, 1)
+        XCTAssertEqual(duplicateUUID, callUUID)
+        call.resumeJoin()
     }
 
     @MainActor
     func test_reportIncomingCall_streamVideoIsNilDuplicatePush_doesNotRestartTimeout() async throws {
-        subject.pendingIncomingCallTimeout = 1.5
-        let start = Date()
+        subject.pendingIncomingCallTimeout = 0.5
         subject.reportIncomingCall(
             cid,
             localizedCallerName: localizedCallerName,
             callerId: callerId
         ) { _ in }
-        await waitExpectation(timeout: 1)
+        // A duplicate that restarted the timeout would wait for this value.
+        subject.pendingIncomingCallTimeout = 600
+
         subject.reportIncomingCall(
             cid,
             localizedCallerName: localizedCallerName,
             callerId: callerId
         ) { _ in }
 
-        await fulfillment(timeout: 4) {
+        await fulfillment {
             self.callProvider.invocations.contains {
                 if case .reportCall = $0 { return true }
                 return false
             }
         }
-
-        // A restarted timeout would fire after about 2.5 seconds.
-        XCTAssertLessThan(Date().timeIntervalSince(start), 2.2)
     }
 
     @MainActor
     func test_reportIncomingCall_streamVideoIsNilAndCallKitRefusesCall_callIsNotPromoted() async throws {
         let call = stubCall(response: defaultGetCallResponse)
         callProvider.reportNewIncomingCallError = CXErrorCodeIncomingCallError(.filteredByDoNotDisturb)
-        let completions = Atomic(wrappedValue: 0)
+        let completion = expectation(description: "PushKit completion")
+        completion.assertForOverFulfill = true
 
         subject.reportIncomingCall(
             cid,
             localizedCallerName: localizedCallerName,
             callerId: callerId
-        ) { _ in completions.mutate { $0 += 1 } }
+        ) { _ in completion.fulfill() }
         subject.streamVideo = mockedStreamVideo
 
         await waitExpectation(timeout: 1)
-        XCTAssertEqual(completions.wrappedValue, 1)
+        await fulfillment(of: [completion], timeout: 1)
         XCTAssertEqual(call.timesCalled(.get), 0)
         XCTAssertEqual(subject.callCount, 0)
     }
@@ -2027,6 +2029,111 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
                 callerId: callerId
             ) { _ in }
         }
+    }
+
+    @MainActor
+    func test_reportIncomingCall_streamVideoArrivesAndCallKitRefuses_callIsNotPromoted() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        callProvider.reportNewIncomingCallError = CXErrorCodeIncomingCallError(.filteredByDoNotDisturb)
+        callProvider.onReportNewIncomingCall = { [weak self] in
+            guard let self else { return }
+            subject.streamVideo = mockedStreamVideo
+        }
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        await waitExpectation(timeout: 1)
+        XCTAssertEqual(call.timesCalled(.get), 0)
+        XCTAssertEqual(subject.callCount, 0)
+    }
+
+    @MainActor
+    func test_timedOutPerforming_otherAnswerActionAfterPromotion_joinIsNotAborted() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        call.waitForJoinToResume = true
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+        subject.provider(callProvider, perform: RecordingAnswerCallAction(call: callUUID))
+        subject.streamVideo = mockedStreamVideo
+        await fulfillment { call.timesCalled(.join) == 1 }
+
+        subject.provider(
+            callProvider,
+            timedOutPerforming: RecordingAnswerCallAction(call: callUUID)
+        )
+
+        await waitExpectation(timeout: 1)
+        XCTAssertEqual(call.stubbedFunctionInput[.leave]?.count, 0)
+        XCTAssertEqual(subject.callCount, 1)
+        call.resumeJoin()
+    }
+
+    @MainActor
+    func test_streamVideoSetToNil_withRingingCall_callIsReportedFailedAndAnswerIsFailed() async throws {
+        stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+
+        await assertReportCallEnded(.failed) {
+            subject.streamVideo = nil
+        }
+
+        let action = RecordingAnswerCallAction(call: callUUID)
+        subject.provider(callProvider, perform: action)
+        XCTAssertTrue(action.failWasCalled)
+        XCTAssertEqual(subject.callCount, 0)
+    }
+
+    @MainActor
+    func test_providerDidReset_withEntryAndPendingCall_bothAreDroppedAndTimeoutIsCancelled() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        call.waitForJoinToResume = true
+        subject.streamVideo = mockedStreamVideo
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = callProvider.invocations.last else {
+            return XCTFail()
+        }
+        subject.provider(callProvider, perform: RecordingAnswerCallAction(call: callUUID))
+        await fulfillment { call.timesCalled(.join) == 1 }
+        // The answered call stays when the client is gone. The pending one
+        // waits for a client.
+        subject.streamVideo = nil
+        subject.pendingIncomingCallTimeout = 0.3
+        subject.reportIncomingCall(
+            "default:\(String.unique)",
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        callProvider.reset()
+
+        subject.providerDidReset(callProvider)
+
+        await waitExpectation(timeout: 1)
+        XCTAssertEqual(subject.callCount, 0)
+        XCTAssertEqual(call.stubbedFunctionInput[.leave]?.count, 1)
+        XCTAssertTrue(callProvider.invocations.isEmpty)
+        call.resumeJoin()
     }
 
     // MARK: - Private Helpers
@@ -2534,38 +2641,44 @@ private final class RecordingIncomingCallService: CallKitService, @unchecked Sen
 
 /// Records `fulfill`/`fail` invocations because `CXAction.isComplete` doesn't
 /// update for actions that aren't part of a system-delivered transaction.
-/// The counters are atomic because the SDK completes actions off the main
+/// The counters are locked because the SDK completes actions off the main
 /// thread.
 private final class RecordingAnswerCallAction: CXAnswerCallAction, @unchecked Sendable {
-    @Atomic private(set) var fulfillCount = 0
-    @Atomic private(set) var failCount = 0
+    private let queue = UnfairQueue()
+    private var _fulfillCount = 0
+    private var _failCount = 0
+    var fulfillCount: Int { queue.sync { _fulfillCount } }
+    var failCount: Int { queue.sync { _failCount } }
     var fulfillWasCalled: Bool { fulfillCount > 0 }
     var failWasCalled: Bool { failCount > 0 }
 
     override func fulfill() {
-        fulfillCount += 1
+        queue.sync { _fulfillCount += 1 }
         super.fulfill()
     }
 
     override func fail() {
-        failCount += 1
+        queue.sync { _failCount += 1 }
         super.fail()
     }
 }
 
 private final class RecordingEndCallAction: CXEndCallAction, @unchecked Sendable {
-    @Atomic private(set) var fulfillCount = 0
-    @Atomic private(set) var failCount = 0
+    private let queue = UnfairQueue()
+    private var _fulfillCount = 0
+    private var _failCount = 0
+    var fulfillCount: Int { queue.sync { _fulfillCount } }
+    var failCount: Int { queue.sync { _failCount } }
     var fulfillWasCalled: Bool { fulfillCount > 0 }
     var failWasCalled: Bool { failCount > 0 }
 
     override func fulfill() {
-        fulfillCount += 1
+        queue.sync { _fulfillCount += 1 }
         super.fulfill()
     }
 
     override func fail() {
-        failCount += 1
+        queue.sync { _failCount += 1 }
         super.fail()
     }
 }

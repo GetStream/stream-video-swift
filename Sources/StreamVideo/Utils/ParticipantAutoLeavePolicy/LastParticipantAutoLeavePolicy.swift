@@ -53,15 +53,20 @@ public final class LastParticipantAutoLeavePolicy: ParticipantAutoLeavePolicy, @
         // The policy can be created before a client exists (for example when
         // a VoIP push cold-starts the app), so follow the current client.
 
-        // Observing changes to the ringing call state.
+        // Observing changes to the ringing call state. A new client starts
+        // without a ringing call, while the same client clearing it (the call
+        // was answered) keeps the remembered cid.
         ringingCallCancellable = StreamVideoProviderKey
             .publisher
-            .map { streamVideo -> AnyPublisher<Call?, Never> in
-                streamVideo?.state.$ringingCall.eraseToAnyPublisher()
-                    ?? Just(nil).eraseToAnyPublisher()
+            .removeDuplicates { $0 === $1 }
+            .map { streamVideo -> AnyPublisher<String?, Never> in
+                (streamVideo?.state.$ringingCall.eraseToAnyPublisher() ?? Just(nil).eraseToAnyPublisher())
+                    .compactMap(\.?.cId)
+                    .map(Optional.some)
+                    .prepend(nil)
+                    .eraseToAnyPublisher()
             }
             .switchToLatest()
-            .compactMap(\.?.cId)
             .assign(to: \.latestRingingCallCid, onWeak: self)
 
         // Observing changes to the active call state.

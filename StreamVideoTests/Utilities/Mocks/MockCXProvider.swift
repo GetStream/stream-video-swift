@@ -4,6 +4,7 @@
 
 import CallKit
 import Foundation
+import StreamCore
 
 final class MockCXProvider: CXProvider {
     enum Invocation {
@@ -11,10 +12,10 @@ final class MockCXProvider: CXProvider {
         case reportCall(uuid: UUID, endedAt: Date?, reason: CXCallEndedReason)
     }
 
-    private let lock = NSLock()
+    private let queue = UnfairQueue()
     private var _invocations: [Invocation] = []
     /// Recorded from several queues, so reads and writes are locked.
-    var invocations: [Invocation] { lock.withLock { _invocations } }
+    var invocations: [Invocation] { queue.sync { _invocations } }
     var reportNewIncomingCallError: Error?
     /// Runs inside `reportNewIncomingCall`, before the completion.
     var onReportNewIncomingCall: (() -> Void)?
@@ -28,7 +29,7 @@ final class MockCXProvider: CXProvider {
         update: CXCallUpdate,
         completion: @escaping (Error?) -> Void
     ) {
-        lock.withLock {
+        queue.sync {
             _invocations.append(
                 .reportNewIncomingCall(
                     uuid: UUID,
@@ -46,7 +47,7 @@ final class MockCXProvider: CXProvider {
         endedAt dateEnded: Date?,
         reason endedReason: CXCallEndedReason
     ) {
-        lock.withLock {
+        queue.sync {
             _invocations.append(
                 .reportCall(
                     uuid: UUID,
@@ -58,6 +59,6 @@ final class MockCXProvider: CXProvider {
     }
 
     func reset() {
-        lock.withLock { _invocations = [] }
+        queue.sync { _invocations = [] }
     }
 }

@@ -29,6 +29,32 @@ final class LastParticipantAutoLeavePolicyTests: XCTestCase, @unchecked Sendable
         super.tearDown()
     }
 
+    func test_clientChanges_afterRingingOnPreviousClient_activeCallIsNotTreatedAsRinging() async {
+        let call = Call.dummy(callType: .default, callId: "123")
+        let triggerExpectation = XCTestExpectation(description: "Policy was triggered!")
+        triggerExpectation.isInverted = true
+        subject.onPolicyTriggered = { triggerExpectation.fulfill() }
+        mockStreamVideo.state.ringingCall = call
+        await fulfillment { self.mockStreamVideo.state.ringingCall?.cId == call.cId }
+
+        let newStreamVideo = MockStreamVideo(
+            stubbedProperty: [
+                MockStreamVideo.propertyKey(for: \.state): MockStreamVideo.State(user: user)
+            ],
+            user: user
+        )
+        newStreamVideo.state.activeCall = call
+        await fulfilmentInMainActor { newStreamVideo.state.activeCall?.cId == call.cId }
+        mockSessionAcceptedBy(2, on: call)
+        await fulfilmentInMainActor { call.state.session?.acceptedBy.count == 2 }
+        mockParticipantsJoined(3, on: call)
+        await fulfilmentInMainActor { call.state.participantsMap.count == 3 }
+        mockParticipantsJoined(1, on: call)
+        await fulfilmentInMainActor { call.state.participantsMap.count == 1 }
+
+        await safeFulfillment(of: [triggerExpectation], timeout: 3)
+    }
+
     func test_init_noGlobalStreamVideo_doesNotCrash() {
         StreamVideoProviderKey.currentValue = nil
         subject = nil
