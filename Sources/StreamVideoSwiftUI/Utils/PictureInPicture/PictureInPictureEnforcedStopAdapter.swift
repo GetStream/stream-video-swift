@@ -19,15 +19,15 @@ final class PictureInPictureEnforcedStopAdapter {
     @Injected(\.applicationStateAdapter) private var applicationStateAdapter
     @Injected(\.screenProperties) private var screenProperties
 
-    /// A serial dispatch queue for background processing.
-    private let processingQueue = DispatchQueue(label: UUID().uuidString)
+    /// A serial queue for background processing.
+    private let processingQueue = OperationQueue(maxConcurrentOperationCount: 1)
 
     /// A bag to store Combine subscriptions for cancellation.
     private let disposableBag = DisposableBag()
 
     /// Whether the app entered the background while PiP was active.
     /// Accessed only on `processingQueue`.
-    private var didEnterBackgroundWhileActive = false
+    private var hasEnteredBackgroundWhileActive = false
 
     /// Initializes the adapter with a Picture in Picture controller and
     /// starts observing application state and PiP activity to enforce stop.
@@ -71,9 +71,9 @@ final class PictureInPictureEnforcedStopAdapter {
     ) {
         switch (applicationState, isPictureInPictureActive) {
         case (.background, true):
-            didEnterBackgroundWhileActive = true
+            hasEnteredBackgroundWhileActive = true
             disposableBag.remove(DisposableKey.stopEnforceOperation.rawValue)
-        case (.foreground, true) where didEnterBackgroundWhileActive:
+        case (.foreground, true) where hasEnteredBackgroundWhileActive:
             DefaultTimer
                 .publish(every: screenProperties.refreshRate)
                 .filter { [weak self] _ in self?.applicationStateAdapter.state == .foreground }
@@ -82,7 +82,7 @@ final class PictureInPictureEnforcedStopAdapter {
                 .sink { [weak pictureInPictureController] _ in pictureInPictureController?.stopPictureInPicture() }
                 .store(in: disposableBag, key: DisposableKey.stopEnforceOperation.rawValue)
         case (_, false):
-            didEnterBackgroundWhileActive = false
+            hasEnteredBackgroundWhileActive = false
             disposableBag.remove(DisposableKey.stopEnforceOperation.rawValue)
         default:
             disposableBag.remove(DisposableKey.stopEnforceOperation.rawValue)

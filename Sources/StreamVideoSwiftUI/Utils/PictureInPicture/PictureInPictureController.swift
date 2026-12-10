@@ -172,13 +172,6 @@ final class PictureInPictureController: @unchecked Sendable {
         // switch between the video call and the HLS player needs a new
         // controller. An active window keeps its controller.
         let usesPlayerLayer = hlsPlayerLayer != nil
-        func logUpdate() {
-            log.debug(
-                "SourceView updated and contentViewController preferredContentSize:\(contentViewController.preferredContentSize) "
-                    + "content:\(hlsPlayerLayer == nil ? "video call" : "HLS player layer")",
-                subsystems: .pictureInPicture
-            )
-        }
         if
             pictureInPictureController == nil
             || (
@@ -194,35 +187,38 @@ final class PictureInPictureController: @unchecked Sendable {
                 .state
                 .canStartPictureInPictureAutomaticallyFromInline
             pictureInPictureController?.delegate = proxyDelegate
-            logUpdate()
+            logContentSourceUpdate(contentViewController, usesPlayerLayer: usesPlayerLayer)
         } else if !isShowing(contentSource) {
             // A new source while the window starts can stop the start.
             pictureInPictureController?.contentSource = contentSource
-            logUpdate()
+            logContentSourceUpdate(contentViewController, usesPlayerLayer: usesPlayerLayer)
         }
         // A livestream has no seeking in the Picture-in-Picture window.
         pictureInPictureController?.requiresLinearPlayback = hlsPlayerLayer != nil
     }
 
-    /// Whether the controller already shows the same objects as `source`.
+    /// Whether the live content source holds the same objects as `source`.
+    /// It compares the objects, so a freed object that shares an address
+    /// with a new one cannot match by mistake.
     private func isShowing(_ source: AVPictureInPictureController.ContentSource) -> Bool {
-        Self.isSame(live: pictureInPictureController?.contentSource, new: source)
-    }
-
-    /// Whether `live` holds the same objects as `new`. It compares the
-    /// objects, so a freed object that shares an address with a new one
-    /// cannot match by mistake.
-    static func isSame(
-        live: AVPictureInPictureController.ContentSource?,
-        new: AVPictureInPictureController.ContentSource
-    ) -> Bool {
-        guard let live else { return false }
-        if let playerLayer = new.playerLayer {
+        guard let live = pictureInPictureController?.contentSource else { return false }
+        if let playerLayer = source.playerLayer {
             return live.playerLayer === playerLayer
         }
         return live.playerLayer == nil
-            && live.activeVideoCallSourceView === new.activeVideoCallSourceView
-            && live.activeVideoCallContentViewController === new.activeVideoCallContentViewController
+            && live.activeVideoCallSourceView === source.activeVideoCallSourceView
+            && live.activeVideoCallContentViewController === source.activeVideoCallContentViewController
+    }
+
+    private func logContentSourceUpdate(
+        _ contentViewController: PictureInPictureVideoCallViewController,
+        usesPlayerLayer: Bool
+    ) {
+        log.debug(
+            "SourceView updated and contentViewController preferredContentSize:\(contentViewController.preferredContentSize) "
+                + "content:\(usesPlayerLayer ? "HLS player layer" : "video call")",
+            subsystems: .pictureInPicture
+        )
     }
 
     /// Updates the content view controller when the view factory changes.

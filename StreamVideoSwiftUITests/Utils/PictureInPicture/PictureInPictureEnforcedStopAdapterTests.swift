@@ -87,25 +87,26 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
 
         mockAppStateAdapter.stubbedState = .foreground
 
-        await waitForStopCall()
+        await fulfillment { [weak self] in
+            (self?.mockPictureInPictureController.timesCalled(.stopPictureInPicture) ?? 0) > 0
+        }
     }
 
     func test_didUpdate_pictureInPictureRestartsInForeground_stopWasNotCalledonPictureInPictureController() async {
         createSubject(applicationState: .background, isPictureInPictureActive: true)
         mockAppStateAdapter.stubbedState = .foreground
-        await waitForStopCall()
+        await fulfillment { [weak self] in
+            (self?.mockPictureInPictureController.timesCalled(.stopPictureInPicture) ?? 0) > 0
+        }
 
         isPictureInPictureActiveSubject.send(false)
         await wait(for: 0.5)
-        let stopCallsAfterInactive = mockPictureInPictureController.timesCalled(.stopPictureInPicture)
+        mockPictureInPictureController.stubbedFunctionInput[.stopPictureInPicture] = []
 
         isPictureInPictureActiveSubject.send(true)
         await wait(for: 0.5)
 
-        XCTAssertEqual(
-            mockPictureInPictureController.timesCalled(.stopPictureInPicture),
-            stopCallsAfterInactive
-        )
+        XCTAssertEqual(mockPictureInPictureController.timesCalled(.stopPictureInPicture), 0)
     }
 
     // MARK: - Private Helpers
@@ -122,20 +123,6 @@ final class PictureInPictureEnforcedStopAdapterTests: XCTestCase, @unchecked Sen
             with: isPictureInPictureActiveSubject.eraseToAnyPublisher()
         )
         _ = subject
-    }
-
-    /// Waits until the controller receives a stop call.
-    private func waitForStopCall(
-        file: StaticString = #file,
-        line: UInt = #line
-    ) async {
-        let controller = mockPictureInPictureController!
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in controller.timesCalled(.stopPictureInPicture) > 0 },
-            object: nil
-        )
-        let result = await XCTWaiter().fulfillment(of: [expectation], timeout: 2)
-        XCTAssertEqual(result, .completed, file: file, line: line)
     }
 
     private func assertStopPictureInPicture(

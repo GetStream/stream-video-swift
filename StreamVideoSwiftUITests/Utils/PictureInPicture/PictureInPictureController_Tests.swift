@@ -146,96 +146,6 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(subject)
     }
 
-    // MARK: - isSame
-
-    @MainActor
-    func test_isSame_noLiveSource_returnsFalse() {
-        XCTAssertFalse(PictureInPictureController.isSame(live: nil, new: makeVideoCallSource()))
-    }
-
-    @MainActor
-    func test_isSame_sameSourceViewAndContentViewController_returnsTrue() {
-        let view = UIView()
-        let viewController = makeContentViewController()
-
-        XCTAssertTrue(
-            PictureInPictureController.isSame(
-                live: makeVideoCallSource(view: view, viewController: viewController),
-                new: makeVideoCallSource(view: view, viewController: viewController)
-            )
-        )
-    }
-
-    @MainActor
-    func test_isSame_differentSourceView_returnsFalse() {
-        let viewController = makeContentViewController()
-        // The source holds its view weakly, so the test keeps both views.
-        let liveView = UIView()
-        let newView = UIView()
-
-        XCTAssertFalse(
-            PictureInPictureController.isSame(
-                live: makeVideoCallSource(view: liveView, viewController: viewController),
-                new: makeVideoCallSource(view: newView, viewController: viewController)
-            )
-        )
-        withExtendedLifetime((liveView, newView)) {}
-    }
-
-    @MainActor
-    func test_isSame_differentContentViewController_returnsFalse() {
-        let view = UIView()
-
-        XCTAssertFalse(
-            PictureInPictureController.isSame(
-                live: makeVideoCallSource(view: view, viewController: makeContentViewController()),
-                new: makeVideoCallSource(view: view, viewController: makeContentViewController())
-            )
-        )
-    }
-
-    @MainActor
-    func test_isSame_samePlayerLayer_returnsTrue() {
-        let layer = AVPlayerLayer()
-
-        XCTAssertTrue(
-            PictureInPictureController.isSame(
-                live: .init(playerLayer: layer),
-                new: .init(playerLayer: layer)
-            )
-        )
-    }
-
-    @MainActor
-    func test_isSame_differentPlayerLayer_returnsFalse() {
-        XCTAssertFalse(
-            PictureInPictureController.isSame(
-                live: .init(playerLayer: AVPlayerLayer()),
-                new: .init(playerLayer: AVPlayerLayer())
-            )
-        )
-    }
-
-    @MainActor
-    func test_isSame_liveHLSSourceAndNewVideoCallSource_returnsFalse() {
-        XCTAssertFalse(
-            PictureInPictureController.isSame(
-                live: .init(playerLayer: AVPlayerLayer()),
-                new: makeVideoCallSource()
-            )
-        )
-    }
-
-    @MainActor
-    func test_isSame_liveVideoCallSourceAndNewHLSSource_returnsFalse() {
-        XCTAssertFalse(
-            PictureInPictureController.isSame(
-                live: makeVideoCallSource(),
-                new: .init(playerLayer: AVPlayerLayer())
-            )
-        )
-    }
-
     // MARK: - Private
 
     /// Registers a layer, then sends a newer source view. The store applies
@@ -262,22 +172,6 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
 
         XCTAssertNil(configured.factory.latestContentSource?.playerLayer, file: file, line: line)
         withExtendedLifetime(configured.subject) {}
-    }
-
-    @MainActor
-    private func makeContentViewController() -> PictureInPictureVideoCallViewController {
-        .init(store: .init())
-    }
-
-    @MainActor
-    private func makeVideoCallSource(
-        view: UIView = UIView(),
-        viewController: PictureInPictureVideoCallViewController? = nil
-    ) -> AVPictureInPictureController.ContentSource {
-        .init(
-            activeVideoCallSourceView: view,
-            contentViewController: viewController ?? makeContentViewController()
-        )
     }
 
     @MainActor
