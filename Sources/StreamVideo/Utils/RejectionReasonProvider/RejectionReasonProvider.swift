@@ -183,15 +183,10 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
             return false
         }
 
-        let otherAcceptedParticipants = Set(
-            (callState.call.session?.acceptedBy ?? [:]).keys.filter { $0 != creatorId }
-        )
-
-        guard otherAcceptedParticipants.isEmpty else {
-            return false
-        }
-
-        return true
+        return callState.call.session?.shouldAbortOnCreatorRejection(
+            creatorId: creatorId,
+            currentUserId: streamVideo?.user.id
+        ) ?? true
     }
 
     private func otherParticipantsRejected(
@@ -221,5 +216,29 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
         }
 
         return true
+    }
+}
+
+public extension CallSessionResponse {
+
+    /// Returns whether a creator rejection should abort a pending answer
+    /// for the local user (abort unless another invitee already accepted).
+    ///
+    /// When `currentUserId` is `nil`, any acceptance by a non-creator
+    /// (including the local user's own acceptance) counts as another
+    /// invitee and prevents aborting.
+    ///
+    /// - Parameters:
+    ///   - creatorId: The user ID of the call creator.
+    ///   - currentUserId: The local user ID to exclude from other invitees.
+    /// - Returns: `true` if no other invitee accepted and the answer should
+    ///   abort; `false` otherwise.
+    func shouldAbortOnCreatorRejection(
+        creatorId: String,
+        currentUserId: String?
+    ) -> Bool {
+        !acceptedBy.keys.contains {
+            $0 != creatorId && $0 != currentUserId
+        }
     }
 }

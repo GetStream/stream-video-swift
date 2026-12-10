@@ -899,6 +899,265 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    @MainActor
+    func test_accept_creatorRejectsBeforeAnswerTaskStarts_actionFailsAndBridgeStaysIdle() async throws {
+        let creator = UserResponse.dummy(id: "creator")
+        let (call, callUUID) = await reportIncomingCall(creator: creator)
+        let action = RecordingAnswerCallAction(call: callUUID)
+        let events = Atomic(wrappedValue: [CallKitService.Event]())
+        let observation = subject.eventPipelineSubject
+            .dropFirst()
+            .sink { @Sendable event in
+                events.mutate { $0 + [event] }
+            }
+        defer { observation.cancel() }
+
+        // Synchronously deliver rejection before the main-actor answer task runs.
+        subject.provider(callProvider, perform: action)
+        subject.callRejected(makeCreatorRejectedEvent(creator: creator))
+        await Task.yield()
+
+        XCTAssertEqual(action.failCount, 1)
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(call.timesCalled(.join), 0)
+        XCTAssertEqual(subject.callCount, 0)
+        XCTAssertEqual(subject.callId, "")
+        let recordedEvents = events.wrappedValue
+        XCTAssertEqual(recordedEvents.count, 1)
+        if case .idle = recordedEvents.first {} else {
+            XCTFail("Expected only .idle event, got \(recordedEvents).")
+        }
+        XCTAssertFalse(hasReportedCallEnded)
+    }
+
+    @MainActor
+    func test_accept_creatorRejectsWhileAccepting_callIsNotJoinedAndActionFails() async throws {
+        let creator = UserResponse.dummy(id: "creator")
+        let (call, callUUID) = await reportIncomingCall(creator: creator)
+        let action = RecordingAnswerCallAction(call: callUUID)
+        let (acceptGate, acceptContinuation) = AsyncStream<Void>.makeStream()
+        defer { acceptContinuation.finish() }
+        let acceptStarted = expectation(description: "Accept started")
+        let acceptFinished = expectation(description: "Accept finished")
+        call.onAccept = {
+            acceptStarted.fulfill()
+            for await _ in acceptGate {}
+            acceptFinished.fulfill()
+        }
+
+        subject.provider(callProvider, perform: action)
+        await safeFulfillment(of: [acceptStarted], timeout: defaultTimeout)
+
+        subject.callRejected(makeCreatorRejectedEvent(creator: creator))
+
+        await fulfillment { self.subject.callCount == 0 }
+        XCTAssertEqual(action.failCount, 1)
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(subject.callId, "")
+        XCTAssertEqual(call.timesCalled(.leave), 1)
+        await fulfillment {
+            if case .idle = self.subject.eventPipelineSubject.value { return true }
+            return false
+        }
+
+        acceptContinuation.finish()
+        await safeFulfillment(of: [acceptFinished], timeout: defaultTimeout)
+        await Task.yield()
+
+        XCTAssertEqual(call.timesCalled(.join), 0)
+        XCTAssertEqual(action.failCount, 1)
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertFalse(hasReportedCallEnded)
+    }
+
+    @MainActor
+    func test_accept_creatorRejectsWhileJoining_callIsLeftAndActionFails() async throws {
+        let creator = UserResponse.dummy(id: "creator")
+        let (call, callUUID) = await reportIncomingCall(creator: creator)
+        let action = RecordingAnswerCallAction(call: callUUID)
+        let joinFinished = expectation(description: "Join finished")
+        call.waitForJoinToResume = true
+        call.onJoinFinished = { joinFinished.fulfill() }
+        defer { call.resumeJoin() }
+
+        subject.provider(callProvider, perform: action)
+        await fulfillment { call.timesCalled(.join) == 1 }
+
+        // Local user's own accept must not block creator-cancel abort.
+        subject.callRejected(
+            makeCreatorRejectedEvent(creator: creator, acceptedBy: [user.id: Date()])
+        )
+
+        await fulfillment { self.subject.callCount == 0 }
+        XCTAssertEqual(call.timesCalled(.leave), 1)
+        XCTAssertEqual(action.failCount, 1)
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(subject.callId, "")
+        await fulfillment {
+            if case .idle = self.subject.eventPipelineSubject.value { return true }
+            return false
+        }
+
+        if case let .callKit(completion) = call.state.joinSource {
+            completion.complete()
+        }
+        call.resumeJoin()
+        await safeFulfillment(of: [joinFinished], timeout: defaultTimeout)
+        await Task.yield()
+
+        XCTAssertFalse(action.fulfillWasCalled)
+        XCTAssertEqual(action.failCount, 1)
+        XCTAssertEqual(call.timesCalled(.leave), 1)
+        if case .idle = subject.eventPipelineSubject.value {} else {
+            XCTFail("Expected eventPipelineSubject to stay idle.")
+        }
+        XCTAssertFalse(hasReportedCallEnded)
+    }
+
+    @MainActor
+    func test_accept_creatorRejectsAfterActionWasFulfilled_callIsReportedEndedToCallKit() async throws {
+        let creator = UserResponse.dummy(id: "creator")
+        let (call, callUUID) = await reportIncomingCall(creator: creator)
+        let action = RecordingAnswerCallAction(call: callUUID)
+        let joinFinished = expectation(description: "Join finished")
+        call.waitForJoinToResume = true
+        call.onJoinFinished = { joinFinished.fulfill() }
+        defer { call.resumeJoin() }
+
+        subject.provider(callProvider, perform: action)
+        await fulfillment { call.timesCalled(.join) == 1 }
+
+        guard case let .callKit(completion) = try XCTUnwrap(call.state.joinSource) else {
+            return XCTFail("Expected the joinSource to be set to .callKit.")
+        }
+        completion.complete()
+        await fulfillment { action.fulfillWasCalled }
+
+        subject.callRejected(makeCreatorRejectedEvent(creator: creator))
+
+        await fulfillment { self.subject.callCount == 0 }
+        XCTAssertFalse(action.failWasCalled)
+        XCTAssertEqual(call.timesCalled(.leave), 1)
+        XCTAssertEqual(subject.callId, "")
+        XCTAssertTrue(
+            callProvider.invocations.contains {
+                if case let .reportCall(uuid, _, reason) = $0 {
+                    return uuid == action.callUUID && reason == .declinedElsewhere
+                }
+                return false
+            }
+        )
+
+        call.resumeJoin()
+        await safeFulfillment(of: [joinFinished], timeout: defaultTimeout)
+        await Task.yield()
+        if case .idle = subject.eventPipelineSubject.value {} else {
+            XCTFail("Expected eventPipelineSubject to stay idle.")
+        }
+    }
+
+    @MainActor
+    func test_accept_creatorRejectsRightBeforeJoinReturns_leavesCompletedJoinAndResetsBridge() async throws {
+        let creator = UserResponse.dummy(id: "creator")
+        let (call, callUUID) = await reportIncomingCall(creator: creator)
+        let action = RecordingAnswerCallAction(call: callUUID)
+        let joinFinished = expectation(description: "Join finished")
+        call.waitForJoinToResume = true
+        call.onJoinFinished = { joinFinished.fulfill() }
+
+        subject.provider(callProvider, perform: action)
+        await fulfillment { call.timesCalled(.join) == 1 }
+
+        let eventsAfterJoinStart = Atomic(wrappedValue: [CallKitService.Event]())
+        let observation = subject.eventPipelineSubject
+            .dropFirst()
+            .sink { @Sendable event in
+                eventsAfterJoinStart.mutate { $0 + [event] }
+            }
+        defer { observation.cancel() }
+
+        // Fire creator rejection inside onJoinResumed so MockCall.join returns
+        // without throwing CancellationError, exercising the post-join guard.
+        call.onJoinResumed = { [weak self] _ in
+            guard let self else { return }
+            subject.callRejected(makeCreatorRejectedEvent(creator: creator))
+        }
+
+        call.resumeJoin()
+        await safeFulfillment(of: [joinFinished], timeout: defaultTimeout)
+        await Task.yield()
+
+        XCTAssertEqual(call.timesCalled(.leave), 1)
+        XCTAssertEqual(
+            call.recordedInputPayload(String.self, for: .leave),
+            [StreamRejectionReasonProvider.HandledCallReason.creatorRejected.rawValue]
+        )
+        XCTAssertEqual(subject.callCount, 0)
+        XCTAssertEqual(action.failCount, 1)
+        XCTAssertFalse(action.fulfillWasCalled)
+        let recordedEvents = eventsAfterJoinStart.wrappedValue
+        XCTAssertEqual(recordedEvents.count, 1)
+        if case .idle = recordedEvents.first {} else {
+            XCTFail("Expected a single .idle event, got \(recordedEvents).")
+        }
+    }
+
+    @MainActor
+    func test_accept_creatorRejectsWhileJoiningAfterAnotherInviteeAccepted_joinContinues() async throws {
+        let creator = UserResponse.dummy(id: "creator")
+        let (call, callUUID) = await reportIncomingCall(creator: creator)
+        let action = RecordingAnswerCallAction(call: callUUID)
+        call.waitForJoinToResume = true
+        defer { call.resumeJoin() }
+
+        subject.provider(callProvider, perform: action)
+        await fulfillment { call.timesCalled(.join) == 1 }
+
+        subject.callRejected(
+            makeCreatorRejectedEvent(
+                creator: creator,
+                acceptedBy: ["other-invitee": Date(), user.id: Date()]
+            )
+        )
+
+        XCTAssertEqual(subject.callCount, 1)
+        XCTAssertEqual(call.timesCalled(.leave), 0)
+        XCTAssertFalse(action.failWasCalled)
+
+        guard case let .callKit(completion) = try XCTUnwrap(call.state.joinSource) else {
+            return XCTFail("Expected the joinSource to be set to .callKit.")
+        }
+        completion.complete()
+        call.resumeJoin()
+
+        await fulfillment {
+            if case .joined = self.subject.eventPipelineSubject.value { return true }
+            return false
+        }
+        XCTAssertTrue(action.fulfillWasCalled)
+        XCTAssertFalse(action.failWasCalled)
+        XCTAssertEqual(call.timesCalled(.leave), 0)
+    }
+
+    @MainActor
+    func test_callRejected_byCreatorAfterJoined_callIsNotEnded() async throws {
+        let creator = UserResponse.dummy(id: "creator")
+        let (call, callUUID) = await reportIncomingCall(creator: creator)
+        subject.provider(callProvider, perform: CXAnswerCallAction(call: callUUID))
+        await fulfillment {
+            if case .joined = self.subject.eventPipelineSubject.value { return true }
+            return false
+        }
+        callProvider.reset()
+
+        subject.callRejected(makeCreatorRejectedEvent(creator: creator))
+
+        XCTAssertEqual(subject.callCount, 1)
+        XCTAssertEqual(subject.callId, callId)
+        XCTAssertEqual(call.timesCalled(.leave), 0)
+        XCTAssertTrue(callProvider.invocations.isEmpty)
+    }
+
     // MARK: - timedOutPerforming
 
     @MainActor
@@ -2043,6 +2302,38 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(action.failWasCalled, file: file, line: line)
     }
 
+    /// Reports an incoming call with a fixed creator and waits for initial GET.
+    @MainActor
+    private func reportIncomingCall(
+        creator: UserResponse
+    ) async -> (call: MockCall, callUUID: UUID) {
+        let callUUID = UUID()
+        uuidFactory.getResult = callUUID
+        let call = stubCall(
+            response: .dummy(
+                call: .dummy(
+                    cid: cid,
+                    createdBy: creator,
+                    id: callId,
+                    settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000)),
+                    type: .default
+                )
+            )
+        )
+        subject.streamVideo = mockedStreamVideo
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+
+        await waitExpectation(timeout: 1)
+        uuidFactory.getResult = nil
+        return (call, callUUID)
+    }
+
     /// Reports an incoming call and answers it, returning the stubbed call so
     /// tests can assert on the recorded join inputs.
     @MainActor
@@ -2069,6 +2360,33 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         await fulfillment { call.recordedJoinInterceptors.count == 1 }
 
         return call
+    }
+
+    private func makeCreatorRejectedEvent(
+        creator: UserResponse,
+        acceptedBy: [String: Date] = [:]
+    ) -> CallRejectedEvent {
+        .dummy(
+            call: .dummy(
+                cid: cid,
+                createdBy: creator,
+                id: callId,
+                session: .dummy(
+                    acceptedBy: acceptedBy,
+                    rejectedBy: [creator.id: Date()]
+                ),
+                type: .default
+            ),
+            callCid: cid,
+            user: creator
+        )
+    }
+
+    private var hasReportedCallEnded: Bool {
+        callProvider.invocations.contains {
+            if case .reportCall = $0 { return true }
+            return false
+        }
     }
 
     private func makeGetCallResponse(acceptedBy: [String: Date]) -> GetCallResponse {
@@ -2143,6 +2461,7 @@ private final class RecordingIncomingCallService: CallKitService, @unchecked Sen
 private final class RecordingAnswerCallAction: CXAnswerCallAction, @unchecked Sendable {
     private(set) var fulfillWasCalled = false
     private(set) var failWasCalled = false
+    private(set) var failCount = 0
 
     override func fulfill() {
         fulfillWasCalled = true
@@ -2151,6 +2470,7 @@ private final class RecordingAnswerCallAction: CXAnswerCallAction, @unchecked Se
 
     override func fail() {
         failWasCalled = true
+        failCount += 1
         super.fail()
     }
 }

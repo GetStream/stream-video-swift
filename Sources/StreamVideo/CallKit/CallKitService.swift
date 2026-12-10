@@ -31,6 +31,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         var callUUID: UUID
         var createdBy: User?
         var hasBeenAnswered: Bool = false
+        var failPendingAnswer: (@Sendable () -> Void)?
         var ringingTimedOut: Bool = false
         var isEndedElsewhere: Bool = false
         var leaveReason: String?
@@ -381,10 +382,12 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     /// Handle a rejection from the same user or the call creator elsewhere.
     open func callRejected(_ response: CallRejectedEvent) {
-        guard
-            let newCallEntry = callEntry(for: response.callCid),
-            newCallEntry.callUUID != active // Ensure that the new call isn't the currently active one.
-        else {
+        guard let newCallEntry = callEntry(for: response.callCid) else {
+            return
+        }
+
+        if newCallEntry.callUUID == active {
+            abortPendingAnswerIfNeeded(for: newCallEntry, response: response)
             return
         }
 
@@ -554,8 +557,6 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        active = action.callUUID
-        callToJoinEntry.hasBeenAnswered = true
         callToJoinEntry.call.didPerform(.performAnswerCall)
 
         // Guards the answer action so it is completed exactly once across the
@@ -579,6 +580,19 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             return true
         }
 
+        storageAccessQueue.sync {
+            active = action.callUUID
+            callToJoinEntry.hasBeenAnswered = true
+            callToJoinEntry.failPendingAnswer = { [weak self] in
+                guard !completeActionOnce({ action.fail() }) else { return }
+                self?.callProvider.reportCall(
+                    with: action.callUUID,
+                    endedAt: nil,
+                    reason: .declinedElsewhere
+                )
+            }
+        }
+
         Task(disposableBag: disposableBag) { @MainActor [weak self] in
             guard let self else {
                 return
@@ -590,6 +604,10 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
             var isJoining = false
             do {
+                guard callEntry(for: action.callUUID) === callToJoinEntry else {
+                    completeActionOnce { action.fail() }
+                    return
+                }
                 // Mark the CallKit accept before the async join work starts so
                 // the UI can keep the call in a transitional state while the
                 // app is waking up.
@@ -627,10 +645,24 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                     policy: .peerConnectionReadinessAware,
                     joinInterceptor: callJoinInterceptor
                 )
+                let stillActive: Bool = storageAccessQueue.sync {
+                    guard _storage[action.callUUID] === callToJoinEntry else {
+                        return false
+                    }
+                    callToJoinEntry.failPendingAnswer = nil
+                    return true
+                }
+                guard stillActive else { return }
                 // Once the call is joined, the regular call state can take
                 // over and the temporary CallKit bridge can stand down.
                 eventPipelineSubject.send(.joined)
             } catch {
+                let wasAborted: Bool = storageAccessQueue.sync {
+                    let aborted = callToJoinEntry.failPendingAnswer == nil
+                    callToJoinEntry.failPendingAnswer = nil
+                    return aborted
+                }
+                guard !wasAborted else { return }
                 // On the common path the join fails before the joinSource
                 // hook fulfilled the action, so failing the action is enough
                 // to tear down the system UI and reporting the call ended
@@ -933,6 +965,49 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             "\(type(of: self)) is now subscribed to CallEvent updates.",
             subsystems: .callKit
         )
+    }
+
+    private func abortPendingAnswerIfNeeded(
+        for entry: CallEntry,
+        response: CallRejectedEvent
+    ) {
+        let isCreatorRejection = response.user.id == entry.createdBy?.id
+            || response.user.id == response.call.createdBy.id
+        guard isCreatorRejection else { return }
+
+        let shouldAbort = response.call.session?.shouldAbortOnCreatorRejection(
+            creatorId: response.user.id,
+            currentUserId: streamVideo?.user.id
+        ) ?? true
+        guard shouldAbort else { return }
+
+        let failPendingAnswer: (@Sendable () -> Void)? = storageAccessQueue.sync {
+            guard
+                _storage[entry.callUUID] === entry,
+                let fail = entry.failPendingAnswer
+            else {
+                return nil
+            }
+            entry.failPendingAnswer = nil
+            _storage[entry.callUUID] = nil
+            if active == entry.callUUID {
+                active = nil
+            }
+            return fail
+        }
+
+        guard let failPendingAnswer else { return }
+        log.debug(
+            "Call rejected by creator while answering callId:\(entry.call.callId) callType:\(entry.call.callType).",
+            subsystems: .callKit
+        )
+        failPendingAnswer()
+        entry.call.leave(
+            initiator: .remoteEvent,
+            reason: StreamRejectionReasonProvider.HandledCallReason.creatorRejected.rawValue
+        )
+        callCache.remove(for: entry.call.cId)
+        eventPipelineSubject.send(.idle)
     }
 
     private func endCall(

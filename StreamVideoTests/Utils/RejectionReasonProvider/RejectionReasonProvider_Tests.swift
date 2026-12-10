@@ -247,4 +247,33 @@ final class StreamRejectionReasonProviderTests: XCTestCase, @unchecked Sendable 
             StreamRejectionReasonProvider.HandledCallReason.allOtherParticipantsRejected.rawValue
         )
     }
+
+    func test_shouldAbortOnCreatorRejection_onlyCurrentUserAccepted_returnsTrue() {
+        let session = CallSessionResponse.dummy(
+            acceptedBy: [mockStreamVideo.user.id: Date()]
+        )
+
+        XCTAssertTrue(
+            session.shouldAbortOnCreatorRejection(
+                creatorId: "creator",
+                currentUserId: mockStreamVideo.user.id
+            )
+        )
+    }
+
+    func test_shouldAbortOnCreatorRejection_anotherInviteeAccepted_returnsFalse() {
+        let session = CallSessionResponse.dummy(
+            acceptedBy: [
+                mockStreamVideo.user.id: Date(),
+                "other-invitee": Date()
+            ]
+        )
+
+        XCTAssertFalse(
+            session.shouldAbortOnCreatorRejection(
+                creatorId: "creator",
+                currentUserId: mockStreamVideo.user.id
+            )
+        )
+    }
 }

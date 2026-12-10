@@ -225,6 +225,7 @@ open class CallViewModel: ObservableObject {
     private var lastScreenSharingParticipant: CallParticipant?
 
     private var lastLayoutChange = Date()
+    private var acceptCallTask: Task<Void, Never>?
     private var enteringCallTask: Task<Void, Never>?
     private var pendingCall: Call?
     private var participantsSortComparators = defaultSortPreset
@@ -292,7 +293,7 @@ open class CallViewModel: ObservableObject {
     private lazy var ringingFlowRecoveryAdapter: RingingFlowRecoveryAdapter = .init(
         streamVideo,
         onAccepted: { [weak self] in self?.handleAcceptedEvent($0) },
-        onRejected: { [weak self] in self?.handleRejectedEvent($0) },
+        onRejected: { [weak self] in self?.handleRejectedEvent($0, callResponse: nil) },
         onEnded: { [weak self] in self?.handleEndedEvent($0) }
     )
 
@@ -714,12 +715,15 @@ open class CallViewModel: ObservableObject {
         callId: String,
         customData: [String: RawJSON]? = nil
     ) {
-        Task(disposableBag: disposableBag, priority: .userInitiated) { [weak self] in
+        acceptCallTask?.cancel()
+        let call = streamVideo.call(callType: callType, callId: callId)
+        hasAcceptedCall = true
+        pendingCall = call
+        acceptCallTask = Task(disposableBag: disposableBag, priority: .userInitiated) { [weak self] in
             guard let self else { return }
-            let call = streamVideo.call(callType: callType, callId: callId)
             do {
-                hasAcceptedCall = true
                 try await call.accept()
+                try Task.checkCancellation()
 
                 // Mirror `joinCall` so the incoming UI is dismissed before
                 // `enterCall` finishes the async join flow.
@@ -734,7 +738,9 @@ open class CallViewModel: ObservableObject {
                     policy: .peerConnectionReadinessAware
                 )
             } catch {
+                guard !Task.isCancelled, pendingCall === call else { return }
                 hasAcceptedCall = false
+                pendingCall = nil
                 self.error = error
                 setCallingState(.idle)
                 self.call = nil
@@ -928,6 +934,8 @@ open class CallViewModel: ObservableObject {
     ) {
         log.debug("Leaving call")
         let callToLeave = pendingCall ?? call
+        acceptCallTask?.cancel()
+        acceptCallTask = nil
         enteringCallTask?.cancel()
         enteringCallTask = nil
         participantUpdates?.cancel()
@@ -1211,7 +1219,9 @@ open class CallViewModel: ObservableObject {
                     case .accepted:
                         handleAcceptedEvent(callEvent)
                     case .rejected:
-                        handleRejectedEvent(callEvent)
+                        if case let .typeCallRejectedEvent(rejectedEvent) = event {
+                            handleRejectedEvent(callEvent, callResponse: rejectedEvent.call)
+                        }
                     case .ended:
                         handleEndedEvent(callEvent)
                     case let .userBlocked(callEventInfo):
@@ -1276,7 +1286,10 @@ open class CallViewModel: ObservableObject {
         }
     }
 
-    private func handleRejectedEvent(_ callEvent: CallEvent) {
+    private func handleRejectedEvent(
+        _ callEvent: CallEvent,
+        callResponse: CallResponse?
+    ) {
         guard case let .rejected(event) = callEvent else {
             return
         }
@@ -1292,7 +1305,40 @@ open class CallViewModel: ObservableObject {
                 return
             }
 
+            if hasAcceptedCall, isCallCreatorRejection {
+                let session = callResponse?.session ?? pendingCall?.state.session
+                guard session?.shouldAbortOnCreatorRejection(
+                    creatorId: incomingCall.caller.id,
+                    currentUserId: streamVideo.user.id
+                ) ?? true else {
+                    return
+                }
+                leaveCall(reason: "call.rejected", initiator: .remoteEvent)
+                return
+            }
+
             setActiveCall(call)
+        case .joining:
+            // Only tear down an in-app accept; CallKit owns its own answer.
+            guard
+                hasAcceptedCall,
+                let joiningCall = pendingCall,
+                joiningCall.cId == event.callCid,
+                let creatorId = callResponse?.createdBy.id ?? joiningCall.state.createdBy?.id,
+                event.user?.id == creatorId
+            else {
+                return
+            }
+
+            let session = callResponse?.session ?? joiningCall.state.session
+            guard session?.shouldAbortOnCreatorRejection(
+                creatorId: creatorId,
+                currentUserId: streamVideo.user.id
+            ) ?? true else {
+                return
+            }
+
+            leaveCall(reason: "call.rejected", initiator: .remoteEvent)
         case .outgoing where call?.cId == event.callCid:
             guard let outgoingCall = call else {
                 return

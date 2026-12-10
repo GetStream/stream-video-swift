@@ -1216,6 +1216,163 @@ final class CallViewModel_Tests: XCTestCase, @unchecked Sendable {
         await assertCallingState(.idle)
     }
 
+    func test_incomingCall_creatorRejectsWhileAccepting_doesNotJoinAndReturnsToIdle() async throws {
+        await prepareIncomingCallScenario()
+        let (acceptGate, acceptContinuation) = AsyncStream<Void>.makeStream()
+        defer { acceptContinuation.finish() }
+        let acceptStarted = expectation(description: "Accept started")
+        let acceptFinished = expectation(description: "Accept finished")
+        mockCall.onAccept = {
+            acceptStarted.fulfill()
+            for await _ in acceptGate {}
+            acceptFinished.fulfill()
+        }
+
+        subject.acceptCall(callType: callType, callId: callId)
+        await fulfillment(of: [acceptStarted], timeout: defaultTimeout)
+
+        processCreatorRejectedEvent()
+
+        await assertCallingState(.idle)
+        XCTAssertEqual(mockCall.timesCalled(.leave), 1)
+
+        acceptContinuation.finish()
+        await fulfillment(of: [acceptFinished], timeout: defaultTimeout)
+        await flushMainQueue()
+
+        XCTAssertEqual(mockCall.timesCalled(.join), 0)
+        XCTAssertEqual(subject.callingState, .idle)
+        XCTAssertNil(subject.call)
+    }
+
+    func test_incomingCall_creatorRejectsWhileAcceptingAfterAnotherInviteeAccepted_joinContinues() async throws {
+        await prepareIncomingCallScenario()
+        let (acceptGate, acceptContinuation) = AsyncStream<Void>.makeStream()
+        defer { acceptContinuation.finish() }
+        let acceptStarted = expectation(description: "Accept started")
+        mockCall.onAccept = {
+            acceptStarted.fulfill()
+            for await _ in acceptGate {}
+        }
+
+        subject.acceptCall(callType: callType, callId: callId)
+        await fulfillment(of: [acceptStarted], timeout: defaultTimeout)
+
+        processCreatorRejectedEvent(acceptedBy: [thirdUser.id: Date()])
+        await flushMainQueue()
+
+        XCTAssertEqual(mockCall.timesCalled(.leave), 0)
+
+        acceptContinuation.finish()
+        await assertCallingState(.inCall)
+        XCTAssertEqual(mockCall.timesCalled(.join), 1)
+        XCTAssertEqual(mockCall.timesCalled(.leave), 0)
+    }
+
+    func test_incomingCall_secondAcceptOfSameCallCancelsStaleAccept() async throws {
+        await prepareIncomingCallScenario()
+        let (firstGate, firstContinuation) = AsyncStream<Void>.makeStream()
+        let (secondGate, secondContinuation) = AsyncStream<Void>.makeStream()
+        defer {
+            firstContinuation.finish()
+            secondContinuation.finish()
+        }
+        let firstStarted = expectation(description: "First accept started")
+        let firstFinished = expectation(description: "First accept finished")
+        let secondStarted = expectation(description: "Second accept started")
+        mockCall.onAccept = {
+            firstStarted.fulfill()
+            for await _ in firstGate {}
+            firstFinished.fulfill()
+        }
+
+        subject.acceptCall(callType: callType, callId: callId)
+        await fulfillment(of: [firstStarted], timeout: defaultTimeout)
+
+        mockCall.onAccept = {
+            secondStarted.fulfill()
+            for await _ in secondGate {}
+        }
+        subject.acceptCall(callType: callType, callId: callId)
+        await fulfillment(of: [secondStarted], timeout: defaultTimeout)
+
+        // Unblock the stale first accept; it must not join while the second
+        // accept is still in flight on the same cached Call instance.
+        firstContinuation.finish()
+        await fulfillment(of: [firstFinished], timeout: defaultTimeout)
+        await flushMainQueue()
+        XCTAssertEqual(mockCall.timesCalled(.join), 0)
+
+        secondContinuation.finish()
+        await assertCallingState(.inCall)
+        XCTAssertEqual(mockCall.timesCalled(.join), 1)
+    }
+
+    func test_incomingCall_creatorRejectsWhileJoining_leavesCallAndReturnsToIdle() async throws {
+        await prepareIncomingCallScenario()
+        mockCall.waitForJoinToResume = true
+        let joinFinished = expectation(description: "Join finished")
+        mockCall.onJoinFinished = { joinFinished.fulfill() }
+        defer { mockCall.resumeJoin() }
+
+        subject.acceptCall(callType: callType, callId: callId)
+        await assertCallingState(.joining)
+        await fulfilmentInMainActor { self.mockCall.timesCalled(.join) == 1 }
+
+        processCreatorRejectedEvent(acceptedBy: [firstUser.id: Date()])
+
+        await assertCallingState(.idle)
+        XCTAssertEqual(mockCall.timesCalled(.leave), 1)
+        XCTAssertNil(subject.call)
+
+        mockCall.resumeJoin()
+        await fulfillment(of: [joinFinished], timeout: defaultTimeout)
+        await flushMainQueue()
+
+        XCTAssertEqual(subject.callingState, .idle)
+        XCTAssertNil(subject.call)
+    }
+
+    func test_incomingCall_creatorRejectsWhileJoiningAfterAnotherInviteeAccepted_joinContinues() async throws {
+        await prepareIncomingCallScenario()
+        mockCall.waitForJoinToResume = true
+        defer { mockCall.resumeJoin() }
+
+        subject.acceptCall(callType: callType, callId: callId)
+        await assertCallingState(.joining)
+        await fulfilmentInMainActor { self.mockCall.timesCalled(.join) == 1 }
+
+        processCreatorRejectedEvent(
+            acceptedBy: [thirdUser.id: Date(), firstUser.id: Date()]
+        )
+        await flushMainQueue()
+
+        XCTAssertEqual(subject.callingState, .joining)
+        XCTAssertEqual(mockCall.timesCalled(.leave), 0)
+
+        mockCall.resumeJoin()
+        await assertCallingState(.inCall)
+        XCTAssertEqual(mockCall.timesCalled(.leave), 0)
+    }
+
+    func test_callKitJoin_creatorRejectsWhileJoining_callViewModelDoesNotLeaveCall() async throws {
+        let callKitService = MockCallKitService()
+        InjectedValues[\.callKitService] = callKitService
+        callKitService.send(.joining(mockCall))
+        subject = .init()
+        await assertCallingState(.joining)
+
+        processCreatorRejectedEvent()
+        await flushMainQueue()
+
+        XCTAssertEqual(subject.callingState, .joining)
+        XCTAssertEqual(mockCall.timesCalled(.leave), 0)
+
+        callKitService.send(.idle)
+        await assertCallingState(.idle)
+        await fulfilmentInMainActor { self.subject.call == nil }
+    }
+
     // MARK: - Join
 
     func test_joinCall_success() async throws {
@@ -2101,6 +2258,37 @@ final class CallViewModel_Tests: XCTestCase, @unchecked Sendable {
                 )
             )
         )
+    }
+
+    private func processCreatorRejectedEvent(
+        acceptedBy: [String: Date] = [:]
+    ) {
+        streamVideo.process(
+            .coordinatorEvent(
+                .typeCallRejectedEvent(
+                    .dummy(
+                        call: .dummy(
+                            cid: cId,
+                            createdBy: secondUser.user.toUserResponse(),
+                            id: callId,
+                            session: .dummy(
+                                acceptedBy: acceptedBy,
+                                rejectedBy: [secondUser.userId: Date()]
+                            ),
+                            type: callType
+                        ),
+                        callCid: cId,
+                        user: secondUser.user.toUserResponse()
+                    )
+                )
+            )
+        )
+    }
+
+    private func flushMainQueue() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
     }
 
     private func processRejectedEvent() {
