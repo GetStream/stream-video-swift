@@ -774,8 +774,10 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         )
     }
 
-    func test_publish_captureSessionKeptAfterReconnectionInBackground_muteIsSentOnce() async throws {
+    func test_publish_captureSessionKeptAfterReconnectionInBackground_muteAdapterIsActivatedOnce() async throws {
         let survivingCapturer = simulateRejoinInBackground()
+        // Only the live-session guard may stop `publish()` from capturing.
+        mockCaptureDeviceProvider.stubbedFunction[.deviceForAVPosition] = MockCaptureDevice()
         mockPeerConnection.stub(
             for: .addTransceiver,
             with: try makeTransceiver(of: .video, videoOptions: publishOptions[0])
