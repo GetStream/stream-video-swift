@@ -799,6 +799,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         case error
         case disconnected
         case rejoinAttemptLimitExceeded = "rejoin_attempt_limit_exceeded"
+        case appTerminated = "app_terminated"
     }
 
     /// Starts noise cancellation asynchronously.

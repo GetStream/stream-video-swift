@@ -97,6 +97,9 @@ Do not add stress runs, load, or ordering experiments without user approval.
   Do not expose private methods for tests.
 - Use `Type_Tests.swift` and `test_scenario_action_result()` names.
   Do not add an underscore before `()`.
+- Unwrap an implicitly unwrapped `subject` before you read a property named
+  `publisher`. Otherwise Swift picks Combine's `Optional.publisher`, which emits
+  once on subscribe.
 - Centralize setup reused across test functions or test cases in existing fixtures
   or small named helpers. Keep scenario-specific inputs and assertions visible.
   Keep test bodies short and readable. Split unrelated scenarios into separate tests.
