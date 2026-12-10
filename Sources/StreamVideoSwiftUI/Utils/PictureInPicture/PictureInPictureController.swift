@@ -205,16 +205,24 @@ final class PictureInPictureController: @unchecked Sendable {
     }
 
     /// Whether the controller already shows the same objects as `source`.
-    /// It compares the live content source, so a freed object that shares an
-    /// address with a new one cannot match by mistake.
     private func isShowing(_ source: AVPictureInPictureController.ContentSource) -> Bool {
-        guard let live = pictureInPictureController?.contentSource else { return false }
-        if let playerLayer = source.playerLayer {
+        Self.isSame(live: pictureInPictureController?.contentSource, new: source)
+    }
+
+    /// Whether `live` holds the same objects as `new`. It compares the
+    /// objects, so a freed object that shares an address with a new one
+    /// cannot match by mistake.
+    static func isSame(
+        live: AVPictureInPictureController.ContentSource?,
+        new: AVPictureInPictureController.ContentSource
+    ) -> Bool {
+        guard let live else { return false }
+        if let playerLayer = new.playerLayer {
             return live.playerLayer === playerLayer
         }
         return live.playerLayer == nil
-            && live.activeVideoCallSourceView === source.activeVideoCallSourceView
-            && live.activeVideoCallContentViewController === source.activeVideoCallContentViewController
+            && live.activeVideoCallSourceView === new.activeVideoCallSourceView
+            && live.activeVideoCallContentViewController === new.activeVideoCallContentViewController
     }
 
     /// Updates the content view controller when the view factory changes.
