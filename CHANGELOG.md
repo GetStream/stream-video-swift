@@ -4,11 +4,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 # Upcoming
 
+### ✅ Added
+- Add `LivestreamPlayer.JoinPolicy.live`, which joins when the livestream goes live and again after each restart, and `onDismiss` to close the player screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
+
 ### 🐞 Fixed
+- Keep the content of `onReceive` with an optional publisher when the publisher appears or goes. Before, SwiftUI rebuilt the content, for example the call screen under `onCallEnded`. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 - Publishing simulcast video no longer fails when the SFU rejects layers with duplicate quality. [#1496](https://github.com/GetStream/stream-video-swift/pull/1496)
 - Remote video is requested in pixels instead of points, so the SFU sends sharper video. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)
 
 ### 🔄 Changed
+- `LivestreamPlayer` no longer shows its controls on the error view. Give the viewer your own way to leave the screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 # [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
 _December 09, 2026_

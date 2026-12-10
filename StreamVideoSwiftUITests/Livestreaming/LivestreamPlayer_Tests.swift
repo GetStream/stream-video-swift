@@ -73,6 +73,260 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(call.leaveInitiators, [.user])
     }
 
+    // MARK: - Join policy
+
+    @MainActor
+    func test_livestreamPlayer_none_appears_doesNotGetOrJoinTheCall() async {
+        let call = makeLiveCall(backstage: false)
+        let lifecycle = Lifecycle()
+
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .none), lifecycle)
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { lifecycle.appeared }
+
+        XCTAssertEqual(call.timesCalled(.get), 0)
+        XCTAssertEqual(call.timesCalled(.join), 0)
+    }
+
+    // MARK: - Join policy live
+
+    @MainActor
+    func test_livestreamPlayer_live_appearsInBackstage_getsTheCallAndWaitsWithoutJoining() async {
+        let call = makeLiveCall(backstage: true)
+        let session = makeLiveSession(call)
+
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+
+        await fulfilmentInMainActor { session.livestreamState == .backstage }
+        XCTAssertEqual(call.timesCalled(.get), 1)
+        XCTAssertEqual(call.timesCalled(.join), 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_appearsWhileLive_joinsOnceWithAudioAndVideoOff() async {
+        let call = makeLiveCall(backstage: false)
+        let session = makeLiveSession(call)
+
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+
+        await fulfilmentInMainActor { session.livestreamState == .live }
+        XCTAssertEqual(call.timesCalled(.get), 1)
+        XCTAssertEqual(call.timesCalled(.join), 1)
+        guard case let .join(_, _, _, _, callSettings, _)? = call.stubbedFunctionInput[.join]?.first else {
+            return XCTFail("Missing join input.")
+        }
+        XCTAssertEqual(callSettings?.audioOn, false)
+        XCTAssertEqual(callSettings?.videoOn, false)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_getFails_showsTheErrorAndDoesNotJoin() async {
+        let call = makeLiveCall(backstage: false)
+        call.onGet = { throw ClientError("get failed") }
+        let session = makeLiveSession(call)
+
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+
+        await fulfilmentInMainActor { session.livestreamState == .error }
+        XCTAssertEqual(call.timesCalled(.join), 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_leaveWhileLive_leavesAndCallsOnDismiss() async {
+        let call = makeLiveCall(backstage: false)
+        let session = makeLiveSession(call)
+        var dismissCount = 0
+        let subject = LivestreamPlayer(
+            call: call,
+            joinPolicy: .live,
+            showsLeaveCallButton: true,
+            session: session,
+            onDismiss: { dismissCount += 1 }
+        )
+        let window = host(subject)
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .live }
+
+        subject.didTapLeave()
+
+        XCTAssertEqual(dismissCount, 1)
+        XCTAssertEqual(call.leaveInitiators, [.user])
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_joinFails_showsTheError() async {
+        let call = makeLiveCall(backstage: false)
+        call.stubbedJoinError = ClientError("join failed")
+        let session = makeLiveSession(call)
+
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+
+        await fulfilmentInMainActor { session.livestreamState == .error }
+        XCTAssertEqual(call.timesCalled(.join), 1)
+        XCTAssertFalse(session.isJoined)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_backstageEnds_joinsOnceWithTheHLSOptIn() async {
+        let call = makeLiveCall(backstage: true)
+        let session = makeLiveSession(call)
+        let window = host(
+            LivestreamPlayer(
+                call: call,
+                joinPolicy: .live,
+                enableHLSPlayback: true,
+                session: session
+            )
+        )
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .backstage }
+
+        call.state.backstage = false
+        await fulfilmentInMainActor { session.livestreamState == .live }
+
+        XCTAssertEqual(call.recordedEnableHLSPlayback, [true])
+        call.state.backstage = true
+        await fulfilmentInMainActor { session.livestreamState == .backstage }
+        call.state.backstage = false
+        await fulfilmentInMainActor { session.livestreamState == .live }
+        XCTAssertEqual(call.timesCalled(.join), 1)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_endedWhileWaiting_showsTheEndedState() async {
+        let call = makeLiveCall(backstage: true)
+        let session = makeLiveSession(call)
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .backstage }
+
+        call.state.endedAt = Date()
+
+        await fulfilmentInMainActor { session.livestreamState == .ended }
+        XCTAssertEqual(call.timesCalled(.join), 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_liveEndsThenGoesLive_joinsAFreshCall() async {
+        let adapter = injectPictureInPictureAdapter()
+        let call = makeLiveCall(backstage: false)
+        let fresh = makeLiveCall(backstage: true)
+        mockStreamVideo.stub(for: .call, with: fresh)
+        let session = makeLiveSession(call)
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .live && adapter.call === call }
+
+        call.state.backstage = true
+        call.leave(initiator: .remoteEvent, reason: "call.live_ended")
+
+        await fulfilmentInMainActor {
+            session.call === fresh && session.livestreamState == .backstage
+        }
+        XCTAssertEqual(fresh.timesCalled(.get), 1)
+        XCTAssertEqual(fresh.timesCalled(.join), 0)
+        await fulfilmentInMainActor { adapter.call === fresh }
+
+        fresh.state.backstage = false
+
+        await fulfilmentInMainActor { fresh.timesCalled(.join) == 1 }
+        XCTAssertEqual(call.timesCalled(.join), 1)
+        XCTAssertEqual(session.livestreamState, .live)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_leavesWithoutBackstage_doesNotSwapTheCall() async {
+        let call = makeLiveCall(backstage: false)
+        let session = makeLiveSession(call)
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .live }
+
+        await waitForCallEnded(call) { call.leave(initiator: .sdkError) }
+
+        XCTAssertTrue(session.call === call)
+        XCTAssertEqual(mockStreamVideo.timesCalled(.call), 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_viewerLeaves_doesNotSwapTheCall() async {
+        let call = makeLiveCall(backstage: false)
+        let session = makeLiveSession(call)
+        let subject = LivestreamPlayer(call: call, joinPolicy: .live, session: session)
+        let window = host(subject)
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .live }
+        call.state.backstage = true
+
+        await waitForCallEnded(call) { subject.leaveLivestream() }
+
+        XCTAssertTrue(session.call === call)
+        XCTAssertEqual(mockStreamVideo.timesCalled(.call), 0)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_coordinatorReconnectsWhileWaiting_getsTheCallAgain() async {
+        let call = makeLiveCall(backstage: true)
+        let session = makeLiveSession(call)
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .backstage }
+        mockStreamVideo.state.connection = .disconnected()
+        mockStreamVideo.state.connection = .connected
+
+        await fulfilmentInMainActor { call.timesCalled(.get) == 2 }
+        XCTAssertEqual(call.timesCalled(.join), 0)
+        XCTAssertEqual(session.livestreamState, .backstage)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_reconnectLoadsWhileTheCallGoesLive_joinsOnce() async {
+        let call = makeLiveCall(backstage: true)
+        let session = makeLiveSession(call)
+        let window = host(LivestreamPlayer(call: call, joinPolicy: .live, session: session))
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { session.livestreamState == .backstage }
+        let gate = Gate()
+        call.onGet = { await gate.wait() }
+        mockStreamVideo.state.connection = .disconnected()
+        mockStreamVideo.state.connection = .connected
+        await fulfilmentInMainActor { call.timesCalled(.get) == 2 }
+
+        call.state.backstage = false
+        await fulfilmentInMainActor { session.livestreamState == .live }
+        await gate.open()
+        await wait(for: 0.2)
+
+        XCTAssertEqual(call.timesCalled(.join), 1)
+    }
+
+    @MainActor
+    func test_livestreamPlayer_live_disappearsWhileLoading_doesNotJoinLater() async {
+        let call = makeLiveCall(backstage: false)
+        let gate = Gate()
+        call.onGet = { await gate.wait() }
+        let session = makeLiveSession(call)
+        let lifecycle = Lifecycle()
+        let window = host(
+            LivestreamPlayer(call: call, joinPolicy: .live, session: session),
+            lifecycle
+        )
+        defer { window.isHidden = true }
+        await fulfilmentInMainActor { call.timesCalled(.get) == 1 }
+
+        window.rootViewController = nil
+        await fulfilmentInMainActor { lifecycle.disappeared }
+        await gate.open()
+        await wait(for: 0.2)
+
+        XCTAssertEqual(call.leaveInitiators, [.app])
+        XCTAssertEqual(call.timesCalled(.join), 0)
+    }
+
     // MARK: - Picture in Picture
 
     @MainActor
@@ -438,6 +692,38 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
         return adapter
     }
 
+    /// A call whose `get` and `join` succeed, with the given `backstage`.
+    /// Injects `mockStreamVideo`, which gives the player its fresh call.
+    @MainActor
+    private func makeLiveCall(backstage: Bool) -> MockCall {
+        let call = MockCall()
+        call.stub(for: .get, with: GetCallResponse.dummy())
+        call.stub(for: .join, with: JoinCallResponse.dummy())
+        call.state.backstage = backstage
+        InjectedValues[\.streamVideo] = mockStreamVideo
+        return call
+    }
+
+    @MainActor
+    private func makeLiveSession(_ call: Call) -> LivestreamSession {
+        LivestreamSession(call: call, livestreamState: .joining)
+    }
+
+    /// Runs `leave`, then returns after the call posted its end notification.
+    /// The player observes it before this observer does.
+    @MainActor
+    private func waitForCallEnded(_ call: Call, afterLeaving leave: () -> Void) async {
+        let ended = expectation(description: "Call ended.")
+        let observer = NotificationCenter.default.addObserver(
+            forName: .init(CallNotification.callEnded),
+            object: call,
+            queue: .main
+        ) { _ in ended.fulfill() }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        leave()
+        await fulfillment(of: [ended], timeout: defaultTimeout)
+    }
+
     /// Hosts the view. The outer modifiers mark that the lifecycle callbacks
     /// ran. SwiftUI calls the callbacks of the player first.
     @MainActor
@@ -485,5 +771,22 @@ final class LivestreamPlayer_Tests: StreamVideoTestCase, @unchecked Sendable {
             player: player,
             callController: callController
         )
+    }
+}
+
+/// Suspends `get` until the test opens it.
+private actor Gate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var isOpen = false
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        isOpen = true
+        continuation?.resume()
+        continuation = nil
     }
 }

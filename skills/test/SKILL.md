@@ -56,6 +56,12 @@ The console log can omit XCTest assertion messages. Read them from the result bu
 with `xcrun xcresulttool get test-results tests --path <bundle>.xcresult`.
 Fastlane can skip suites or retry failures. Check actual test execution.
 
+The DemoApp prints SDK logs to the console only when `STREAM_VIDEO_TERMINAL_LOGS=1`.
+Otherwise the console shows only WebRTC logs.
+On a device, launch it with `xcrun devicectl device process launch --console`
+and `--environment-variables '{"STREAM_VIDEO_TERMINAL_LOGS":"1"}'`.
+Collecting the device log archive with `log collect` needs root.
+
 ## Documentation tests
 
 After approval through the [documentation decision](../development/SKILL.md#public-interface-documentation),

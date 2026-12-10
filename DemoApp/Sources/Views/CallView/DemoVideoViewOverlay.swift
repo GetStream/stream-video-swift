@@ -49,7 +49,9 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
         Group {
             if let call = viewModel.call, AppEnvironment.isCallTypeLivestream(call.callType) {
                 ZStack {
-                    if call.state.backstage == true {
+                    // A player that joins by itself can wait or fail before a
+                    // join, so its viewer needs the hang-up button.
+                    if call.state.backstage == true || joinPolicy(for: call) != .none {
                         VStack {
                             viewFactory.makeCallTopView(viewModel: viewModel)
                             Spacer()
@@ -60,9 +62,11 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
                         viewFactory: viewFactory,
                         type: call.callType,
                         id: call.callId,
-                        joinPolicy: .none,
+                        joinPolicy: joinPolicy(for: call),
                         showsLeaveCallButton: true,
-                        onFullScreenStateChange: { [weak viewModel] in viewModel?.hideUIElements = $0 }
+                        enableHLSPlayback: AppEnvironment.hlsPlaybackIntegration == .enabled,
+                        onFullScreenStateChange: { [weak viewModel] in viewModel?.hideUIElements = $0 },
+                        onDismiss: { [weak viewModel] in viewModel?.setActiveCall(nil) }
                     )
                     .enablePictureInPicture(AppEnvironment.pictureInPictureIntegration == .enabled)
                 }
@@ -74,5 +78,17 @@ struct DemoCallContainer<Factory: ViewFactory>: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// `JoinPolicy` is nested in the generic player, so map the setting.
+    private func joinPolicy(for call: Call) -> LivestreamPlayer<Factory>.JoinPolicy {
+        switch AppState.shared.livestreamJoinPolicy(for: call) {
+        case .none:
+            return .none
+        case .auto:
+            return .auto
+        case .live:
+            return .live
+        }
     }
 }

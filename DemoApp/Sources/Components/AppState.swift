@@ -46,6 +46,8 @@ final class AppState: ObservableObject {
     }
 
     @Published var activeAnonymousCallId: String = ""
+    /// The livestream whose player joins, and its join policy.
+    var livestreamPlayerCall: (cId: String, policy: LivestreamPlayer<DefaultViewFactory>.JoinPolicy)?
     @Published var voIPPushToken: String? {
         didSet {
             if voIPPushToken != oldValue {
