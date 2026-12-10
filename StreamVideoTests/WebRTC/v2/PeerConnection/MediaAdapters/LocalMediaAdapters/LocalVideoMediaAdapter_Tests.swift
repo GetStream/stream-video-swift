@@ -33,6 +33,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         audioDeviceModule: .init(mockAudioDeviceModule)
     )
     private var temporaryPeerConnection: RTCPeerConnection?
+    private var appStateAdapter: MockAppStateAdapter?
     private var disposableBag: DisposableBag! = .init()
 
     // MARK: - Lifecycle
@@ -49,6 +50,8 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     override func tearDown() {
         subject = nil
+        appStateAdapter?.dismante()
+        appStateAdapter = nil
         publishOptions = nil
         spySubject = nil
         mockCapturerFactory = nil
@@ -762,18 +765,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     /// A rejoin keeps the live capture session and builds a new adapter.
     func test_setUp_captureSessionKeptAfterReconnectionInBackground_sfuWasCalledWithMuteTrue() async throws {
-        let appStateAdapter = MockAppStateAdapter()
-        appStateAdapter.makeShared()
-        defer { appStateAdapter.dismante() }
-        appStateAdapter.stubbedState = .background
-        let survivingCapturer = MockStreamVideoCapturer()
-        survivingCapturer.stub(for: .supportsBackgrounding, with: true)
-        videoCaptureSessionProvider.activeSession = .init(
-            position: .front,
-            device: MockCaptureDevice(),
-            localTrack: peerConnectionFactory.mockVideoTrack(forScreenShare: false),
-            capturer: survivingCapturer
-        )
+        makeSurvivingCapturerInBackground()
 
         try await subject.setUp(
             with: .init(videoOn: true),
@@ -789,18 +781,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     }
 
     func test_publish_captureSessionKeptAfterReconnectionInBackground_muteIsSentOnce() async throws {
-        let appStateAdapter = MockAppStateAdapter()
-        appStateAdapter.makeShared()
-        defer { appStateAdapter.dismante() }
-        appStateAdapter.stubbedState = .background
-        let survivingCapturer = MockStreamVideoCapturer()
-        survivingCapturer.stub(for: .supportsBackgrounding, with: true)
-        videoCaptureSessionProvider.activeSession = .init(
-            position: .front,
-            device: MockCaptureDevice(),
-            localTrack: peerConnectionFactory.mockVideoTrack(forScreenShare: false),
-            capturer: survivingCapturer
-        )
+        let survivingCapturer = makeSurvivingCapturerInBackground()
         mockPeerConnection.stub(
             for: .addTransceiver,
             with: try makeTransceiver(of: .video, videoOptions: publishOptions[0])
@@ -813,7 +794,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
         try await subject.publish()
 
-        await wait(for: 0.5)
+        XCTAssertEqual(survivingCapturer.timesCalled(.supportsBackgrounding), 1)
         XCTAssertEqual(mockSFUStack.service.updateMuteStatesCompletedRequests.count, 1)
     }
 
@@ -1239,6 +1220,25 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
             ownCapabilities: [.sendVideo]
         )
         try await subject.didUpdateCallSettings(.init(videoOn: true))
+    }
+
+    /// Keeps a live capture session as a rejoin does, while the app is in
+    /// the background.
+    @discardableResult
+    private func makeSurvivingCapturerInBackground() -> MockStreamVideoCapturer {
+        let appStateAdapter = MockAppStateAdapter()
+        appStateAdapter.makeShared()
+        self.appStateAdapter = appStateAdapter
+        appStateAdapter.stubbedState = .background
+        let survivingCapturer = MockStreamVideoCapturer()
+        survivingCapturer.stub(for: .supportsBackgrounding, with: true)
+        videoCaptureSessionProvider.activeSession = .init(
+            position: .front,
+            device: MockCaptureDevice(),
+            localTrack: peerConnectionFactory.mockVideoTrack(forScreenShare: false),
+            capturer: survivingCapturer
+        )
+        return survivingCapturer
     }
 
     private func assertTrackEvent(

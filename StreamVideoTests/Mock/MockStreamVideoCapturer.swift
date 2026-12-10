@@ -38,6 +38,7 @@ final class MockStreamVideoCapturer: StreamVideoCapturing, Mockable, @unchecked 
         case removeCapturePhotoOutput(capturePhotoOutput: AVCapturePhotoOutput)
         case addVideoOutput(videoOutput: AVCaptureVideoDataOutput)
         case removeVideoOutput(videoOutput: AVCaptureVideoDataOutput)
+        case supportsBackgrounding
 
         var payload: Any {
             switch self {
@@ -63,6 +64,8 @@ final class MockStreamVideoCapturer: StreamVideoCapturing, Mockable, @unchecked 
                 return videoOutput
             case let .removeVideoOutput(videoOutput):
                 return videoOutput
+            case .supportsBackgrounding:
+                return ()
             }
         }
     }
@@ -85,6 +88,7 @@ final class MockStreamVideoCapturer: StreamVideoCapturing, Mockable, @unchecked 
     }
 
     func supportsBackgrounding() async -> Bool {
+        stubbedFunctionInput[.supportsBackgrounding]?.append(.supportsBackgrounding)
         (stubbedFunction[.supportsBackgrounding] as? Bool) ?? false
     }
 

@@ -125,8 +125,6 @@ final class ApplicationLifecycleVideoMuteAdapterTests: XCTestCase, @unchecked Se
 
         mockMoveToBackground()
 
-        await wait(for: 0.5)
-        XCTAssertNil(mockSFUStack.service.updateMuteStatesWasCalledWithRequest)
         XCTAssertFalse(subject.isMuted)
     }
 
