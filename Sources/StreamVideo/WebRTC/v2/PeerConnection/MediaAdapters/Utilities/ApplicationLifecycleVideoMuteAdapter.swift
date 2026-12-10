@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import Combine
 import Foundation
 
 /// An adapter that handles video muting based on the application's lifecycle events.
@@ -23,9 +24,13 @@ final class ApplicationLifecycleVideoMuteAdapter {
     /// newer unmute.
     private let processingQueue = OperationQueue(maxConcurrentOperationCount: 1)
 
+    /// Holds the mute state that this adapter applies. It changes before the
+    /// SFU request, so `SetPublisher` reports the same state.
+    private let isMutedSubject = CurrentValueSubject<Bool, Never>(false)
+
     /// `true` while this adapter keeps the video track muted because the
     /// application is in the background.
-    @Atomic private(set) var isMuted = false
+    var isMuted: Bool { isMutedSubject.value }
 
     /// Initializes the adapter with the given session ID and SFU adapter.
     ///
@@ -54,7 +59,7 @@ final class ApplicationLifecycleVideoMuteAdapter {
         }
         disposableBag.removeAll()
         processingQueue.cancelAllOperations()
-        isMuted = false
+        isMutedSubject.send(false)
         log.debug("\(type(of: self)) is now deactivated.", subsystems: .webRTC)
     }
 
@@ -79,13 +84,24 @@ final class ApplicationLifecycleVideoMuteAdapter {
         else {
             return
         }
+        observeApplicationState(supportsBackgrounding: supportsBackgrounding)
+
+        log.debug("\(type(of: self)) is now activated.", subsystems: .webRTC)
+    }
+
+    /// Observes the application state and keeps the video track mute state
+    /// in sync with it.
+    ///
+    /// When the device supports backgrounding, it observes only the initial
+    /// background period: the replayed background state and the first
+    /// foreground state.
+    private func observeApplicationState(supportsBackgrounding: Bool) {
         var statePublisher = applicationStateAdapter
             .statePublisher
             .filter { $0 != .unknown }
             .eraseToAnyPublisher()
+
         if supportsBackgrounding {
-            // Observe only the initial background period: the replayed
-            // background state and the first foreground state.
             statePublisher = statePublisher
                 .drop(while: { $0 != .background })
                 .removeDuplicates()
@@ -94,21 +110,24 @@ final class ApplicationLifecycleVideoMuteAdapter {
         }
 
         statePublisher
-            .log(.debug, subsystems: .webRTC) {
-                "Application state changed to \($0) and we are going to update the video track mute state."
-            }
-            // Set the flag before the SFU request, so a SetPublisher call
-            // that runs in between reports the same state.
-            .handleEvents(receiveOutput: { [weak self] in self?.isMuted = $0 == .background })
-            .sinkTask(queue: processingQueue) { [weak sfuAdapter, sessionID] state in
-                try await sfuAdapter?.updateTrackMuteState(
-                    .video,
-                    isMuted: state == .background,
-                    for: sessionID
-                )
-            }
+            .sink { [weak self] in self?.didChangeApplicationState($0) }
             .store(in: disposableBag)
+    }
 
-        log.debug("\(type(of: self)) is now activated.", subsystems: .webRTC)
+    /// Updates the mute flag, then sends the mute state to the SFU in order.
+    private func didChangeApplicationState(_ state: ApplicationState) {
+        let isMuted = state == .background
+        log.debug(
+            "Application state changed to \(state). Video muted: \(isMuted).",
+            subsystems: .webRTC
+        )
+        isMutedSubject.send(isMuted)
+        processingQueue.addTaskOperation { [weak sfuAdapter, sessionID] in
+            try await sfuAdapter?.updateTrackMuteState(
+                .video,
+                isMuted: isMuted,
+                for: sessionID
+            )
+        }
     }
 }
