@@ -646,7 +646,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                     joinInterceptor: callJoinInterceptor
                 )
                 let stillActive: Bool = storageAccessQueue.sync {
-                    guard _storage[action.callUUID] === callToJoinEntry else {
+                    guard self._storage[action.callUUID] === callToJoinEntry else {
                         return false
                     }
                     callToJoinEntry.failPendingAnswer = nil
