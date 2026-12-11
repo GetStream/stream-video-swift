@@ -1086,6 +1086,35 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(call.state.callSettings.audioOn, false)
     }
 
+    /// Both fixtures answer a call with an enabled microphone and receive the
+    /// same mute request. The foreground service stays alive until the end.
+    @MainActor
+    func test_mute_appIsInForeground_requestIsIgnoredAndInBackgroundMicrophoneIsDisabledOnce() async throws {
+        let foreground = try await answerIncomingCall(appState: .foreground)
+        subject.provider(
+            callProvider,
+            perform: CXSetMutedCallAction(call: foreground.callUUID, muted: true)
+        )
+        await waitExpectation(timeout: 1, description: "Wait for the debounce.")
+
+        let background = try await answerIncomingCall(appState: .background)
+        subject.provider(
+            callProvider,
+            perform: CXSetMutedCallAction(call: background.callUUID, muted: true)
+        )
+        await fulfillment { background.callController.timesCalled(.changeAudioState) == 1 }
+
+        XCTAssertEqual(
+            foreground.callController.recordedInputPayload(Bool.self, for: .changeAudioState) ?? [],
+            []
+        )
+        XCTAssertEqual(
+            background.callController.recordedInputPayload(Bool.self, for: .changeAudioState) ?? [],
+            [false]
+        )
+        withExtendedLifetime(foreground.service) {}
+    }
+
     // MARK: - callAccepted
 
     @MainActor
@@ -1264,6 +1293,36 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         try await assertRequestTransaction(CXEndCallAction.self) {
             subject.callEnded(cid, ringingTimedOut: false)
         }
+    }
+
+    @MainActor
+    func test_callEnded_calledFromTheProviderReportCompletion_expectedReasonIsForwardedToReject() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        let service: CallKitService = subject
+        let cid: String = cid
+
+        try await assertRequestTransaction(CXEndCallAction.self) {
+            service.reportIncomingCall(
+                cid,
+                localizedCallerName: self.localizedCallerName,
+                callerId: self.callerId,
+                hasVideo: false
+            ) { _ in
+                service.callEnded(
+                    cid,
+                    ringingTimedOut: false,
+                    leaveReason: "call-has-ended"
+                )
+            }
+        }
+
+        await fulfillment { call.timesCalled(.reject) == 1 }
+
+        let reason = try XCTUnwrap(
+            call.recordedInputPayload(String.self, for: .reject)?.first
+        )
+        XCTAssertEqual(reason, "call-has-ended")
     }
 
     @MainActor
@@ -1557,6 +1616,113 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             reason,
             StreamRejectionReasonProvider.HandledCallReason.callEventReceived.rawValue
         )
+    }
+
+    // MARK: - providerDidReset
+
+    @MainActor
+    func test_providerDidReset_twoRegisteredCalls_leavesEachOnceAndKeepsBoth() async throws {
+        let firstCall = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        let secondCallId = String.unique
+        let secondCid = "default:\(secondCallId)"
+        let secondCall = stubCall(
+            overrideCallId: secondCallId,
+            response: .dummy(call: .dummy(cid: secondCid, id: secondCallId, type: .default))
+        )
+        subject.reportIncomingCall(
+            secondCid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        XCTAssertEqual(subject.callCount, 2)
+        let callEndedRecorder = CallEndedNotificationRecorder()
+
+        subject.providerDidReset(callProvider)
+
+        for call in [firstCall, secondCall] {
+            XCTAssertEqual(call.timesCalled(.leave), 1)
+            XCTAssertEqual(
+                call.recordedInputPayload(String.self, for: .leave)?.first,
+                Call.LeaveReason.callkitProviderReset.rawValue
+            )
+        }
+        XCTAssertEqual(subject.callCount, 2)
+
+        await fulfillment {
+            callEndedRecorder.hasEnded(firstCall) && callEndedRecorder.hasEnded(secondCall)
+        }
+    }
+
+    // MARK: - End action
+
+    /// The reason provider stays suspended until the action is fulfilled, so
+    /// the `.idle` that comes with the fulfilment must precede `.reject`.
+    @MainActor
+    func test_endAction_ringingCall_sendsIdleBeforeReject() async throws {
+        stubCall(response: defaultGetCallResponse)
+        let reasonProvider = SuspendedRejectionReasonProvider()
+        mockedStreamVideo.rejectionReasonProvider = reasonProvider
+        subject.streamVideo = mockedStreamVideo
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = try XCTUnwrap(
+            callProvider.invocations.last
+        ) else {
+            return XCTFail("Expected reportNewIncomingCall.")
+        }
+        let idle = expectation(description: "idle")
+        let reject = expectation(description: "reject")
+        let cancellable = subject.eventPipeline
+            .dropFirst()
+            .sink { @Sendable event in
+                switch event {
+                case .idle: idle.fulfill()
+                case .reject: reject.fulfill()
+                default: XCTFail("Unexpected event \(event).")
+                }
+            }
+        defer { cancellable.cancel() }
+
+        let action = RecordingEndCallAction(call: callUUID)
+        action.onFulfill = { reasonProvider.resume() }
+        subject.provider(callProvider, perform: action)
+
+        await safeFulfillment(of: [idle, reject], enforceOrder: true)
+    }
+
+    // MARK: - setUpRingingTimer
+
+    /// The first timer has the earlier deadline, so it fires first unless the
+    /// second timer replaces it.
+    @MainActor
+    func test_setUpRingingTimer_secondTimerReplacesFirst_onlySecondFires() async throws {
+        let service = RecordingEndedCallService()
+        subject = service
+        let firstCid = "default:\(String.unique)"
+        let secondCid = "default:\(String.unique)"
+        let secondTimerFired = expectation(description: "Second timer fired.")
+        service.onCallEnded = { @Sendable cId in
+            if cId == secondCid {
+                secondTimerFired.fulfill()
+            } else {
+                XCTFail("Unexpected timer for \(cId).")
+            }
+        }
+
+        service.setUpRingingTimer(for: makeRingingCallResponse(cid: firstCid, autoCancelTimeoutMs: 1000))
+        service.setUpRingingTimer(for: makeRingingCallResponse(cid: secondCid, autoCancelTimeoutMs: 2000))
+
+        await safeFulfillment(of: [secondTimerFired])
     }
 
     // MARK: - didActivate
@@ -2071,6 +2237,65 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         return call
     }
 
+    /// Answers an incoming call on a fresh service and call whose microphone
+    /// is enabled, with the app in the given state.
+    @MainActor
+    private func answerIncomingCall(
+        appState: ApplicationState
+    ) async throws -> (service: CallKitService, callUUID: UUID, callController: MockCallController) {
+        mockApplicationStateAdapter.stubbedState = appState
+        subject = .init()
+        subject.callController = callController
+        subject.callProvider = callProvider
+        callProvider.setDelegate(subject, queue: nil)
+        subject.callSettings = CallSettings(audioOn: true, videoOn: true)
+        subject.streamVideo = mockedStreamVideo
+
+        let mockCallController = MockCallController()
+        let call = MockCall(.dummy(callId: callId, callController: mockCallController))
+        call.stub(for: .get, with: defaultGetCallResponse)
+        call.stub(
+            for: .join,
+            with: JoinCallResponse.dummy(call: .dummy(cid: cid, id: callId, type: .default))
+        )
+        call.stub(for: .accept, with: AcceptCallResponse(duration: "0"))
+        call.stub(for: .reject, with: RejectCallResponse(duration: "0"))
+        call.stub(for: \.state, with: .init(.dummy()))
+        mockedStreamVideo.stub(for: .call, with: call)
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+        guard case let .reportNewIncomingCall(callUUID, _, _) = try XCTUnwrap(
+            callProvider.invocations.last
+        ) else {
+            XCTFail("Expected reportNewIncomingCall.")
+            return (subject, UUID(), mockCallController)
+        }
+        await fulfillment { call.timesCalled(.get) == 1 }
+        subject.provider(callProvider, perform: CXAnswerCallAction(call: callUUID))
+        await fulfillment { call.timesCalled(.join) == 1 }
+        await fulfillment { self.subject.callId == self.callId }
+        XCTAssertEqual(call.microphone.status, .enabled)
+        return (subject, callUUID, mockCallController)
+    }
+
+    private func makeRingingCallResponse(
+        cid: String,
+        autoCancelTimeoutMs: Int
+    ) -> GetCallResponse {
+        .dummy(
+            call: .dummy(
+                cid: cid,
+                id: cid.components(separatedBy: ":")[1],
+                settings: .dummy(ring: .dummy(autoCancelTimeoutMs: autoCancelTimeoutMs)),
+                type: .default
+            )
+        )
+    }
+
     private func makeGetCallResponse(acceptedBy: [String: Date]) -> GetCallResponse {
         .dummy(
             call: .dummy(
@@ -2152,6 +2377,41 @@ private final class RecordingAnswerCallAction: CXAnswerCallAction, @unchecked Se
     override func fail() {
         failWasCalled = true
         super.fail()
+    }
+}
+
+private final class RecordingEndedCallService: CallKitService, @unchecked Sendable {
+    var onCallEnded: (@Sendable (String) -> Void)?
+
+    override func callEnded(
+        _ cId: String,
+        ringingTimedOut: Bool,
+        leaveReason: String? = nil
+    ) {
+        onCallEnded?(cId)
+    }
+}
+
+/// Suspends `reason(for:ringTimeout:)` until ``resume()`` is called.
+private final class SuspendedRejectionReasonProvider: RejectionReasonProviding, @unchecked Sendable {
+    private let gate = AsyncStream<Void>.makeStream()
+
+    func resume() { gate.continuation.yield() }
+
+    func reason(for callCid: String, ringTimeout: Bool) async -> String? {
+        for await _ in gate.stream { break }
+        return nil
+    }
+}
+
+/// Runs a closure when fulfilled, because `CXAction.isComplete` doesn't
+/// update for actions that aren't part of a system-delivered transaction.
+private final class RecordingEndCallAction: CXEndCallAction, @unchecked Sendable {
+    var onFulfill: (@Sendable () -> Void)?
+
+    override func fulfill() {
+        onFulfill?()
+        super.fulfill()
     }
 }
 
