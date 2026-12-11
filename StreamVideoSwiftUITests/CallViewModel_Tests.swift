@@ -253,6 +253,31 @@ final class CallViewModel_Tests: XCTestCase, @unchecked Sendable {
         await fulfilmentInMainActor { self.subject.call?.cId == self.mockCall.cId }
     }
 
+    func test_pendingJoin_setActiveCallNil_keepsJoiningState() async {
+        await prepare()
+        mockCall.waitForJoinToResume = true
+        subject.joinCall(callType: callType, callId: callId)
+        await fulfilmentInMainActor { self.mockCall.timesCalled(.join) == 1 }
+
+        subject.setActiveCall(nil)
+
+        await assertCallingState(.joining)
+        mockCall.waitForJoinToResume = false
+        mockCall.resumeJoin()
+        await assertCallingState(.inCall)
+    }
+
+    func test_noPendingJoin_setActiveCallNil_transitionsToIdle() async {
+        await prepare()
+        subject.setActiveCall(mockCall)
+        await assertCallingState(.inCall)
+
+        subject.setActiveCall(nil)
+
+        await assertCallingState(.idle)
+        await fulfilmentInMainActor { self.subject.call == nil }
+    }
+
     func test_callKitJoin_idleAfterActiveCallWasCleared_resetsCallingStateAndCall() async {
         let callKitService = MockCallKitService()
         InjectedValues[\.callKitService] = callKitService

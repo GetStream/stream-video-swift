@@ -904,7 +904,96 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         XCTAssertEqual(call.timesCalled(.leave), 0)
     }
 
+    // MARK: - Active call replacement
+
+    func test_differentActiveCall_join_leavesPreviousCallBeforeJoinCall() async throws {
+        let previous = makeActiveCall()
+        callController.joinCallHandler = {
+            XCTAssertEqual(previous.controller.timesCalled(.leave), 1)
+        }
+
+        try await assertJoining(
+            makeJoinContext(maxRetries: 0),
+            joinResponse: JoinCallResponse.dummy(),
+            expectedTransition: .joined
+        ) { @MainActor in
+            XCTAssertEqual(self.callController.timesCalled(.join), 1)
+            XCTAssertEqual(
+                previous.controller.recordedInputPayload(String.self, for: .leave),
+                [Call.LeaveReason.activeCallReplaced.rawValue]
+            )
+            XCTAssertEqual(previous.controller.leaveInitiators, [.unknown])
+            XCTAssertEqual(self.streamVideo.state.activeCall?.cId, self.call.cId)
+        }
+    }
+
+    func test_differentActiveCall_joinFails_leavesPreviousCall() async throws {
+        let previous = makeActiveCall()
+
+        try await assertJoining(
+            makeJoinContext(maxRetries: 0),
+            joinResponse: APIError(
+                code: 109,
+                message: "the join must request e2ee",
+                statusCode: 400,
+                unrecoverable: true
+            ),
+            expectedTransition: .error
+        ) { @MainActor in
+            XCTAssertEqual(
+                previous.controller.recordedInputPayload(String.self, for: .leave),
+                [Call.LeaveReason.activeCallReplaced.rawValue]
+            )
+        }
+
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall == nil }
+    }
+
+    func test_differentActiveCall_joinRetries_leavesPreviousCallOnce() async throws {
+        let previous = makeActiveCall()
+
+        try await assertJoining(
+            makeJoinContext(maxRetries: 2),
+            expectedTransition: .error
+        ) {
+            await self.fulfilmentInMainActor { self.callController.timesCalled(.join) == 2 }
+        }
+
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall == nil }
+        XCTAssertEqual(previous.controller.timesCalled(.leave), 1)
+        XCTAssertEqual(callController.timesCalled(.leave), 0)
+    }
+
+    func test_sameCID_joinRetries_doesNotLeaveActiveCall() async throws {
+        let previousController = MockCallController()
+        let previousCall = MockCall(
+            .dummy(
+                callType: call.callType,
+                callId: call.callId,
+                callController: previousController
+            )
+        )
+        streamVideo.state.activeCall = previousCall
+
+        try await assertJoining(
+            makeJoinContext(maxRetries: 2),
+            expectedTransition: .error
+        ) {
+            await self.fulfilmentInMainActor { self.callController.timesCalled(.join) == 2 }
+        }
+
+        XCTAssertEqual(previousController.timesCalled(.leave), 0)
+        XCTAssertTrue(streamVideo.state.activeCall === previousCall)
+    }
+
     // MARK: - Private helpers
+
+    private func makeActiveCall() -> (call: MockCall, controller: MockCallController) {
+        let controller = MockCallController()
+        let activeCall = MockCall(.dummy(callController: controller))
+        streamVideo.state.activeCall = activeCall
+        return (activeCall, controller)
+    }
 
     private func makeJoinContext(maxRetries: Int) -> Call.StateMachine.Stage.Context {
         .init(

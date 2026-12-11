@@ -842,6 +842,8 @@ open class CallViewModel: ObservableObject {
         self.participantsLayout = participantsLayout
     }
 
+    /// Sets the active call. A `nil` call is ignored while a join
+    /// (`pendingCall`) is in progress.
     public func setActiveCall(
         _ call: Call?,
         file: StaticString = #file,
@@ -869,6 +871,10 @@ open class CallViewModel: ObservableObject {
             }
             self.call = call
         } else if call == nil, callingState != .idle {
+            // A join that replaces the active call keeps its screen while the
+            // previous call ends.
+            guard pendingCall == nil else { return }
+
             guard case .joining = callKitServiceObserver.value else {
                 setCallingState(.idle)
                 Task { @MainActor in

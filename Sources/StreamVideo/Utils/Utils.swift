@@ -28,6 +28,10 @@ public func callCid(from callId: String, callType: String) -> String {
 
 public enum CallNotification {
     public static let callEnded = "StreamVideo.Call.Ended"
+    /// The user-info key for the optional leave reason string in ``callEnded``.
+    public static let leaveReasonUserInfoKey = "leaveReason"
+    /// The leave reason when another call replaces the active call.
+    public static let activeCallReplacedReason = Call.LeaveReason.activeCallReplaced.rawValue
     public static let participantLeft = "StreamVideo.Call.ParticipantLeft"
 }
 
