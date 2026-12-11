@@ -1622,20 +1622,23 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// The SDK requests a rejoin after each rejection below the limit. The
     /// separate rejoin limit still applies to those rejoins. At the limit,
     /// the SDK leaves the call with the reason
-    /// `repeated_negotiation_failures`. The value returns to 3 when the
-    /// call cleans up.
+    /// `repeated_negotiation_failures`. The default is 3. The value returns
+    /// to 3 when the call cleans up.
     ///
     /// An accepted SetPublisher resets the streak, also during join. The SDK
-    /// counts a rejection only after the call reaches `joined`. A rejection
-    /// that finishes earlier is not counted.
+    /// applies a rejection that finishes during join once the call reaches
+    /// `joined`.
     ///
     /// - Note: This differs from the JS SDK, where `publish()` rejects when
     ///   the negotiation fails. `camera.enable()`, `microphone.enable()`
     ///   and `startScreensharing()` do not throw for a rejection. They stay
-    ///   fire-and-forget.
+    ///   fire-and-forget. The JS SDK also raises values below 1 to 1. Here,
+    ///   `0` never leaves the call for repeated rejections, like
+    ///   `setDisconnectionTimeout(0)`.
     ///
     /// - Parameter count: The maximum number of consecutive rejections.
-    ///   Defaults to 3. Values below 1 are raised to 1.
+    ///   Defaults to 3. `0`, and values below 0 (raised to 0), disable
+    ///   leaving for repeated rejections and keep requesting a rejoin.
     public func setMaxConsecutiveNegotiationFailures(_ count: Int) {
         callController.setMaxConsecutiveNegotiationFailures(count)
     }
