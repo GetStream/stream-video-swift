@@ -155,6 +155,17 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     /// The call provider responsible for handling call-related actions.
     open internal(set) lazy var callProvider = buildProvider()
 
+    /// Talks to CallKit for the service. Built in `init`, not at first use, so
+    /// threads can't race to build it.
+    private lazy var systemAdapter: CallBackendSystemAdapting = CallKitSystemAdapter(
+        provider: { [weak self] in self?.callProvider },
+        supportsHolding: { [weak self] in self?.supportsHolding ?? false }
+    )
+
+    private lazy var transactionRequester: CallKitTransactionRequester = .init(
+        service: self
+    )
+
     private var _storage: [UUID: CallEntry] = [:]
     private let storageAccessQueue: UnfairQueue = .init()
     private var active: UUID?
@@ -178,6 +189,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         self.eventPipeline = eventPipelineSubject.eraseToAnyPublisher()
 
         super.init()
+        _ = systemAdapter
+        _ = transactionRequester
 
         // Subscribe to the call ended notification.
         callEndedNotificationCancellable = NotificationCenter
@@ -220,16 +233,13 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         hasVideo: Bool = false,
         completion: @Sendable @escaping (Error?) -> Void
     ) {
-        let (callUUID, callUpdate) = buildCallUpdate(
-            cid: cid,
-            localizedCallerName: localizedCallerName,
-            callerId: callerId,
-            hasVideo: hasVideo
-        )
+        let callUUID = registerCall(cid: cid)
 
-        callProvider.reportNewIncomingCall(
-            with: callUUID,
-            update: callUpdate,
+        systemAdapter.reportIncomingCall(
+            uuid: callUUID,
+            callerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: hasVideo,
             completion: completion
         )
 
@@ -368,11 +378,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             subsystems: .callKit
         )
 
-        callProvider.reportCall(
-            with: newCallEntry.callUUID,
-            endedAt: nil,
-            reason: .answeredElsewhere
-        )
+        systemAdapter.reportAnsweredElsewhere(callUUID: newCallEntry.callUUID)
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
         set(nil, for: newCallEntry.callUUID)
@@ -410,11 +416,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             subsystems: .callKit
         )
 
-        callProvider.reportCall(
-            with: newCallEntry.callUUID,
-            endedAt: nil,
-            reason: .declinedElsewhere
-        )
+        systemAdapter.reportDeclinedElsewhere(callUUID: newCallEntry.callUUID)
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
         set(nil, for: newCallEntry.callUUID)
@@ -642,11 +644,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                     // threw, so the system call is live. Reporting the
                     // failure is the only thing that tears the CallKit UI
                     // down in that race.
-                    callProvider.reportCall(
-                        with: action.callUUID,
-                        endedAt: nil,
-                        reason: .failed
-                    )
+                    systemAdapter.reportFailed(callUUID: action.callUUID)
                 }
                 // Interceptor vetoes and join timeouts already leave the call
                 // (with their specific reasons) inside the join flow. Issuing
@@ -1007,11 +1005,11 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         // action. Later callers reuse the stored end state and exit above.
         Task(disposableBag: disposableBag) { [weak self] in
             do {
-                // End the call.
-                try await self?.requestTransaction(
-                    CXEndCallAction(
-                        call: callEndedEntry.callUUID
-                    )
+                guard let self else { return }
+                // Keep the service alive until the request returns.
+                defer { withExtendedLifetime(self) {} }
+                try await transactionRequester.request(
+                    CXEndCallAction(call: callEndedEntry.callUUID)
                 )
             } catch {
                 log.error(error, subsystems: .callKit)
@@ -1065,13 +1063,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         return provider
     }
 
-    private func buildCallUpdate(
-        cid: String,
-        localizedCallerName: String,
-        callerId: String,
-        hasVideo: Bool
-    ) -> (UUID, CXCallUpdate) {
-        let update = CXCallUpdate()
+    private func registerCall(cid: String) -> UUID {
         let idComponents = cid.components(separatedBy: ":")
         var uuid = uuidFactory.get()
         if
@@ -1089,24 +1081,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 }
             }
         }
-
-        update.localizedCallerName = localizedCallerName
-        update.remoteHandle = CXHandle(type: .generic, value: callerId)
-        update.hasVideo = hasVideo
-        update.supportsDTMF = false
-
-        if supportsHolding {
-            log.warning(
-                "CallKit hold isn't supported.",
-                subsystems: .callKit
-            )
-        } else {
-            update.supportsGrouping = false
-            update.supportsHolding = false
-            update.supportsUngrouping = false
-        }
-
-        return (uuid, update)
+        return uuid
     }
 
     // MARK: - Storage Access
@@ -1167,7 +1142,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 return
             }
             do {
-                try await requestTransaction(CXSetMutedCallAction(call: callUUID, muted: muted))
+                try await transactionRequester.request(
+                    CXSetMutedCallAction(call: callUUID, muted: muted)
+                )
                 isMuted = muted
             } catch {
                 log.warning("Unable to apply CallSettings.audioOn:\(!muted).", subsystems: .callKit)
