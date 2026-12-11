@@ -57,12 +57,12 @@ final class WebRTCCoordinator: @unchecked Sendable {
     @Injected(\.applicationTerminationAdapter) private var applicationTerminationAdapter
 
     private let disposableBag = DisposableBag()
-    /// Serializes the negotiation failure count and its limit.
-    private let negotiationQueue = DispatchQueue(
-        label: "io.getstream.webrtc.coordinator.negotiation"
-    )
+    /// Serializes the negotiation failure state below.
+    private let negotiationQueue = UnfairQueue()
     private var consecutiveNegotiationFailures = 0
     private var negotiationFailuresLimit = 3
+    /// A rejection that ended before `joined` and waits for that stage.
+    private var hasPendingNegotiationRejection = false
 
     /// Initializes the `WebRTCCoordinator` with user details, video settings,
     /// and connection handlers.
@@ -117,6 +117,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         stateMachine.transition(.idle(.init(coordinator: self)))
         stateMachine.currentStage.context.authenticator = webRTCAuthenticator
         observePublisherNegotiations()
+        observeStageTransitionsForNegotiations()
 
         observeApplicationWillTerminate()
 
@@ -180,6 +181,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// Cleans up the state adapter resources after a call ends.
     func cleanUp() async {
         await stateAdapter.cleanUp()
+        resetNegotiationFailures()
     }
 
     /// Leaves the call and transitions the state machine to the `leaving` stage.
@@ -486,7 +488,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     }
 
     /// How many consecutive publisher negotiations the SFU may reject before
-    /// the call is left.
+    /// the call is left. `0` means the call is never left for this reason.
     ///
     /// The coordinator owns the value for the whole call, so it survives
     /// stage transitions and rejoins.
@@ -497,16 +499,23 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// Sets how many consecutive publisher negotiations the SFU may reject
     /// before the call is left.
     ///
-    /// - Parameter count: The limit. Values below `1` are raised to `1`.
+    /// The default is `3`. The value returns to `3` on clean-up.
+    ///
+    /// - Parameter count: The limit. `0`, and values below `0` (raised to
+    ///   `0`), never leave the call for repeated rejections and keep
+    ///   requesting a rejoin. The separate rejoin limit still applies. The
+    ///   JS SDK raises values below `1` to `1`. This differs on purpose, like
+    ///   `setDisconnectionTimeout(0)`.
     func setMaxConsecutiveNegotiationFailures(_ count: Int) {
-        let count = max(1, count)
+        let count = max(0, count)
         negotiationQueue.sync { negotiationFailuresLimit = count }
         log.debug("Max consecutive negotiation failures was set to \(count).")
     }
 
-    /// Clears the failure count and restores the default limit of `3`.
+    /// Clears the failure state and restores the default limit of `3`.
     func resetNegotiationFailures() {
         negotiationQueue.sync {
+            hasPendingNegotiationRejection = false
             consecutiveNegotiationFailures = 0
             negotiationFailuresLimit = 3
         }
@@ -522,16 +531,26 @@ final class WebRTCCoordinator: @unchecked Sendable {
             .store(in: disposableBag)
     }
 
+    /// Observes the stages, to apply or drop a rejection that ended before
+    /// `joined`.
+    private func observeStageTransitionsForNegotiations() {
+        stateMachine
+            .publisher
+            .sink { [weak self] in self?.didUpdateStageForNegotiations($0) }
+            .store(in: disposableBag)
+    }
+
     /// Rejoins when the SFU rejects a publisher negotiation and leaves the
     /// call after `maxConsecutiveNegotiationFailures` rejections in a row.
     ///
     /// Only the stages that own the session (`joining`,
     /// `peerConnectionPreparing`, `joined`) are considered. Any other stage
     /// means the peer connection is being replaced, so the outcome is stale.
-    /// An acceptance resets the count. A rejection counts only in `joined`,
-    /// so one that ends earlier is not counted. A rejection before `joined`
-    /// is ignored because leaving during a pending join does not fail
-    /// `joinResponseHandler` yet (IOS-2343).
+    /// An acceptance resets the count and drops a pending rejection.
+    ///
+    /// A rejection before `joined` is recorded and applied once the stage is
+    /// `joined`. Leaving earlier is unsafe, because leaving during a pending
+    /// join does not fail `joinResponseHandler` yet (IOS-2343).
     ///
     /// The stage check, the count and the transition share the state machine
     /// lock. The lock order is always state machine, then `negotiationQueue`.
@@ -542,38 +561,100 @@ final class WebRTCCoordinator: @unchecked Sendable {
                 return
             }
             guard !accepted else {
-                negotiationQueue.sync { consecutiveNegotiationFailures = 0 }
+                negotiationQueue.sync {
+                    consecutiveNegotiationFailures = 0
+                    hasPendingNegotiationRejection = false
+                }
                 return
             }
-            guard stage.id == .joined else { return }
+            guard stage.id == .joined else {
+                negotiationQueue.sync { hasPendingNegotiationRejection = true }
+                return
+            }
 
             let isLimitReached = negotiationQueue.sync {
+                hasPendingNegotiationRejection = false
                 consecutiveNegotiationFailures += 1
-                return consecutiveNegotiationFailures
-                    >= negotiationFailuresLimit
+                return negotiationFailuresLimit > 0
+                    && consecutiveNegotiationFailures >= negotiationFailuresLimit
             }
-            if isLimitReached {
-                log.warning(
-                    "The SFU rejected too many publisher negotiations. Leaving.",
-                    subsystems: .webRTC
-                )
-                transition(
-                    .leaving(
-                        stage.context,
-                        reason: Call.LeaveReason
-                            .repeatedNegotiationFailures.rawValue,
-                        initiator: .sdkError
-                    )
-                )
-            } else {
-                log.warning(
-                    "The SFU rejected a publisher negotiation. Rejoining.",
-                    subsystems: .webRTC
-                )
-                var context = stage.context
-                context.reconnectionStrategy = .rejoin
-                transition(.disconnected(context))
+            transitionAfterNegotiationRejection(
+                from: stage,
+                isLimitReached: isLimitReached,
+                transition: transition
+            )
+        }
+    }
+
+    /// Applies or drops a pending rejection when the stage changes.
+    ///
+    /// The state machine publishes while it holds its lock. This method must
+    /// not take that lock, so `joined` applies the rejection in a task.
+    private func didUpdateStageForNegotiations(
+        _ stage: StateMachine.Stage
+    ) {
+        switch stage.id {
+        case .joined:
+            let hasPending = negotiationQueue
+                .sync { hasPendingNegotiationRejection }
+            guard hasPending else { return }
+            Task(disposableBag: disposableBag) { [weak self] in
+                self?.applyPendingNegotiationRejectionIfNeeded()
             }
+        case .joining, .peerConnectionPreparing:
+            break
+        default:
+            negotiationQueue.sync { hasPendingNegotiationRejection = false }
+        }
+    }
+
+    /// Counts the pending rejection, if any, and transitions like a live one.
+    private func applyPendingNegotiationRejectionIfNeeded() {
+        stateMachine.withLock { stage, transition in
+            guard stage.id == .joined else { return }
+            let isLimitReached: Bool? = negotiationQueue.sync {
+                guard hasPendingNegotiationRejection else { return nil }
+                hasPendingNegotiationRejection = false
+                consecutiveNegotiationFailures += 1
+                return negotiationFailuresLimit > 0
+                    && consecutiveNegotiationFailures >= negotiationFailuresLimit
+            }
+            guard let isLimitReached else { return }
+            transitionAfterNegotiationRejection(
+                from: stage,
+                isLimitReached: isLimitReached,
+                transition: transition
+            )
+        }
+    }
+
+    /// Leaves the call at the limit. Otherwise requests a rejoin.
+    private func transitionAfterNegotiationRejection(
+        from stage: StateMachine.Stage,
+        isLimitReached: Bool,
+        transition: (StateMachine.Stage) -> Void
+    ) {
+        if isLimitReached {
+            log.warning(
+                "The SFU rejected too many publisher negotiations. Leaving.",
+                subsystems: .webRTC
+            )
+            transition(
+                .leaving(
+                    stage.context,
+                    reason: Call.LeaveReason
+                        .repeatedNegotiationFailures.rawValue,
+                    initiator: .sdkError
+                )
+            )
+        } else {
+            log.warning(
+                "The SFU rejected a publisher negotiation. Rejoining.",
+                subsystems: .webRTC
+            )
+            var context = stage.context
+            context.reconnectionStrategy = .rejoin
+            transition(.disconnected(context))
         }
     }
 

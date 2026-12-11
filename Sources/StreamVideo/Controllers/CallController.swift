@@ -610,7 +610,11 @@ class CallController: @unchecked Sendable {
     /// Sets how many consecutive publisher negotiations the SFU may reject
     /// before the call is left.
     ///
-    /// - Parameter count: The limit. Values below `1` are raised to `1`.
+    /// The default is `3`. The value returns to `3` on clean-up.
+    ///
+    /// - Parameter count: The limit. `0`, and values below `0` (raised to
+    ///   `0`), never leave the call for repeated rejections and keep
+    ///   requesting a rejoin. The JS SDK raises values below `1` to `1`.
     func setMaxConsecutiveNegotiationFailures(_ count: Int) {
         webRTCCoordinator.setMaxConsecutiveNegotiationFailures(count)
     }
