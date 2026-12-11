@@ -842,8 +842,8 @@ open class CallViewModel: ObservableObject {
         self.participantsLayout = participantsLayout
     }
 
-    /// Sets the active call. A `nil` call is ignored while a join
-    /// (`pendingCall`) is in progress.
+    /// Sets the active call. A `nil` call is ignored while a join is in
+    /// progress.
     public func setActiveCall(
         _ call: Call?,
         file: StaticString = #file,

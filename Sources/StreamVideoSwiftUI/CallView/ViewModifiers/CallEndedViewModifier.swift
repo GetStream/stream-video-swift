@@ -38,7 +38,7 @@ private final class CallEndedViewModifierViewModel: ObservableObject, @unchecked
             .$activeCall
             .receive(on: DispatchQueue.main)
             .sink { [weak self] activeCall in
-                // The main queue delivers the value, so the hop is free.
+                // receive(on:) delivers on the main queue.
                 MainActor.assumeIsolated { self?.didUpdate(activeCall: activeCall) }
             }
     }
