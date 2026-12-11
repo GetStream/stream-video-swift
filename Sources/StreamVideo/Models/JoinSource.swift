@@ -25,13 +25,14 @@ enum JoinSource: Sendable, Equatable {
     /// `CallKitService`'s error handling.
     struct ActionCompletion: @unchecked Sendable {
         fileprivate let identifier: UUID = .init()
-        private let completion: () -> Void
+        private let completion: @MainActor () -> Void
 
-        init(_ completion: @escaping () -> Void) {
+        init(_ completion: @escaping @MainActor () -> Void) {
             self.completion = completion
         }
 
-        /// Invokes the stored completion callback.
+        /// Invokes the stored completion callback on the main actor.
+        @MainActor
         func complete() {
             completion()
         }
