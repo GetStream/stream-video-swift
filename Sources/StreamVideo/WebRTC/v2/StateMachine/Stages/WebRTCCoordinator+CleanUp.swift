@@ -79,6 +79,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
 
                     await coordinator.stateAdapter.cleanUp()
                     context = .init(coordinator: context.coordinator)
+                    coordinator.resetNegotiationFailures()
 
                     try transition?(.idle(context))
                 } catch {

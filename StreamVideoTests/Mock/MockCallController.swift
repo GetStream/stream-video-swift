@@ -12,6 +12,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         case join
         case leave
         case setDisconnectionTimeout
+        case setMaxConsecutiveNegotiationFailures
         case observeWebRTCStateUpdated
         case trace
         case changeAudioState
@@ -26,6 +27,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
 
     enum MockFunctionInputKey: Payloadable {
         case setDisconnectionTimeout(timeout: TimeInterval)
+        case setMaxConsecutiveNegotiationFailures(count: Int)
 
         case join(
             create: Bool = true,
@@ -64,6 +66,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
             switch self {
             case let .setDisconnectionTimeout(timeout):
                 return timeout
+            case let .setMaxConsecutiveNegotiationFailures(count):
+                return count
             case let .join(
                 create,
                 callSettings,
@@ -206,6 +210,11 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
     override func setDisconnectionTimeout(_ timeout: TimeInterval) {
         stubbedFunctionInput[.setDisconnectionTimeout]?
             .append(.setDisconnectionTimeout(timeout: timeout))
+    }
+
+    override func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        stubbedFunctionInput[.setMaxConsecutiveNegotiationFailures]?
+            .append(.setMaxConsecutiveNegotiationFailures(count: count))
     }
 
     @Atomic var leaveInitiators: [Call.LeaveInitiator] = []

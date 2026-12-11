@@ -30,5 +30,14 @@ extension WebRTCCoordinator {
         func transition(_ nextStage: Stage) {
             stateMachine.transition(to: nextStage)
         }
+
+        /// Runs `operation` while holding the transition lock.
+        ///
+        /// The closure receives the current stage and a transition function.
+        func withLock<T>(
+            _ operation: (Stage, (Stage) -> Void) -> T
+        ) -> T {
+            stateMachine.withLock(operation)
+        }
     }
 }
