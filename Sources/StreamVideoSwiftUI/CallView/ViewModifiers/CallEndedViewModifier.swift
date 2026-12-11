@@ -11,37 +11,120 @@ private final class CallEndedViewModifierViewModel: ObservableObject, @unchecked
 
     @Injected(\.streamVideo) private var streamVideo
 
-    @Published var activeCall: Call?
+    private var activeCall: Call?
     @Published var lastCall: Call?
     @Published var isPresentingSubview: Bool = false {
         didSet {
-            switch (isPresentingSubview, oldValue) {
-            case (false, true):
-                // The order matters here as it triggers the publisher on the View
-                maxParticipantsCount = 0
-                lastCall = nil
-                activeCall = nil
-            default:
-                break
+            if oldValue, !isPresentingSubview {
+                discardLastCallIfEnded()
             }
         }
     }
 
     @Published var maxParticipantsCount: Int = 0
 
+    /// The end of a call. It uses the main queue like the `activeCall`
+    /// updates, so both arrive in the order they were posted.
+    let callEnded = NotificationCenter.default
+        .publisher(for: Notification.Name(CallNotification.callEnded))
+        .receive(on: DispatchQueue.main)
+
     private var observationCancellable: AnyCancellable?
+    private var participantsCancellable: AnyCancellable?
 
     init() {
         observationCancellable = streamVideo
             .state
             .$activeCall
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.activeCall = $0 }
+            .sink { [weak self] activeCall in
+                // receive(on:) delivers on the main queue.
+                MainActor.assumeIsolated { self?.didUpdate(activeCall: activeCall) }
+            }
+    }
+
+    /// Follows the participants of the latest active call. A view-level
+    /// subscription stays on the first call, so the view model owns it.
+    ///
+    /// A different call replaces the ended-call content and the participant
+    /// count before the participants subscription starts.
+    @MainActor
+    private func didUpdate(activeCall: Call?) {
+        if let activeCall, activeCall.cId != self.activeCall?.cId {
+            isPresentingSubview = false
+            lastCall = activeCall
+            maxParticipantsCount = 0
+        }
+        self.activeCall = activeCall
+        participantsCancellable = activeCall?
+            .state
+            .$participants
+            .sink { [weak self] in self?.didUpdate(participantsCount: $0.count) }
     }
 
     func dismiss() {
-        activeCall = nil
+        discardLastCallIfEnded()
+    }
+
+    /// Presents the ended-call content when a call with more than one
+    /// participant ends. A call that another call replaces never presents it.
+    func didEnd(
+        _ notification: Notification,
+        presentationValidator: (Call?) -> Bool
+    ) {
+        guard
+            let endedCall = notification.object as? Call,
+            endedCall === lastCall
+        else {
+            return
+        }
+
+        let reason = notification.userInfo?[CallNotification.leaveReasonUserInfoKey] as? String
+        log.debug(
+            """
+            Call id:\(endedCall.callId) has ended with reason:\(reason ?? "nil").
+            isPresentingSubview: \(isPresentingSubview)
+            maxParticipantsCount:\(maxParticipantsCount)
+            """
+        )
+
+        if reason == CallNotification.activeCallReplacedReason {
+            discardLastCall()
+        } else if isPresentingSubview {
+            return
+        } else if maxParticipantsCount > 1, presentationValidator(lastCall) {
+            /// The following presentation criteria are required:
+            /// - The activeCall was ended.
+            /// - Participants, during call's duration, grew to more than one.
+            isPresentingSubview = true
+        } else {
+            discardLastCall()
+        }
+    }
+
+    private func didUpdate(participantsCount: Int) {
+        /// Every time participants update, we store the maximum number of participants in
+        /// the call (during call's duration).
+        let newMaxParticipantsCount = max(maxParticipantsCount, participantsCount)
+        if newMaxParticipantsCount != maxParticipantsCount {
+            log.debug(
+                "CallEnded view modifier updated maxParticipantsCount:\(maxParticipantsCount) → \(newMaxParticipantsCount)"
+            )
+            maxParticipantsCount = newMaxParticipantsCount
+        }
+    }
+
+    private func discardLastCall() {
         lastCall = nil
+        maxParticipantsCount = 0
+    }
+
+    /// A call that is still active keeps its data. A delayed dismissal of an
+    /// earlier call must not clear it.
+    private func discardLastCallIfEnded() {
+        if lastCall !== activeCall {
+            discardLastCall()
+        }
     }
 }
 
@@ -72,61 +155,8 @@ private struct CallEndedViewModifier<Subview: View>: ViewModifier {
                     viewModel.isPresentingSubview = false
                 }
             }
-            .onReceive(viewModel.$activeCall.removeDuplicates { $0?.cId == $1?.cId }) { call in
-                log.debug(
-                    """
-                    Call id:\(call?.callId ?? "nil") has ended.
-                    LastCall id:\(viewModel.lastCall?.cId ?? "nil")
-                    isPresentingSubview: \(viewModel.isPresentingSubview)
-                    maxParticipantsCount:\(viewModel.maxParticipantsCount)
-                    """
-                )
-
-                switch (call, viewModel.lastCall, viewModel.isPresentingSubview) {
-                case (nil, let activeCall, false)
-                    where activeCall != nil && viewModel
-                    .maxParticipantsCount > 1 && presentationValidator(viewModel.lastCall):
-                    /// The following presentation criteria are required:
-                    /// - The activeCall was ended.
-                    /// - Participants, during call's duration, grew to more than one.
-                    viewModel.isPresentingSubview = true
-
-                case (nil, _, false):
-                    /// If we are not going to present then we clear any data.
-                    viewModel.lastCall = nil
-                    viewModel.isPresentingSubview = false
-                    viewModel.maxParticipantsCount = 0
-
-                case let (newActiveCall, activeCall, _) where newActiveCall != nil && activeCall != nil:
-                    /// The activeCall was replaced with another call. We should not present the
-                    /// subview. We will also hide any modals if any is visible.
-                    viewModel.lastCall = newActiveCall
-                    viewModel.isPresentingSubview = false
-                    viewModel.maxParticipantsCount = 0
-
-                case (let newActiveCall, nil, _) where newActiveCall != nil:
-                    /// A new call has started. We should not present the subview. We will also hide
-                    /// any modals if any is visible.
-                    viewModel.lastCall = newActiveCall
-                    viewModel.isPresentingSubview = false
-                    viewModel.maxParticipantsCount = 0
-
-                default:
-                    /// For every other case we won't perform any action.
-                    break
-                }
-            }
-            .onReceive(viewModel.activeCall?.state.$participants) {
-                /// Every time participants update, we store the maximum number of participants in
-                /// the call (during call's duration).
-                let newMaxParticipantsCount = max(viewModel.maxParticipantsCount, $0.count)
-                if newMaxParticipantsCount != viewModel.maxParticipantsCount {
-                    log
-                        .debug(
-                            "CallEnded view modifier updated maxParticipantsCount:\(viewModel.maxParticipantsCount) → \(newMaxParticipantsCount)"
-                        )
-                    viewModel.maxParticipantsCount = newMaxParticipantsCount
-                }
+            .onReceive(viewModel.callEnded) {
+                viewModel.didEnd($0, presentationValidator: presentationValidator)
             }
     }
 }
@@ -152,55 +182,11 @@ private struct CallEndedViewModifier_iOS13<Subview: View>: ViewModifier {
         content
             .sheet(isPresented: $viewModel.isPresentingSubview) {
                 subviewProvider(viewModel.lastCall) {
-                    viewModel.lastCall = nil
                     viewModel.isPresentingSubview = false
                 }
             }
-            .onReceive(viewModel.$activeCall) { call in
-                log
-                    .debug(
-                        "CallEnded view modifier received newValue:\(call?.cId ?? "nil") oldValue:\(viewModel.lastCall?.cId ?? "nil") isPresentingSubview:\(viewModel.isPresentingSubview) maxParticipantsCount:\(viewModel.maxParticipantsCount)."
-                    )
-
-                switch (call, viewModel.lastCall, viewModel.isPresentingSubview) {
-                case (nil, let activeCall, false)
-                    where activeCall != nil && viewModel
-                    .maxParticipantsCount > 1 && presentationValidator(viewModel.lastCall):
-                    /// The following presentation criteria are required:
-                    /// - The activeCall was ended.
-                    /// - Participants, during call's duration, grew to more than one.
-                    viewModel.isPresentingSubview = true
-
-                case let (newActiveCall, activeCall, _) where newActiveCall != nil && activeCall != nil:
-                    /// The activeCall was replaced with another call. We should not present the
-                    /// subview. We will also hide any modals if any is visible.
-                    viewModel.lastCall = newActiveCall
-                    viewModel.isPresentingSubview = false
-                    viewModel.maxParticipantsCount = 0
-
-                case (let newActiveCall, nil, _) where newActiveCall != nil:
-                    /// The activeCall was replaced with another call. We should not present the
-                    /// subview. We will also hide any modals if any is visible.
-                    viewModel.lastCall = newActiveCall
-                    viewModel.isPresentingSubview = false
-                    viewModel.maxParticipantsCount = 0
-
-                default:
-                    /// For every other case we won't perform any action.
-                    break
-                }
-            }
-            .onReceive(viewModel.activeCall?.state.$participants) {
-                /// Every time participants update, we store the maximum number of participants in
-                /// the call (during call's duration).
-                let newMaxParticipantsCount = max(viewModel.maxParticipantsCount, $0.count)
-                if newMaxParticipantsCount != viewModel.maxParticipantsCount {
-                    log
-                        .debug(
-                            "CallEnded view modifier updated maxParticipantsCount:\(viewModel.maxParticipantsCount) → \(newMaxParticipantsCount)"
-                        )
-                    viewModel.maxParticipantsCount = newMaxParticipantsCount
-                }
+            .onReceive(viewModel.callEnded) {
+                viewModel.didEnd($0, presentationValidator: presentationValidator)
             }
     }
 }
@@ -210,7 +196,8 @@ extension View {
     /// A viewModifier that observes callState from StreamVideo. Once the following criteria are being
     /// fulfilled, presents a modal with the provided content.
     /// Activation criteria:
-    /// - Active call was ended.
+    /// - Active call was ended. A call that another call replaces does not
+    ///   count.
     /// - Participants, during call's duration, grew to more than one.
     ///
     /// - Parameters:

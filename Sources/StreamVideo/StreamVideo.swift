@@ -55,7 +55,7 @@ public class StreamVideo: ObservableObject, @unchecked Sendable {
                 )
             }
 
-            if ringingCall != nil {
+            if activeCall != nil, ringingCall != nil {
                 Task(disposableBag: disposableBag) { @MainActor [weak self] in
                     self?.ringingCall = nil
                 }
