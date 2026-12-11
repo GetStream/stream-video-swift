@@ -25,34 +25,6 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     @Injected(\.applicationStateAdapter) private var applicationStateAdapter
     private let disposableBag = DisposableBag()
 
-    /// Represents a call that is being managed by the service.
-    final class CallEntry: Equatable, @unchecked Sendable {
-        var call: Call
-        var callUUID: UUID
-        var createdBy: User?
-        var hasBeenAnswered: Bool = false
-        var ringingTimedOut: Bool = false
-        var isEndedElsewhere: Bool = false
-        var leaveReason: String?
-        @Atomic var leaveInitiator: Call.LeaveInitiator = .callkit
-
-        init(
-            call: Call,
-            callUUID: UUID = .init()
-        ) {
-            self.call = call
-            self.callUUID = callUUID
-        }
-
-        static func == (
-            lhs: CallKitService.CallEntry,
-            rhs: CallKitService.CallEntry
-        ) -> Bool {
-            lhs.call.cId == rhs.call.cId
-                && lhs.callUUID == rhs.callUUID
-        }
-    }
-
     /// Current `StreamVideo` client. Update when user logs in.
     public var streamVideo: StreamVideo? {
         didSet { didUpdate(streamVideo) }
@@ -91,7 +63,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     /// The unique identifier for the call.
     open var callId: String {
-        if let active, let callEntry = callEntry(for: active) {
+        if let active = registry.activeCallUUID, let callEntry = registry.registration(for: active) {
             return callEntry.call.callId
         } else {
             return ""
@@ -100,7 +72,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     /// The type of call.
     open var callType: String {
-        if let active, let callEntry = callEntry(for: active) {
+        if let active = registry.activeCallUUID, let callEntry = registry.registration(for: active) {
             return callEntry.call.callType
         } else {
             return ""
@@ -166,11 +138,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         service: self
     )
 
-    private var _storage: [UUID: CallEntry] = [:]
-    private let storageAccessQueue: UnfairQueue = .init()
-    private var active: UUID?
+    private let registry = CallKitCallRegistry()
 
-    var callCount: Int { storageAccessQueue.sync { _storage.count } }
+    var callCount: Int { registry.count }
 
     private var callEndedNotificationCancellable: AnyCancellable?
     private var ringingTimerCancellable: AnyCancellable?
@@ -255,7 +225,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             subsystems: .callKit
         )
 
-        guard let streamVideo, let callEntry = callEntry(for: callUUID) else {
+        guard let streamVideo, let callEntry = registry.registration(for: callUUID) else {
             log.warning(
                 """
                 CallKit operation:reportIncomingCall cannot be fulfilled because 
@@ -294,8 +264,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 }
 
                 guard
-                    self.callEntry(for: callUUID) === callEntry,
-                    !callEntry.hasBeenAnswered
+                    self.registry.registration(for: callUUID) === callEntry,
+                    !self.registry.isAnswered(callEntry)
                 else { return }
 
                 if streamVideo.state.ringingCall?.cId != callEntry.call.cId {
@@ -309,8 +279,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 let callState = try await callEntry.call.get()
                 // A delayed GET can include this device's own acceptance.
                 guard
-                    self.callEntry(for: callUUID) === callEntry,
-                    !callEntry.hasBeenAnswered
+                    self.registry.registration(for: callUUID) === callEntry,
+                    !self.registry.isAnswered(callEntry)
                 else { return }
 
                 if let leaveReason = checkIfCallWasHandled(callState: callState) {
@@ -324,13 +294,13 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                         leaveReason: leaveReason
                     )
                 } else {
-                    callEntry.createdBy = callState.call.createdBy.toUser
+                    registry.setCreatedBy(callState.call.createdBy.toUser, for: callEntry)
                     setUpRingingTimer(for: callState)
                 }
             } catch {
                 guard
-                    self.callEntry(for: callUUID) === callEntry,
-                    !callEntry.hasBeenAnswered
+                    self.registry.registration(for: callUUID) === callEntry,
+                    !self.registry.isAnswered(callEntry)
                 else { return }
 
                 log.error(
@@ -360,8 +330,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         // Accepted elsewhere.
         /// device). No action is required.
         guard
-            let newCallEntry = callEntry(for: response.callCid),
-            newCallEntry.callUUID != active, // Ensure that the new call isn't the currently active one.
+            let newCallEntry = registry.registration(forCid: response.callCid),
+            newCallEntry.callUUID != registry.activeCallUUID, // Ensure that the new call isn't the currently active one.
             response.user.id == streamVideo?.user.id
         else {
             return
@@ -371,9 +341,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             Call accepted
             callId:\(newCallEntry.call.callId)
             callType:\(newCallEntry.call.callType)
-            callerId:\(newCallEntry.createdBy?.id)
-            ringingTimedOut:\(newCallEntry.ringingTimedOut)
-            isEndedElsewhere:\(newCallEntry.isEndedElsewhere)
+            callerId:\(registry.createdBy(of: newCallEntry)?.id)
+            ringingTimedOut:\(registry.ringingTimedOut(of: newCallEntry))
+            isEndedElsewhere:\(registry.isEndedElsewhere(of: newCallEntry))
             """,
             subsystems: .callKit
         )
@@ -381,21 +351,21 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         systemAdapter.reportAnsweredElsewhere(callUUID: newCallEntry.callUUID)
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        set(nil, for: newCallEntry.callUUID)
+        registry.remove(newCallEntry.callUUID)
         callCache.remove(for: newCallEntry.call.cId)
     }
 
     /// Handle a rejection from the same user or the call creator elsewhere.
     open func callRejected(_ response: CallRejectedEvent) {
         guard
-            let newCallEntry = callEntry(for: response.callCid),
-            newCallEntry.callUUID != active // Ensure that the new call isn't the currently active one.
+            let newCallEntry = registry.registration(forCid: response.callCid),
+            newCallEntry.callUUID != registry.activeCallUUID // Ensure that the new call isn't the currently active one.
         else {
             return
         }
 
         let isCurrentUserRejection = response.user.id == streamVideo?.user.id
-        let isCallCreatorRejection = response.user.id == newCallEntry.createdBy?.id
+        let isCallCreatorRejection = response.user.id == registry.createdBy(of: newCallEntry)?.id
 
         guard
             (isCurrentUserRejection || isCallCreatorRejection)
@@ -407,9 +377,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             Call rejected
             callId:\(newCallEntry.call.callId)
             callType:\(newCallEntry.call.callType)
-            callerId:\(newCallEntry.createdBy?.id)
-            ringingTimedOut:\(newCallEntry.ringingTimedOut)
-            isEndedElsewhere:\(newCallEntry.isEndedElsewhere)
+            callerId:\(registry.createdBy(of: newCallEntry)?.id)
+            ringingTimedOut:\(registry.ringingTimedOut(of: newCallEntry))
+            isEndedElsewhere:\(registry.isEndedElsewhere(of: newCallEntry))
             isCurrentUserRejection:\(isCurrentUserRejection)
             isCallCreatorRejection:\(isCallCreatorRejection)
             """,
@@ -419,7 +389,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         systemAdapter.reportDeclinedElsewhere(callUUID: newCallEntry.callUUID)
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        set(nil, for: newCallEntry.callUUID)
+        registry.remove(newCallEntry.callUUID)
         callCache.remove(for: newCallEntry.call.cId)
     }
 
@@ -466,14 +436,12 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     /// Provider reset: end and clean up calls.
     open func providerDidReset(_ provider: CXProvider) {
         log.debug("CXProvider didReset.", subsystems: .callKit)
-        storageAccessQueue.sync {
-            for (_, entry) in _storage {
-                entry.call.didPerform(.didReset)
-                entry.call.leave(
-                    initiator: .callkit,
-                    reason: Call.LeaveReason.callkitProviderReset.rawValue
-                )
-            }
+        registry.forEachWhileLocked { registration in
+            registration.call.didPerform(.didReset)
+            registration.call.leave(
+                initiator: .callkit,
+                reason: Call.LeaveReason.callkitProviderReset.rawValue
+            )
         }
     }
 
@@ -500,7 +468,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         /// of the audio session during a call.
         audioStore.dispatch(.callKit(.activate(audioSession)))
 
-        observeCallSettings(active)
+        observeCallSettings(registry.activeCallUUID)
     }
 
     public func provider(
@@ -548,16 +516,16 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         perform action: CXAnswerCallAction
     ) {
         guard
-            action.callUUID != active,
-            let callToJoinEntry = callEntry(for: action.callUUID)
+            action.callUUID != registry.activeCallUUID,
+            let callToJoinEntry = registry.registration(for: action.callUUID)
         else {
             return action.fail()
         }
 
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        active = action.callUUID
-        callToJoinEntry.hasBeenAnswered = true
+        registry.activeCallUUID = action.callUUID
+        registry.markAnswered(callToJoinEntry)
         callToJoinEntry.call.didPerform(.performAnswerCall)
 
         // Guards the answer action so it is completed exactly once across the
@@ -587,7 +555,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             }
             log
                 .debug(
-                    "Answering VoIP incoming call with callId:\(callToJoinEntry.call.callId) callType:\(callToJoinEntry.call.callType) callerId:\(callToJoinEntry.createdBy?.id)."
+                    "Answering VoIP incoming call with callId:\(callToJoinEntry.call.callId) callType:\(callToJoinEntry.call.callType) callerId:\(registry.createdBy(of: callToJoinEntry)?.id)."
                 )
 
             var isJoining = false
@@ -600,7 +568,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
                 // The end action removes the entry and leaves the call. Do
                 // not join a call that ended while accept was running.
-                guard callEntry(for: action.callUUID) != nil else {
+                guard registry.registration(for: action.callUUID) != nil else {
                     completeActionOnce { action.fail() }
                     return
                 }
@@ -658,7 +626,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                         reason: Call.LeaveReason.callkitAnswerFailed.rawValue
                     )
                 }
-                set(nil, for: action.callUUID)
+                registry.remove(action.callUUID)
                 log.error(error, subsystems: .callKit)
                 // Reset the bridge if the CallKit-driven join flow aborts
                 // before the call becomes active.
@@ -691,7 +659,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     ) {
         guard
             let answerAction = action as? CXAnswerCallAction,
-            let callToJoinEntry = callEntry(for: answerAction.callUUID)
+            let callToJoinEntry = registry.registration(for: answerAction.callUUID)
         else {
             log.warning(
                 "CallKit timed out performing action:\(action).",
@@ -705,7 +673,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             CallKit timed out performing the answer action while joining
             callId:\(callToJoinEntry.call.callId)
             callType:\(callToJoinEntry.call.callType)
-            callerId:\(callToJoinEntry.createdBy?.id)
+            callerId:\(registry.createdBy(of: callToJoinEntry)?.id)
             """,
             subsystems: .callKit
         )
@@ -714,7 +682,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             initiator: .callkit,
             reason: Call.LeaveReason.callkitJoinTimeout.rawValue
         )
-        set(nil, for: answerAction.callUUID)
+        registry.remove(answerAction.callUUID)
         eventPipelineSubject.send(.idle)
     }
 
@@ -724,9 +692,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     ) {
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        let currentCallWasEnded = action.callUUID == active
+        let currentCallWasEnded = action.callUUID == registry.activeCallUUID
 
-        guard let stackEntry = callEntry(for: action.callUUID) else {
+        guard let stackEntry = registry.registration(for: action.callUUID) else {
             action.fail()
             return
         }
@@ -741,7 +709,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 Ending VoIP call with
                 callId:\(stackEntry.call.callId)
                 callType:\(stackEntry.call.callType)
-                callerId:\(stackEntry.createdBy?.id)
+                callerId:\(registry.createdBy(of: stackEntry)?.id)
                 """,
                 subsystems: .callKit
             )
@@ -751,19 +719,19 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 eventPipelineSubject.send(.reject)
                 stackEntry.call.didPerform(.performEndCall)
                 stackEntry.call.leave(
-                    initiator: stackEntry.leaveInitiator,
-                    reason: stackEntry.leaveReason ?? "CXEndCallAction"
+                    initiator: registry.leaveInitiator(of: stackEntry),
+                    reason: registry.leaveReason(of: stackEntry) ?? "CXEndCallAction"
                 )
             } else {
                 do {
-                    let rejectionReason = if let leaveReason = stackEntry.leaveReason {
+                    let rejectionReason = if let leaveReason = registry.leaveReason(of: stackEntry) {
                         leaveReason
                     } else {
                         await streamVideo?
                             .rejectionReasonProvider
                             .reason(
                                 for: stackEntry.call.cId,
-                                ringTimeout: stackEntry.ringingTimedOut
+                                ringTimeout: registry.ringingTimedOut(of: stackEntry)
                             )
                     }
                     log.debug(
@@ -783,7 +751,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                     log.error(error, subsystems: .callKit)
                 }
             }
-            set(nil, for: actionCallUUID)
+            registry.remove(actionCallUUID)
         }
 
         // Always return to idle once CallKit has finished processing the
@@ -797,7 +765,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         perform action: CXSetMutedCallAction
     ) {
         guard
-            let stackEntry = callEntry(for: action.callUUID)
+            let stackEntry = registry.registration(for: action.callUUID)
         else {
             action.fail()
             return
@@ -940,44 +908,11 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     ) {
         // Inspect and mark the entry as ended while holding the storage lock so
         // competing end requests cannot overwrite the original end cause.
-        let result: (CallEntry, Bool)? = storageAccessQueue.sync {
-            guard
-                let callEndedEntry = _storage.first(where: { $0.value.call.cId == cId })?.value
-            else {
-                return nil
-            }
-
-            let wasAlreadyMarkedEnded = callEndedEntry.leaveReason != nil
-                || callEndedEntry.isEndedElsewhere
-                || callEndedEntry.ringingTimedOut
-
-            guard wasAlreadyMarkedEnded == false else {
-                // A previous caller already decided why this call ended.
-                return (callEndedEntry, false)
-            }
-
-            if ringingTimedOut {
-                callEndedEntry.ringingTimedOut = true
-            } else {
-                callEndedEntry.isEndedElsewhere = true
-            }
-
-            if let leaveReason {
-                callEndedEntry.leaveReason = leaveReason
-            }
-            switch leaveReason {
-            case StreamRejectionReasonProvider.HandledCallReason.callEventReceived.rawValue:
-                callEndedEntry.leaveInitiator = .remoteEvent
-            case StreamRejectionReasonProvider.HandledCallReason.autoLeave.rawValue:
-                callEndedEntry.leaveInitiator = .app
-            default:
-                break
-            }
-
-            _storage[callEndedEntry.callUUID] = callEndedEntry
-
-            return (callEndedEntry, true)
-        }
+        let result = registry.markEnded(
+            cid: cId,
+            ringingTimedOut: ringingTimedOut,
+            leaveReason: leaveReason
+        )
 
         guard let result else {
             return
@@ -990,10 +925,10 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             CallEnded
             callId:\(callEndedEntry.call.callId)
             callType:\(callEndedEntry.call.callType)
-            callerId:\(callEndedEntry.createdBy?.id)
-            ringingTimedOut:\(callEndedEntry.ringingTimedOut)
-            isEndedElsewhere:\(callEndedEntry.isEndedElsewhere)
-            leaveReason:\(callEndedEntry.leaveReason ?? "nil")
+            callerId:\(registry.createdBy(of: callEndedEntry)?.id)
+            ringingTimedOut:\(registry.ringingTimedOut(of: callEndedEntry))
+            isEndedElsewhere:\(registry.isEndedElsewhere(of: callEndedEntry))
+            leaveReason:\(registry.leaveReason(of: callEndedEntry) ?? "nil")
             """,
             subsystems: .callKit
         )
@@ -1019,8 +954,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     private func participantAutoLeavePolicyTriggered() {
         guard
-            let active,
-            let activeCallEntry = callEntry(for: active)
+            let active = registry.activeCallUUID,
+            let activeCallEntry = registry.registration(for: active)
         else {
             return
         }
@@ -1065,43 +1000,18 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     private func registerCall(cid: String) -> UUID {
         let idComponents = cid.components(separatedBy: ":")
-        var uuid = uuidFactory.get()
-        if
+        let uuid = uuidFactory.get()
+        guard
             idComponents.count >= 2,
             let call = streamVideo?.call(
                 callType: idComponents[0],
                 callId: idComponents[1]
-            ) {
-            storageAccessQueue.sync {
-                // Duplicate pushes must retain the original call entry.
-                if let existing = _storage.values.first(where: { $0.call.cId == cid }) {
-                    uuid = existing.callUUID
-                } else {
-                    _storage[uuid] = .init(call: call, callUUID: uuid)
-                }
-            }
+            )
+        else {
+            return uuid
         }
-        return uuid
-    }
-
-    // MARK: - Storage Access
-
-    private func set(_ value: CallEntry?, for key: UUID) {
-        storageAccessQueue.sync {
-            _storage[key] = value
-        }
-    }
-
-    private func callEntry(for cId: String) -> CallEntry? {
-        storageAccessQueue.sync {
-            _storage
-                .first { $0.value.call.cId == cId }?
-                .value
-        }
-    }
-
-    private func callEntry(for uuid: UUID) -> CallEntry? {
-        storageAccessQueue.sync { _storage[uuid] }
+        // Duplicate pushes must retain the original call entry.
+        return registry.register(cid: cid, callUUID: uuid, call: call)
     }
 
     private func observeCallSettings(
@@ -1110,7 +1020,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         let key = "call-settings-observation"
         guard
             let callUUID,
-            let callEntry = callEntry(for: callUUID)
+            let callEntry = registry.registration(for: callUUID)
         else {
             disposableBag.remove(key)
             return
@@ -1136,7 +1046,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         muteProcessingQueue.addTaskOperation { [weak self] in
             guard
                 let self,
-                callUUID == active,
+                callUUID == registry.activeCallUUID,
                 isMuted != muted
             else {
                 return
@@ -1156,9 +1066,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         muteProcessingQueue.addTaskOperation { [weak self] in
             guard
                 let self,
-                request.callUUID == active,
+                request.callUUID == registry.activeCallUUID,
                 isMuted != request.isMuted,
-                let stackEntry = callEntry(for: request.callUUID)
+                let stackEntry = registry.registration(for: request.callUUID)
             else {
                 return
             }
