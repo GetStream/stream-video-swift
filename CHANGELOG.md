@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### ✅ Added
 - Add `LivestreamPlayer.JoinPolicy.live`, which joins when the livestream goes live and again after each restart, and `onDismiss` to close the player screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
+- `InjectedValues[\.cameraCapturerOverride]` lets an app supply the camera capturer a call publishes from (for example both cameras at once through `AVCaptureMultiCamSession`, composited into one picture). Frames still go through the processing pipeline; the SDK's camera-specific operations do nothing while it is set.
 
 ### 🐞 Fixed
 - Keep the content of `onReceive` with an optional publisher when the publisher appears or goes. Before, SwiftUI rebuilt the content, for example the call screen under `onCallEnded`. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
