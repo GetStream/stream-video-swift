@@ -55,6 +55,8 @@ Preserve the command's exit status when filtering its output.
 The console log can omit XCTest assertion messages. Read them from the result bundle
 with `xcrun xcresulttool get test-results tests --path <bundle>.xcresult`.
 Fastlane can skip suites or retry failures. Check actual test execution.
+After a runner error, a passing failed-only retry proves only the methods executed on the retry.
+Check the original result for the requested methods before reporting suite coverage.
 
 The DemoApp prints SDK logs to the console only when `STREAM_VIDEO_TERMINAL_LOGS=1`.
 Otherwise the console shows only WebRTC logs.

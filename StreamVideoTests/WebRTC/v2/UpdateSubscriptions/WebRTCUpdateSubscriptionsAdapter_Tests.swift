@@ -27,6 +27,7 @@ final class WebRTCUpdateSubscriptionsAdapter_Tests: XCTestCase, @unchecked Senda
 
     override func setUp() {
         super.setUp()
+        mockSFUStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
         _ = subject
         subject.startObservation()
     }
