@@ -1700,6 +1700,19 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         await safeFulfillment(of: [idle, reject], enforceOrder: true)
     }
 
+    /// The system calls the delegate on the main queue, where the ringing
+    /// timer is armed, so the end action clears the timer there.
+    @MainActor
+    func test_endAction_ringingTimerIsClearedBeforeReturning() {
+        subject.ringingTimerCancellable = DefaultTimer
+            .publish(every: 60)
+            .sink { _ in }
+
+        subject.provider(callProvider, perform: CXEndCallAction(call: .init()))
+
+        XCTAssertNil(subject.ringingTimerCancellable)
+    }
+
     // MARK: - setUpRingingTimer
 
     /// The first timer has the earlier deadline, so it fires first unless the

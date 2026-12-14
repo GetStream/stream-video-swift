@@ -157,12 +157,14 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     var callCount: Int { storageAccessQueue.sync { _storage.count } }
 
     private var callEndedNotificationCancellable: AnyCancellable?
-    private var ringingTimerCancellable: AnyCancellable?
+    /// The ringing timer of the last incoming call.
+    var ringingTimerCancellable: AnyCancellable?
 
     private lazy var store: Store<Namespace> = Namespace.store(
         initialState: .init(),
         middleware: [
-            Namespace.MuteMiddleware(service: self)
+            Namespace.MuteMiddleware(service: self),
+            Namespace.EndMiddleware(service: self)
         ]
     )
 
@@ -426,10 +428,12 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         ringingTimedOut: Bool,
         leaveReason: String? = nil
     ) {
-        endCall(
-            cId,
-            ringingTimedOut: ringingTimedOut,
-            leaveReason: leaveReason
+        store.dispatch(
+            .callEnded(
+                cId: cId,
+                ringingTimedOut: ringingTimedOut,
+                leaveReason: leaveReason
+            )
         )
     }
 
@@ -711,74 +715,10 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         _ provider: CXProvider,
         perform action: CXEndCallAction
     ) {
+        // The delegate runs on main, where the ringing timer is armed.
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        let currentCallWasEnded = action.callUUID == active
-
-        guard let stackEntry = callEntry(for: action.callUUID) else {
-            action.fail()
-            return
-        }
-        let actionCallUUID = action.callUUID
-
-        Task(disposableBag: disposableBag) { [weak self] in
-            guard let self else {
-                return
-            }
-            log.debug(
-                """
-                Ending VoIP call with
-                callId:\(stackEntry.call.callId)
-                callType:\(stackEntry.call.callType)
-                callerId:\(stackEntry.createdBy?.id)
-                """,
-                subsystems: .callKit
-            )
-            if currentCallWasEnded {
-                // Clear any transitional UI state when the current CallKit call
-                // is ended before or during the join flow.
-                eventPipelineSubject.send(.reject)
-                stackEntry.call.didPerform(.performEndCall)
-                stackEntry.call.leave(
-                    initiator: stackEntry.leaveInitiator,
-                    reason: stackEntry.leaveReason ?? "CXEndCallAction"
-                )
-            } else {
-                do {
-                    let rejectionReason = if let leaveReason = stackEntry.leaveReason {
-                        leaveReason
-                    } else {
-                        await streamVideo?
-                            .rejectionReasonProvider
-                            .reason(
-                                for: stackEntry.call.cId,
-                                ringTimeout: stackEntry.ringingTimedOut
-                            )
-                    }
-                    log.debug(
-                        """
-                        Rejecting with reason: \(rejectionReason ?? "nil")
-                        call:\(stackEntry.call.callId)
-                        callType: \(stackEntry.call.callType)
-                        """,
-                        subsystems: .callKit
-                    )
-                    // Keep CallViewModel in sync when an incoming CallKit call
-                    // is rejected before it becomes the active call.
-                    eventPipelineSubject.send(.reject)
-                    stackEntry.call.didPerform(.performRejectCall)
-                    try await stackEntry.call.reject(reason: rejectionReason)
-                } catch {
-                    log.error(error, subsystems: .callKit)
-                }
-            }
-            set(nil, for: actionCallUUID)
-        }
-
-        // Always return to idle once CallKit has finished processing the
-        // action so future system actions start from a clean state.
-        eventPipelineSubject.send(.idle)
-        action.fulfill()
+        store.dispatch(.performEndCall(action))
     }
 
     open func provider(
@@ -900,106 +840,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         )
     }
 
-    private func endCall(
-        _ cId: String,
-        ringingTimedOut: Bool,
-        leaveReason: String? = nil
-    ) {
-        // Inspect and mark the entry as ended while holding the storage lock so
-        // competing end requests cannot overwrite the original end cause.
-        let result: (CallEntry, Bool)? = storageAccessQueue.sync {
-            guard
-                let callEndedEntry = _storage.first(where: { $0.value.call.cId == cId })?.value
-            else {
-                return nil
-            }
-
-            let wasAlreadyMarkedEnded = callEndedEntry.leaveReason != nil
-                || callEndedEntry.isEndedElsewhere
-                || callEndedEntry.ringingTimedOut
-
-            guard wasAlreadyMarkedEnded == false else {
-                // A previous caller already decided why this call ended.
-                return (callEndedEntry, false)
-            }
-
-            if ringingTimedOut {
-                callEndedEntry.ringingTimedOut = true
-            } else {
-                callEndedEntry.isEndedElsewhere = true
-            }
-
-            if let leaveReason {
-                callEndedEntry.leaveReason = leaveReason
-            }
-            switch leaveReason {
-            case StreamRejectionReasonProvider.HandledCallReason.callEventReceived.rawValue:
-                callEndedEntry.leaveInitiator = .remoteEvent
-            case StreamRejectionReasonProvider.HandledCallReason.autoLeave.rawValue:
-                callEndedEntry.leaveInitiator = .app
-            default:
-                break
-            }
-
-            _storage[callEndedEntry.callUUID] = callEndedEntry
-
-            return (callEndedEntry, true)
-        }
-
-        guard let result else {
-            return
-        }
-
-        let (callEndedEntry, shouldRequestTransaction) = result
-
-        log.debug(
-            """
-            CallEnded
-            callId:\(callEndedEntry.call.callId)
-            callType:\(callEndedEntry.call.callType)
-            callerId:\(callEndedEntry.createdBy?.id)
-            ringingTimedOut:\(callEndedEntry.ringingTimedOut)
-            isEndedElsewhere:\(callEndedEntry.isEndedElsewhere)
-            leaveReason:\(callEndedEntry.leaveReason ?? "nil")
-            """,
-            subsystems: .callKit
-        )
-        guard shouldRequestTransaction else {
-            return
-        }
-
-        // Only the first transition to ended should enqueue a CallKit end
-        // action. Later callers reuse the stored end state and exit above.
-        Task(disposableBag: disposableBag) { [weak self] in
-            do {
-                // End the call.
-                try await self?.requestTransaction(
-                    CXEndCallAction(
-                        call: callEndedEntry.callUUID
-                    )
-                )
-            } catch {
-                log.error(error, subsystems: .callKit)
-            }
-        }
-    }
-
     private func participantAutoLeavePolicyTriggered() {
-        guard
-            let active,
-            let activeCallEntry = callEntry(for: active)
-        else {
-            return
-        }
-
-        callEnded(
-            activeCallEntry.call.cId,
-            ringingTimedOut: false,
-            leaveReason: StreamRejectionReasonProvider
-                .HandledCallReason
-                .autoLeave
-                .rawValue
-        )
+        store.dispatch(.didTriggerParticipantAutoLeave)
     }
 
     private func buildProvider(
@@ -1083,7 +925,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         }
     }
 
-    private func callEntry(for cId: String) -> CallEntry? {
+    /// The registered call with the cid.
+    func callEntry(for cId: String) -> CallEntry? {
         storageAccessQueue.sync {
             _storage
                 .first { $0.value.call.cId == cId }?

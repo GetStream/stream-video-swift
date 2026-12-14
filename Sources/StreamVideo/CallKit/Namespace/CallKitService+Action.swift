@@ -2,7 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
-import CallKit
+@preconcurrency import CallKit
 import Foundation
 
 extension CallKitService.Namespace {
@@ -15,5 +15,14 @@ extension CallKitService.Namespace {
 
         /// CallKit activated the audio session.
         case didActivateAudioSession
+
+        /// A ringing or active call ended. The first cause wins.
+        case callEnded(cId: String, ringingTimedOut: Bool, leaveReason: String?)
+
+        /// The system asks to end a call.
+        case performEndCall(CXEndCallAction)
+
+        /// The participant auto-leave policy asks to end the active call.
+        case didTriggerParticipantAutoLeave
     }
 }

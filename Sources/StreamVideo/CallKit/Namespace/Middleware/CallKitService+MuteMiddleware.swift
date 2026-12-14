@@ -52,6 +52,8 @@ extension CallKitService.Namespace {
                 performSetMutedCall(action)
             case .didActivateAudioSession:
                 observeCallSettings(service?.active)
+            default:
+                break
             }
         }
 
