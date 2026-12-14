@@ -17,6 +17,8 @@ public final class JoinCallResponse: Sendable, Decodable {
     public let ownCapabilities: [OwnCapability]
     /// How the client should play the call when it is not given SFU credentials
     public let playback: PlaybackResponse?
+    /// The ring this request created, when it rang
+    public let ringId: String?
     public let statsOptions: StatsOptions
 
     public init(
@@ -28,6 +30,7 @@ public final class JoinCallResponse: Sendable, Decodable {
         membership: MemberResponse? = nil,
         ownCapabilities: [OwnCapability],
         playback: PlaybackResponse? = nil,
+        ringId: String? = nil,
         statsOptions: StatsOptions
     ) {
         self.call = call
@@ -38,6 +41,7 @@ public final class JoinCallResponse: Sendable, Decodable {
         self.membership = membership
         self.ownCapabilities = ownCapabilities
         self.playback = playback
+        self.ringId = ringId
         self.statsOptions = statsOptions
     }
 
@@ -51,6 +55,7 @@ public final class JoinCallResponse: Sendable, Decodable {
         self.membership = try container.decodeIfPresent(MemberResponse.self, forKey: .membership)
         self.ownCapabilities = try container.decode([OwnCapability].self, forKey: .ownCapabilities)
         self.playback = try container.decodeIfPresent(PlaybackResponse.self, forKey: .playback)
+        self.ringId = try container.decodeIfPresent(String.self, forKey: .ringId)
         self.statsOptions = try container.decode(StatsOptions.self, forKey: .statsOptions)
     }
 }
@@ -65,6 +70,7 @@ extension JoinCallResponse: Hashable {
             lhs.membership == rhs.membership &&
             lhs.ownCapabilities == rhs.ownCapabilities &&
             lhs.playback == rhs.playback &&
+            lhs.ringId == rhs.ringId &&
             lhs.statsOptions == rhs.statsOptions
     }
 
@@ -77,6 +83,7 @@ extension JoinCallResponse: Hashable {
         hasher.combine(membership)
         hasher.combine(ownCapabilities)
         hasher.combine(playback)
+        hasher.combine(ringId)
         hasher.combine(statsOptions)
     }
 }

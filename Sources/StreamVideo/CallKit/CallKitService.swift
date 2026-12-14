@@ -345,6 +345,17 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         }
     }
 
+    /// Stores the ring id of a VoIP push on the reported call, so that
+    /// answering or declining in CallKit sends it.
+    func storeRingId(_ ringId: String, forCallCid cid: String) {
+        guard let call = callEntry(for: cid)?.call else {
+            return
+        }
+        Task(disposableBag: disposableBag) { @MainActor in
+            call.state.ringId = ringId
+        }
+    }
+
     /// Handle acceptance by the same user on another device.
     open func callAccepted(_ response: CallAcceptedEvent) {
         // Accepted elsewhere.

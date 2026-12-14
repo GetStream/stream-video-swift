@@ -478,6 +478,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             id: callId,
             ringCallRequest: request
         )
+        await state.update(from: response)
         return response
     }
 

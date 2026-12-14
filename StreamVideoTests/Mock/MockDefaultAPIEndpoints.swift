@@ -88,7 +88,7 @@ final class MockDefaultAPIEndpoints: DefaultAPIEndpoints, Mockable, @unchecked S
         case getCall(type: String, id: String, membersLimit: Int?, ring: Bool?, notify: Bool?, video: Bool?)
         case updateCall(type: String, id: String, request: UpdateCallRequest)
         case getOrCreateCall(type: String, id: String, request: GetOrCreateCallRequest)
-        case acceptCall(type: String, id: String)
+        case acceptCall(type: String, id: String, request: AcceptCallRequest)
         case blockUser(type: String, id: String, request: BlockUserRequest)
         case deleteCall(type: String, id: String, request: DeleteCallRequest)
         case sendCallEvent(type: String, id: String, request: SendEventRequest)
@@ -149,8 +149,8 @@ final class MockDefaultAPIEndpoints: DefaultAPIEndpoints, Mockable, @unchecked S
                 return (type, id, request)
             case let .getOrCreateCall(type, id, request):
                 return (type, id, request)
-            case let .acceptCall(type, id):
-                return (type, id)
+            case let .acceptCall(type, id, request):
+                return (type, id, request)
             case let .blockUser(type, id, request):
                 return (type, id, request)
             case let .deleteCall(type, id, request):
@@ -310,8 +310,8 @@ final class MockDefaultAPIEndpoints: DefaultAPIEndpoints, Mockable, @unchecked S
         return try stubbedResult(for: .getOrCreateCall)
     }
 
-    func acceptCall(type: String, id: String) async throws -> AcceptCallResponse {
-        stubbedFunctionInput[.acceptCall]?.append(.acceptCall(type: type, id: id))
+    func acceptCall(type: String, id: String, acceptCallRequest: AcceptCallRequest) async throws -> AcceptCallResponse {
+        stubbedFunctionInput[.acceptCall]?.append(.acceptCall(type: type, id: id, request: acceptCallRequest))
         return try stubbedResult(for: .acceptCall)
     }
 

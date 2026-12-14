@@ -110,14 +110,46 @@ final class CallStateMachineStageRejectingStage_Tests: StreamVideoTestCase, @unc
         XCTAssertEqual(mockDefaultAPI.timesCalled(.rejectCall), 1)
     }
 
+    func test_execute_withRingId_sendsTheRingIdAndTheReason() async throws {
+        let (call, subject) = await prepare(reason: "busy")
+        await MainActor.run { call.state.ringId = "ring-1" }
+        mockDefaultAPI.stub(for: .rejectCall, with: response)
+
+        _ = subject.transition(from: .idle(.init(call: call)))
+
+        await fulfilmentInMainActor { self.transitionedToStage?.id == .rejected }
+        let request = try XCTUnwrap(rejectRequests.first)
+        XCTAssertEqual(rejectRequests.count, 1)
+        XCTAssertEqual(request.ringId, "ring-1")
+        XCTAssertEqual(request.reason, "busy")
+    }
+
+    func test_execute_withoutRingId_sendsNoRingId() async throws {
+        let (call, subject) = await prepare(reason: "busy")
+        mockDefaultAPI.stub(for: .rejectCall, with: response)
+
+        _ = subject.transition(from: .idle(.init(call: call)))
+
+        await fulfilmentInMainActor { self.transitionedToStage?.id == .rejected }
+        let request = try XCTUnwrap(rejectRequests.first)
+        XCTAssertEqual(rejectRequests.count, 1)
+        XCTAssertEqual(request, RejectCallRequest(reason: "busy"))
+    }
+
     // MARK: - Private Helpers
 
+    private var rejectRequests: [RejectCallRequest] {
+        mockDefaultAPI
+            .recordedInputPayload((String, String, RejectCallRequest).self, for: .rejectCall)?
+            .map(\.2) ?? []
+    }
+
     @MainActor
-    private func prepare() -> (MockCall, Call.StateMachine.Stage) {
+    private func prepare(reason: String? = nil) -> (MockCall, Call.StateMachine.Stage) {
         let call = MockCall(.dummy(coordinatorClient: mockDefaultAPI))
         let subject: Call.StateMachine.Stage = .rejecting(
             call,
-            input: .rejecting(.init(deliverySubject: deliverySubject))
+            input: .rejecting(.init(reason: reason, deliverySubject: deliverySubject))
         )
         subject.transition = { [weak self] in self?.transitionedToStage = $0 }
         return (call, subject)

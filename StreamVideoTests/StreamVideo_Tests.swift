@@ -142,6 +142,23 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(httpClient.requestCounter, 1)
     }
 
+    func test_ringRequest_responseWithRingId_storesTheRingIdOnTheCall() async throws {
+        let httpClient = HTTPClient_Mock()
+        httpClient.dataResponses = [
+            httpClient.decoder.decodingData(
+                for: RingCallResponse(duration: "1", membersIds: ["callee"], ringId: "ring-1")
+            )
+        ]
+        let subject = StreamVideo.mock(httpClient: httpClient)
+        self.streamVideo = subject
+        subject.state.connection = .connected
+        let call = subject.call(callType: callType, callId: callId)
+
+        try await call.ring(request: .init(membersIds: ["callee"]))
+
+        await fulfilmentInMainActor { call.state.ringId == "ring-1" }
+    }
+
     func test_streamVideo_activeCallAndLeave() async throws {
         // Given
         let streamVideo = StreamVideo.mock(httpClient: HTTPClient_Mock())

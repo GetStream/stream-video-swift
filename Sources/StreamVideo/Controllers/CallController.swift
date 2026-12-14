@@ -781,6 +781,7 @@ class CallController: @unchecked Sendable {
             notify: notify,
             playbackCapabilities: declaresPlaybackCapabilities ? [PlaybackResponse.PlaybackResponseType.hls.rawValue] : nil,
             ring: ring,
+            ringId: await call?.state.ringId,
             unifiedSessionId: webRTCCoordinator.stateAdapter.unifiedSessionId
         )
 

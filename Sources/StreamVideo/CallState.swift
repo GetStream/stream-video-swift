@@ -185,6 +185,11 @@ public class CallState: ObservableObject {
     /// Compared with the current session ID, so it need not be reset.
     private(set) var sessionIdWithPolledAccept: String?
 
+    /// The newest ring of this call, from a ring event, a VoIP push or a
+    /// response that rang. Accept, reject and join send it back, so the
+    /// backend can match them to the ring. Leaving or ending clears it.
+    var ringId: String?
+
     private var durationCancellable: AnyCancellable?
     private nonisolated let disposableBag = DisposableBag()
 
@@ -225,6 +230,7 @@ public class CallState: ObservableObject {
             update(from: event.call)
         case let .typeCallEndedEvent(event):
             update(from: event.call)
+            ringId = nil
         case let .typeCallLiveStartedEvent(event):
             update(from: event.call)
         case let .typeCallMemberAddedEvent(event):
@@ -268,8 +274,7 @@ public class CallState: ObservableObject {
         case let .typeCallRejectedEvent(event):
             update(from: event.call)
         case let .typeCallRingEvent(event):
-            update(from: event.call)
-            mergeMembers(event.members)
+            update(from: event)
         case let .typeCallSessionEndedEvent(event):
             update(from: event.call)
         case let .typeCallSessionParticipantJoinedEvent(event):
@@ -434,6 +439,7 @@ public class CallState: ObservableObject {
         update(from: response.call, file: file, function: function, line: line)
         mergeMembers(response.members)
         ownCapabilities = response.ownCapabilities
+        ringId = response.ringId ?? ringId
     }
     
     internal func update(
@@ -445,6 +451,7 @@ public class CallState: ObservableObject {
         update(from: response.call, file: file, function: function, line: line)
         mergeMembers(response.members)
         ownCapabilities = response.ownCapabilities
+        ringId = response.ringId ?? ringId
         statsCollectionInterval = response.statsOptions.reportingIntervalMs / 1000
         hlsStats = makeHLSStats(from: response)
         // The authenticator rejects invalid grants before this point.
@@ -520,8 +527,13 @@ public class CallState: ObservableObject {
     ) {
         update(from: event.call, file: file, function: function, line: line)
         mergeMembers(event.members)
+        ringId = event.ringId ?? ringId
     }
     
+    internal func update(from response: RingCallResponse) {
+        ringId = response.ringId ?? ringId
+    }
+
     internal func update(
         from response: CallResponse,
         file: StaticString = #file,
