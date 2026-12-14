@@ -119,12 +119,12 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(failure.leaveInitiator, .sdkError)
     }
 
-    func test_cleanUp_resetsMaxConsecutiveNegotiationFailures() async {
+    func test_cleanUp_keepsMaxConsecutiveNegotiationFailures() async {
         subject.setMaxConsecutiveNegotiationFailures(5)
 
         await subject.cleanUp()
 
-        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 3)
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 5)
     }
 
     // MARK: - connect

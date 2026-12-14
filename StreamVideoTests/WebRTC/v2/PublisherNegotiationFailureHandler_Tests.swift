@@ -57,7 +57,7 @@ final class PublisherNegotiationFailureHandler_Tests: XCTestCase, @unchecked Sen
         XCTAssertEqual(subject.maxConsecutiveFailures, 1)
     }
 
-    func test_reset_restoresLimitAndClearsStreakAndPendingRejection() async {
+    func test_reset_keepsLimitAndClearsStreakAndPendingRejection() async {
         subject.setMaxConsecutiveFailures(2)
         reject(in: .joined)
         enter(.joining)
@@ -65,8 +65,7 @@ final class PublisherNegotiationFailureHandler_Tests: XCTestCase, @unchecked Sen
 
         subject.reset()
 
-        XCTAssertEqual(subject.maxConsecutiveFailures, 3)
-        subject.setMaxConsecutiveFailures(2)
+        XCTAssertEqual(subject.maxConsecutiveFailures, 2)
         enter(.joined)
         await flush()
         XCTAssertEqual(entered.wrappedValue.last?.id, .joined)

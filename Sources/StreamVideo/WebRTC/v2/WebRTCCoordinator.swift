@@ -496,7 +496,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         negotiationFailureHandler.setMaxConsecutiveFailures(count)
     }
 
-    /// Clears the failure state and restores the default limit of `3`.
+    /// Clears the failure state. The configured limit stays set.
     func resetNegotiationFailures() {
         negotiationFailureHandler.reset()
     }

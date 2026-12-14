@@ -10,8 +10,8 @@ import StreamCore
 /// after too many consecutive rejections.
 ///
 /// Only the stages that own the session (`joining`, `peerConnectionPreparing`,
-/// `joined`) count. Any other stage means the peer connection is being
-/// replaced, so the outcome is stale. An acceptance resets the streak.
+/// `joined`) count. Outcomes in any other stage are ignored, because they may
+/// belong to a replaced peer connection. An acceptance resets the streak.
 ///
 /// A rejection before `joined` waits for that stage. Leaving earlier would not
 /// fail the pending join (IOS-2343).
@@ -53,12 +53,11 @@ final class PublisherNegotiationFailureHandler: @unchecked Sendable {
         queue.sync { limit = max(1, count) }
     }
 
-    /// Clears the streak and the pending rejection. Restores the limit `3`.
+    /// Clears the streak and the pending rejection. Keeps the configured limit.
     func reset() {
         queue.sync {
             consecutiveFailures = 0
             hasPendingRejection = false
-            limit = 3
         }
     }
 
@@ -104,7 +103,7 @@ final class PublisherNegotiationFailureHandler: @unchecked Sendable {
         }
     }
 
-    /// Counts a rejection. Leaves the call at the limit, else requests a rejoin.
+    /// Counts a rejection. Leaves at the limit, else requests a rejoin.
     private func applyRejection(
         from stage: WebRTCCoordinator.StateMachine.Stage,
         transition: (WebRTCCoordinator.StateMachine.Stage) -> Void

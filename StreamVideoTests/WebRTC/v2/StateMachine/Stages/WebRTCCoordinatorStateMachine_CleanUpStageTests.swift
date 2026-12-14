@@ -167,7 +167,7 @@ final class WebRTCCoordinatorStateMachine_CleanUpStageTests: XCTestCase, @unchec
         XCTAssertEqual(subject.context.rejoinMaxAttempts, 10)
         XCTAssertEqual(subject.context.rejoinAttemptWindow, 120)
         XCTAssertTrue(subject.context.rejoinAttemptTimestamps.isEmpty)
-        XCTAssertEqual(mockCoordinatorStack.coordinator.maxConsecutiveNegotiationFailures, 3)
+        XCTAssertEqual(mockCoordinatorStack.coordinator.maxConsecutiveNegotiationFailures, 5)
         XCTAssertNil(subject.context.isRejoiningFromSessionID)
         XCTAssertTrue(subject.context.migratingFromSFU.isEmpty)
         XCTAssertNil(subject.context.migrationStatusObserver)

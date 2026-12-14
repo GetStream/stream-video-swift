@@ -1623,7 +1623,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// limit, it leaves the call with the reason
     /// `repeated_negotiation_failures`. An accepted negotiation resets the
     /// streak. A rejection that finishes during join applies once the call
-    /// reaches `joined`. The limit returns to `3` when the call cleans up.
+    /// reaches `joined`. Clean-up resets the failure count, but the limit
+    /// you set stays on this `Call` instance.
     ///
     /// - Note: Unlike the JS SDK, `camera.enable()`, `microphone.enable()` and
     ///   `startScreensharing()` do not throw for a rejection.
