@@ -19,6 +19,9 @@ extension CallKitService.Namespace {
             hasVideo: Bool
         )
 
+        /// The system asks to answer a call.
+        case performAnswerCall(CXAnswerCallAction)
+
         /// The system asks to mute or unmute a call.
         case performSetMutedCall(CXSetMutedCallAction)
 

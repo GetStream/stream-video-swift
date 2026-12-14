@@ -1522,6 +1522,63 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func test_reportIncomingCall_answeredWhileCheckingCall_ringingTimerIsNotLeftArmed() async throws {
+        let callUUID = UUID()
+        uuidFactory.getResult = callUUID
+        let service = AnswerWhileCheckingCallService()
+        subject = service
+        subject.callController = callController
+        subject.callProvider = callProvider
+        stubConnectionState(to: .connected)
+        let call = stubCall(response: defaultGetCallResponse)
+        call.waitForJoinToResume = true
+        defer { call.resumeJoin() }
+        subject.streamVideo = mockedStreamVideo
+        let callProvider = self.callProvider!
+        // Answer after the answered check and before the timer is armed.
+        // The wait exits early only if the answer is marked off the main
+        // thread.
+        service.onCheckIfCallWasHandled = {
+            service.provider(callProvider, perform: CXAnswerCallAction(call: callUUID))
+            let deadline = Date().addingTimeInterval(0.5)
+            while service.callEntry(for: callUUID)?.hasBeenAnswered != true,
+                  Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        }
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        await fulfillment { service.ringingTimerCallCount == 1 }
+        await fulfillment { call.timesCalled(.join) == 1 }
+        XCTAssertNil(service.ringingTimerCancellable)
+    }
+
+    @MainActor
+    func test_reportIncomingCall_callIsRinging_hooksRunOnMainThread() async {
+        let service = RecordingIncomingCallService()
+        subject = service
+        subject.callController = callController
+        subject.callProvider = callProvider
+        stubConnectionState(to: .connected)
+        _ = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        await fulfillment { service.ringingTimerCallCount == 1 }
+        XCTAssertEqual(service.hooksRanOnMainThread, [true, true])
+    }
+
+    @MainActor
     func test_callEnded_remoteEventAfterLocalEnd_preservesFirstCause() async throws {
         let previousDevice = InjectedValues[\.currentDevice]
         let device = CurrentDevice(currentDeviceProvider: { .phone })
@@ -2388,10 +2445,33 @@ private class MockUUIDFactory: UUIDProviding {
 
 private final class RecordingIncomingCallService: CallKitService, @unchecked Sendable {
     @Atomic var ringingTimerCallCount = 0
+    private(set) var hooksRanOnMainThread: [Bool] = []
+
+    override func checkIfCallWasHandled(callState: GetCallResponse) -> String? {
+        hooksRanOnMainThread.append(Thread.isMainThread)
+        return super.checkIfCallWasHandled(callState: callState)
+    }
 
     override func setUpRingingTimer(for callState: GetCallResponse) {
+        hooksRanOnMainThread.append(Thread.isMainThread)
         ringingTimerCallCount += 1
         super.setUpRingingTimer(for: callState)
+    }
+}
+
+/// Runs a closure while the incoming call flow checks the fetched call.
+private final class AnswerWhileCheckingCallService: CallKitService, @unchecked Sendable {
+    @Atomic var ringingTimerCallCount = 0
+    var onCheckIfCallWasHandled: (() -> Void)?
+
+    override func checkIfCallWasHandled(callState: GetCallResponse) -> String? {
+        onCheckIfCallWasHandled?()
+        return nil
+    }
+
+    override func setUpRingingTimer(for callState: GetCallResponse) {
+        super.setUpRingingTimer(for: callState)
+        ringingTimerCallCount += 1
     }
 }
 
