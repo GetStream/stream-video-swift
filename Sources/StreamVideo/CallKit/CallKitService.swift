@@ -12,18 +12,12 @@ import StreamWebRTC
 /// Manages CallKit integration for VoIP calls.
 open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
-    struct MuteRequest: Equatable {
-        var callUUID: UUID
-        var isMuted: Bool
-    }
-
     @Injected(\.callCache) private var callCache
     @Injected(\.uuidFactory) private var uuidFactory
     @Injected(\.currentDevice) private var currentDevice
     @Injected(\.audioStore) private var audioStore
-    @Injected(\.permissions) private var permissions
-    @Injected(\.applicationStateAdapter) private var applicationStateAdapter
-    private let disposableBag = DisposableBag()
+    /// Holds the tasks of the service. A new `streamVideo` cancels them.
+    let disposableBag = DisposableBag()
 
     /// Represents a call that is being managed by the service.
     final class CallEntry: Equatable, @unchecked Sendable {
@@ -157,17 +151,20 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     private var _storage: [UUID: CallEntry] = [:]
     private let storageAccessQueue: UnfairQueue = .init()
-    private var active: UUID?
+    /// The UUID of the answered call. It is never cleared.
+    var active: UUID?
 
     var callCount: Int { storageAccessQueue.sync { _storage.count } }
 
     private var callEndedNotificationCancellable: AnyCancellable?
     private var ringingTimerCancellable: AnyCancellable?
 
-    private let muteActionSubject = PassthroughSubject<MuteRequest, Never>()
-    private var muteActionCancellable: AnyCancellable?
-    private let muteProcessingQueue = OperationQueue(maxConcurrentOperationCount: 1)
-    private var isMuted: Bool?
+    private lazy var store: Store<Namespace> = Namespace.store(
+        initialState: .init(),
+        middleware: [
+            Namespace.MuteMiddleware(service: self)
+        ]
+    )
 
     /// Initialize.
     override public init() {
@@ -178,6 +175,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         self.eventPipeline = eventPipelineSubject.eraseToAnyPublisher()
 
         super.init()
+        // Build the store here, as `lazy` is not thread-safe.
+        _ = store
 
         // Subscribe to the call ended notification.
         callEndedNotificationCancellable = NotificationCenter
@@ -194,18 +193,6 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                         .rawValue
                 )
             }
-
-        /// - Important:
-        /// It used to debounce System's attempts to mute/unmute the call. It seems that the system
-        /// performs rapid mute/unmute attempts when the call is being joined or moving to foreground.
-        /// The observation below is in place to guard and normalise those attempts to avoid
-        /// - rapid speaker and mic toggles
-        /// - unnecessary attempts to mute/unmute the mic
-        muteActionCancellable = muteActionSubject
-            .removeDuplicates()
-            .filter { [weak self] _ in self?.applicationStateAdapter.state != .foreground }
-            .debounce(for: 0.5, scheduler: DispatchQueue.global(qos: .userInteractive))
-            .sink { [weak self] in self?.performMuteRequest($0) }
 
         participantAutoLeavePolicy.onPolicyTriggered = { [weak self] in
             self?.participantAutoLeavePolicyTriggered()
@@ -498,7 +485,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         /// of the audio session during a call.
         audioStore.dispatch(.callKit(.activate(audioSession)))
 
-        observeCallSettings(active)
+        store.dispatch(.didActivateAudioSession)
     }
 
     public func provider(
@@ -798,29 +785,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         _ provider: CXProvider,
         perform action: CXSetMutedCallAction
     ) {
-        guard
-            let stackEntry = callEntry(for: action.callUUID)
-        else {
-            action.fail()
-            return
-        }
-
-        guard permissions.hasMicrophonePermission else {
-            if action.isMuted {
-                action.fulfill()
-            } else {
-                action.fail()
-            }
-            return
-        }
-
-        muteActionSubject.send(
-            .init(
-                callUUID: stackEntry.callUUID,
-                isMuted: action.isMuted
-            )
-        )
-        action.fulfill()
+        store.dispatch(.performSetMutedCall(action))
     }
 
     // MARK: - Helpers
@@ -1111,7 +1076,8 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     // MARK: - Storage Access
 
-    private func set(_ value: CallEntry?, for key: UUID) {
+    /// Registers or removes the call at the UUID.
+    func set(_ value: CallEntry?, for key: UUID) {
         storageAccessQueue.sync {
             _storage[key] = value
         }
@@ -1125,83 +1091,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         }
     }
 
-    private func callEntry(for uuid: UUID) -> CallEntry? {
+    /// The registered call at the UUID.
+    func callEntry(for uuid: UUID) -> CallEntry? {
         storageAccessQueue.sync { _storage[uuid] }
-    }
-
-    private func observeCallSettings(
-        _ callUUID: UUID?
-    ) {
-        let key = "call-settings-observation"
-        guard
-            let callUUID,
-            let callEntry = callEntry(for: callUUID)
-        else {
-            disposableBag.remove(key)
-            return
-        }
-
-        Task { @MainActor in
-            callEntry
-                .call
-                .state
-                .$callSettings
-                .map { $0.audioOn == false }
-                .removeDuplicates()
-                .log(.debug, subsystems: .callKit) { "Will perform SetMutedCallAction with muted:\($0). " }
-                .sink { [weak self] in self?.performCallSettingMuteRequest($0, callUUID: callUUID) }
-                .store(in: disposableBag, key: key)
-        }
-    }
-
-    private func performCallSettingMuteRequest(
-        _ muted: Bool,
-        callUUID: UUID
-    ) {
-        muteProcessingQueue.addTaskOperation { [weak self] in
-            guard
-                let self,
-                callUUID == active,
-                isMuted != muted
-            else {
-                return
-            }
-            do {
-                try await requestTransaction(CXSetMutedCallAction(call: callUUID, muted: muted))
-                isMuted = muted
-            } catch {
-                log.warning("Unable to apply CallSettings.audioOn:\(!muted).", subsystems: .callKit)
-            }
-        }
-    }
-
-    private func performMuteRequest(_ request: MuteRequest) {
-        muteProcessingQueue.addTaskOperation { [weak self] in
-            guard
-                let self,
-                request.callUUID == active,
-                isMuted != request.isMuted,
-                let stackEntry = callEntry(for: request.callUUID)
-            else {
-                return
-            }
-
-            do {
-                if request.isMuted {
-                    stackEntry.call.didPerform(.performSetMutedCall)
-                    try await stackEntry.call.microphone.disable()
-                } else {
-                    stackEntry.call.didPerform(.performSetMutedCall)
-                    try await stackEntry.call.microphone.enable()
-                }
-                isMuted = request.isMuted
-            } catch {
-                log.error(
-                    "Unable to set call uuid:\(request.callUUID) muted:\(request.isMuted) state.",
-                    error: error
-                )
-            }
-        }
     }
 }
 
