@@ -488,7 +488,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     }
 
     /// How many consecutive publisher negotiations the SFU may reject before
-    /// the call is left. `0` means the call is never left for this reason.
+    /// the call is left. The value is always at least `1`.
     ///
     /// The coordinator owns the value for the whole call, so it survives
     /// stage transitions and rejoins.
@@ -501,13 +501,10 @@ final class WebRTCCoordinator: @unchecked Sendable {
     ///
     /// The default is `3`. The value returns to `3` on clean-up.
     ///
-    /// - Parameter count: The limit. `0`, and values below `0` (raised to
-    ///   `0`), never leave the call for repeated rejections and keep
-    ///   requesting a rejoin. The separate rejoin limit still applies. The
-    ///   JS SDK raises values below `1` to `1`. This differs on purpose, like
-    ///   `setDisconnectionTimeout(0)`.
+    /// - Parameter count: The limit. Values below `1` are clamped to `1`,
+    ///   like the JS SDK. This prevents a rejoin loop.
     func setMaxConsecutiveNegotiationFailures(_ count: Int) {
-        let count = max(0, count)
+        let count = max(1, count)
         negotiationQueue.sync { negotiationFailuresLimit = count }
         log.debug("Max consecutive negotiation failures was set to \(count).")
     }
@@ -575,8 +572,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
             let isLimitReached = negotiationQueue.sync {
                 hasPendingNegotiationRejection = false
                 consecutiveNegotiationFailures += 1
-                return negotiationFailuresLimit > 0
-                    && consecutiveNegotiationFailures >= negotiationFailuresLimit
+                return consecutiveNegotiationFailures
+                    >= negotiationFailuresLimit
             }
             transitionAfterNegotiationRejection(
                 from: stage,
@@ -616,8 +613,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
                 guard hasPendingNegotiationRejection else { return nil }
                 hasPendingNegotiationRejection = false
                 consecutiveNegotiationFailures += 1
-                return negotiationFailuresLimit > 0
-                    && consecutiveNegotiationFailures >= negotiationFailuresLimit
+                return consecutiveNegotiationFailures
+                    >= negotiationFailuresLimit
             }
             guard let isLimitReached else { return }
             transitionAfterNegotiationRejection(

@@ -1632,13 +1632,11 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// - Note: This differs from the JS SDK, where `publish()` rejects when
     ///   the negotiation fails. `camera.enable()`, `microphone.enable()`
     ///   and `startScreensharing()` do not throw for a rejection. They stay
-    ///   fire-and-forget. The JS SDK also raises values below 1 to 1. Here,
-    ///   `0` never leaves the call for repeated rejections, like
-    ///   `setDisconnectionTimeout(0)`.
+    ///   fire-and-forget.
     ///
     /// - Parameter count: The maximum number of consecutive rejections.
-    ///   Defaults to 3. `0`, and values below 0 (raised to 0), disable
-    ///   leaving for repeated rejections and keep requesting a rejoin.
+    ///   Defaults to 3. Values below 1 are clamped to 1, like the JS SDK.
+    ///   This prevents a rejoin loop.
     public func setMaxConsecutiveNegotiationFailures(_ count: Int) {
         callController.setMaxConsecutiveNegotiationFailures(count)
     }

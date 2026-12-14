@@ -108,16 +108,16 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 5)
     }
 
-    func test_setMaxConsecutiveNegotiationFailures_zero_keepsZero() {
+    func test_setMaxConsecutiveNegotiationFailures_zero_clampsToOne() {
         subject.setMaxConsecutiveNegotiationFailures(0)
 
-        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 0)
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 1)
     }
 
-    func test_setMaxConsecutiveNegotiationFailures_negativeCount_clampsToZero() {
+    func test_setMaxConsecutiveNegotiationFailures_negativeCount_clampsToOne() {
         subject.setMaxConsecutiveNegotiationFailures(-2)
 
-        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 0)
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 1)
     }
 
     func test_setMaxConsecutiveNegotiationFailures_stageContextReplaced_keepsLimit() {
@@ -174,40 +174,21 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(failure.leaveInitiator, .sdkError)
     }
 
-    func test_publisherNegotiation_limitZero_neverLeavesAndKeepsRejoining()
+    func test_publisherNegotiation_limitZero_clampsToOneAndLeavesOnFirstRejection()
         async throws {
         let publisher = try await preparePublisher()
         subject.setMaxConsecutiveNegotiationFailures(0)
 
-        for round in 1...4 {
-            await reject(in: .joined, with: publisher)
-            await fulfillment {
-                self.visitedStageIDs.wrappedValue
-                    .filter { $0 == .disconnected }.count == round
-            }
+        await reject(in: .joined, with: publisher)
+        await fulfillment { self.visitedStageIDs.wrappedValue.contains(.leaving) }
+
+        await fulfillment {
+            await !self.mockClientEventReporter.abortedFailures.isEmpty
         }
-
-        XCTAssertEqual(
-            subject.stateMachine.currentStage.context.reconnectionStrategy,
-            .rejoin
-        )
-        await assertDidNotLeave()
-    }
-
-    func test_publisherNegotiation_negativeLimit_neverLeavesAndKeepsRejoining()
-        async throws {
-        let publisher = try await preparePublisher()
-        subject.setMaxConsecutiveNegotiationFailures(-3)
-
-        for round in 1...4 {
-            await reject(in: .joined, with: publisher)
-            await fulfillment {
-                self.visitedStageIDs.wrappedValue
-                    .filter { $0 == .disconnected }.count == round
-            }
-        }
-
-        await assertDidNotLeave()
+        let failures = await mockClientEventReporter.abortedFailures
+        let failure = try XCTUnwrap(failures.last)
+        XCTAssertEqual(failure.leaveReason, "repeated_negotiation_failures")
+        XCTAssertEqual(failure.leaveInitiator, .sdkError)
     }
 
     func test_publisherNegotiation_rejectionWhileJoining_keepsStageUntilJoined()
@@ -256,18 +237,6 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         try await assertPendingRejectionLeavesOnceJoined(
             rejectedIn: .peerConnectionPreparing
         )
-    }
-
-    func test_publisherNegotiation_rejectionWhileJoining_limitZero_rejoinsOnceJoined()
-        async throws {
-        let publisher = try await preparePublisher()
-        subject.setMaxConsecutiveNegotiationFailures(0)
-
-        await reject(in: .joining, with: publisher)
-        enterWithoutWaiting(.joined)
-
-        await fulfillment { self.currentStageID == .disconnected }
-        await assertDidNotLeave()
     }
 
     func test_publisherNegotiation_pendingRejectionThenAcceptance_staysJoined()
