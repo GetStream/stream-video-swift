@@ -55,6 +55,8 @@ public class StreamVideo: ObservableObject, @unchecked Sendable {
                 )
             }
 
+            // Replacing a call sets `activeCall` to nil first. Keep the
+            // incoming ringing call until the new active call is set.
             if activeCall != nil, ringingCall != nil {
                 Task(disposableBag: disposableBag) { @MainActor [weak self] in
                     self?.ringingCall = nil

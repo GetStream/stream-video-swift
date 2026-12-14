@@ -1561,14 +1561,6 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
 
     // MARK: - End & Accept
 
-    func test_respondsToExecuteTransactionDelegateSelector() {
-        XCTAssertTrue(
-            subject.responds(
-                to: #selector(CXProviderDelegate.provider(_:execute:))
-            )
-        )
-    }
-
     @MainActor
     func test_endAndAcceptTransaction_endThenAnswer_leavesPreviousCallWithActiveCallReplaced() async throws {
         let (callA, uuidA, callB, uuidB) = try await reportAnsweredAndRingingCalls()
@@ -1577,7 +1569,6 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             CXAnswerCallAction(call: uuidB)
         ])
 
-        XCTAssertFalse(execute(transaction))
         perform(transaction)
 
         await assertPreviousCallWasReplaced(callA, replacedBy: callB)
@@ -1591,7 +1582,6 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             CXEndCallAction(call: uuidA)
         ])
 
-        XCTAssertFalse(execute(transaction))
         perform(transaction)
 
         await assertPreviousCallWasReplaced(callA, replacedBy: callB)
@@ -1602,7 +1592,6 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         let (callA, uuidA, callB, _) = try await reportAnsweredAndRingingCalls()
         let transaction = CXTransaction(action: CXEndCallAction(call: uuidA))
 
-        XCTAssertFalse(execute(transaction))
         perform(transaction)
 
         await fulfillment { callA.timesCalled(.leave) == 1 }
@@ -1623,7 +1612,6 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             CXAnswerCallAction(call: uuidA)
         ])
 
-        XCTAssertFalse(execute(transaction))
         perform(transaction)
 
         await fulfillment { callA.timesCalled(.leave) == 1 }
@@ -1649,7 +1637,6 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             CXAnswerCallAction(call: uuidB)
         ])
 
-        XCTAssertFalse(execute(transaction))
         perform(transaction)
 
         await fulfillment { callA.timesCalled(.leave) == 1 }
@@ -1663,6 +1650,41 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             ]
         )
         XCTAssertEqual(callA.leaveInitiators, [.remoteEvent])
+    }
+
+    @MainActor
+    func test_endAndAcceptTransaction_withUntrackedAnswer_leavesWithCXEndCallAction() async throws {
+        let (callA, uuidA, _, _) = try await reportAnsweredAndRingingCalls()
+        let transaction = CXTransaction(actions: [
+            CXEndCallAction(call: uuidA),
+            CXAnswerCallAction(call: UUID())
+        ])
+
+        perform(transaction)
+
+        await fulfillment { callA.timesCalled(.leave) == 1 }
+        XCTAssertEqual(
+            callA.recordedInputPayload(String.self, for: .leave),
+            ["CXEndCallAction"]
+        )
+    }
+
+    @MainActor
+    func test_endAndAcceptTransaction_withPriorEndedElsewhere_leavesWithCXEndCallAction() async throws {
+        let (callA, uuidA, _, uuidB) = try await reportAnsweredAndRingingCalls()
+        subject.callEnded(cid, ringingTimedOut: false, leaveReason: nil)
+        let transaction = CXTransaction(actions: [
+            CXEndCallAction(call: uuidA),
+            CXAnswerCallAction(call: uuidB)
+        ])
+
+        perform(transaction)
+
+        await fulfillment { callA.timesCalled(.leave) == 1 }
+        XCTAssertEqual(
+            callA.recordedInputPayload(String.self, for: .leave),
+            ["CXEndCallAction"]
+        )
     }
 
     // MARK: - didActivate
@@ -2206,14 +2228,10 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         return (callA, uuidA, callB, uuidB)
     }
 
-    private func execute(_ transaction: CXTransaction) -> Bool {
-        (subject as CXProviderDelegate)
-            .provider?(callProvider, execute: transaction) ?? false
-    }
-
-    /// Performs the actions in order, as CallKit does when `execute` is
-    /// not handled.
+    /// Performs the actions in order. CallKit keeps the transaction in
+    /// `pendingTransactions` until all of its actions are fulfilled.
     private func perform(_ transaction: CXTransaction) {
+        callProvider.stubbedPendingTransactions = [transaction]
         for action in transaction.actions {
             if let action = action as? CXEndCallAction {
                 subject.provider(callProvider, perform: action)
@@ -2221,6 +2239,7 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
                 subject.provider(callProvider, perform: action)
             }
         }
+        callProvider.stubbedPendingTransactions = []
     }
 
     private func assertPreviousCallWasReplaced(
