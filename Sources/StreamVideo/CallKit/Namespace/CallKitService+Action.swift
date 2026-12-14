@@ -10,6 +10,15 @@ extension CallKitService.Namespace {
     /// The CallKit actions and the events that the service handles.
     enum StoreAction: Sendable, StoreActionBoxProtocol {
 
+        /// The service reported an incoming call to CallKit.
+        case didReportIncomingCall(
+            callUUID: UUID,
+            cid: String,
+            localizedCallerName: String,
+            callerId: String,
+            hasVideo: Bool
+        )
+
         /// The system asks to mute or unmute a call.
         case performSetMutedCall(CXSetMutedCallAction)
 

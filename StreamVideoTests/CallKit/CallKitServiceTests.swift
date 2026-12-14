@@ -1429,6 +1429,25 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    @MainActor
+    func test_reportIncomingCall_streamVideoNil_callEndedRunsBeforeReturning() {
+        let service = RecordingEndedCallService()
+        subject = service
+        subject.callController = callController
+        subject.callProvider = callProvider
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId
+        ) { _ in }
+
+        XCTAssertEqual(
+            service.leaveReasons,
+            [StreamRejectionReasonProvider.HandledCallReason.notConfigured.rawValue]
+        )
+    }
+
     // MARK: - callParticipantLeft
 
     @MainActor
@@ -2395,12 +2414,14 @@ private final class RecordingAnswerCallAction: CXAnswerCallAction, @unchecked Se
 
 private final class RecordingEndedCallService: CallKitService, @unchecked Sendable {
     var onCallEnded: (@Sendable (String) -> Void)?
+    private(set) var leaveReasons: [String?] = []
 
     override func callEnded(
         _ cId: String,
         ringingTimedOut: Bool,
         leaveReason: String? = nil
     ) {
+        leaveReasons.append(leaveReason)
         onCallEnded?(cId)
     }
 }

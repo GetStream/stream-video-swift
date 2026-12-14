@@ -162,6 +162,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     private lazy var store: Store<Namespace> = Namespace.store(
         initialState: .init(),
         middleware: [
+            Namespace.IncomingCallMiddleware(service: self),
             Namespace.MuteMiddleware(service: self),
             Namespace.EndMiddleware(service: self)
         ]
@@ -233,10 +234,10 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             subsystems: .callKit
         )
 
-        guard let streamVideo, let callEntry = callEntry(for: callUUID) else {
+        guard streamVideo != nil, callEntry(for: callUUID) != nil else {
             log.warning(
                 """
-                CallKit operation:reportIncomingCall cannot be fulfilled because 
+                CallKit operation:reportIncomingCall cannot be fulfilled because
                 StreamVideo is nil.
                 """,
                 subsystems: .callKit
@@ -252,85 +253,15 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             return
         }
 
-        Task(disposableBag: disposableBag) { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
-            do {
-
-                if streamVideo.state.connection != .connected {
-                    let result = await Task(disposableBag: disposableBag) { [weak self] in
-                        try await self?.streamVideo?.connect()
-                    }.result
-
-                    switch result {
-                    case .success:
-                        break
-                    case let .failure(failure):
-                        throw failure
-                    }
-                }
-
-                guard
-                    self.callEntry(for: callUUID) === callEntry,
-                    !callEntry.hasBeenAnswered
-                else { return }
-
-                if streamVideo.state.ringingCall?.cId != callEntry.call.cId {
-                    streamVideo.state.ringingCall = callEntry.call
-                }
-
-                try missingPermissionPolicy
-                    .policy
-                    .reportCall()
-
-                let callState = try await callEntry.call.get()
-                // A delayed GET can include this device's own acceptance.
-                guard
-                    self.callEntry(for: callUUID) === callEntry,
-                    !callEntry.hasBeenAnswered
-                else { return }
-
-                if let leaveReason = checkIfCallWasHandled(callState: callState) {
-                    log.debug(
-                        "Ending call with reason:\(leaveReason) { uuid:\(callUUID), cid:\(cid), callerId:\(callerId), callerName:\(localizedCallerName) }",
-                        subsystems: .callKit
-                    )
-                    callEnded(
-                        cid,
-                        ringingTimedOut: false,
-                        leaveReason: leaveReason
-                    )
-                } else {
-                    callEntry.createdBy = callState.call.createdBy.toUser
-                    setUpRingingTimer(for: callState)
-                }
-            } catch {
-                guard
-                    self.callEntry(for: callUUID) === callEntry,
-                    !callEntry.hasBeenAnswered
-                else { return }
-
-                log.error(
-                    """
-                    Failed to report incoming call with 
-                    cid: \(cid)
-                    localizedCallerName: \(localizedCallerName)
-                    hasVideo: \(hasVideo)
-                    """,
-                    subsystems: .callKit,
-                    error: error
-                )
-                callEnded(
-                    cid,
-                    ringingTimedOut: false,
-                    leaveReason: StreamRejectionReasonProvider
-                        .HandledCallReason
-                        .reportCallFailed
-                        .rawValue
-                )
-            }
-        }
+        store.dispatch(
+            .didReportIncomingCall(
+                callUUID: callUUID,
+                cid: cid,
+                localizedCallerName: localizedCallerName,
+                callerId: callerId,
+                hasVideo: hasVideo
+            )
+        )
     }
 
     /// Handle acceptance by the same user on another device.
