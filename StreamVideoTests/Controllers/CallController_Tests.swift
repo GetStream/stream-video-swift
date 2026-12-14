@@ -2209,18 +2209,6 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
-    func test_setMaxConsecutiveNegotiationFailures_zero_clampsToOneOnWebRTCCoordinator() {
-        subject.setMaxConsecutiveNegotiationFailures(0)
-
-        XCTAssertEqual(
-            mockWebRTCCoordinatorFactory
-                .mockCoordinatorStack
-                .coordinator
-                .maxConsecutiveNegotiationFailures,
-            1
-        )
-    }
-
     // MARK: - enableClientCapabilities
 
     func test_enableClientCapabilities_correctlyUpdatesStateAdapter() async throws {

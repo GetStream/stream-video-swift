@@ -132,10 +132,10 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
     }
 
     /// Emits `true` when the SFU accepts a publisher negotiation and `false`
-    /// when it rejects one with a ``NegotiationError``.
+    /// when it rejects one with an SFU response error.
     ///
-    /// Other negotiation failures emit nothing. A failed rollback does not
-    /// hide a rejection, because the rejection is emitted before the rollback.
+    /// Other failures emit nothing. A failed rollback cannot hide the outcome,
+    /// because it is emitted before the rollback.
     var publisherNegotiationPublisher: AnyPublisher<Bool, Never> {
         publisherNegotiationSubject.eraseToAnyPublisher()
     }
@@ -926,8 +926,7 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             )
 
             try Task.checkCancellation()
-            // The SFU accepted the offer. A local answer failure below
-            // must not keep an earlier rejection streak alive.
+            // A local answer failure below must not keep a streak alive.
             if !isClosing {
                 publisherNegotiationSubject.send(true)
             }
@@ -941,9 +940,7 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             return
         } catch {
             log.error(error, subsystems: subsystem)
-            // Emit before the rollback, so a failed rollback cannot hide
-            // the SFU decision.
-            if error is NegotiationError, !isClosing {
+            if error.isSFUResponseError, !isClosing {
                 publisherNegotiationSubject.send(false)
             }
             await rollbackPendingNegotiation()

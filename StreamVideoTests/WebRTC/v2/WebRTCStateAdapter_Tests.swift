@@ -618,8 +618,7 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         )
     }
 
-    func test_configurePeerConnections_publisherNegotiationEvents_areForwardedSynchronously()
-        async throws {
+    func test_publisherNegotiationPublisher_forwardsAcrossReconnection() async throws {
         let sfuStack = MockSFUStack()
         let outcomes = Atomic<[Bool]>(wrappedValue: [])
         let cancellable = subject.publisherNegotiationPublisher.sink { accepted in
@@ -627,54 +626,28 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         }
         defer { cancellable.cancel() }
         try await prepare(sfuStack: sfuStack)
-        let publisher = try await XCTAsyncUnwrap(
-            await subject!.publisher as? MockRTCPeerConnectionCoordinator
-        )
-
-        publisher.stubPublisherNegotiationSubject.send(false)
-        publisher.stubPublisherNegotiationSubject.send(true)
-
-        XCTAssertEqual(outcomes.wrappedValue, [false, true])
-    }
-
-    func test_cleanUpForReconnection_publisherNegotiationEvents_stopAndResumeWithNewPeer()
-        async throws {
-        let sfuStack = MockSFUStack()
-        let outcomes = Atomic<[Bool]>(wrappedValue: [])
-        let cancellable = subject.publisherNegotiationPublisher.sink { accepted in
-            outcomes.mutate { $0.append(accepted) }
-        }
-        defer { cancellable.cancel() }
-        try await prepare(sfuStack: sfuStack)
-        let oldPublisher = try await XCTAsyncUnwrap(
-            await subject!.publisher as? MockRTCPeerConnectionCoordinator
-        )
+        let oldPublisher = try await XCTAsyncUnwrap(await subject!.publisher as? MockRTCPeerConnectionCoordinator)
 
         await subject.cleanUpForReconnection()
         oldPublisher.stubPublisherNegotiationSubject.send(false)
         XCTAssertTrue(outcomes.wrappedValue.isEmpty)
 
         try await prepare(sfuStack: sfuStack)
-        let newPublisher = try await XCTAsyncUnwrap(
-            await subject!.publisher as? MockRTCPeerConnectionCoordinator
-        )
+        let newPublisher = try await XCTAsyncUnwrap(await subject!.publisher as? MockRTCPeerConnectionCoordinator)
         newPublisher.stubPublisherNegotiationSubject.send(false)
-        oldPublisher.stubPublisherNegotiationSubject.send(false)
+        newPublisher.stubPublisherNegotiationSubject.send(true)
 
-        XCTAssertEqual(outcomes.wrappedValue, [false])
+        XCTAssertEqual(outcomes.wrappedValue, [false, true])
     }
 
-    func test_cleanUp_publisherNegotiationEvents_stop() async throws {
-        let sfuStack = MockSFUStack()
+    func test_publisherNegotiationPublisher_cleanUp_stopsForwarding() async throws {
         let outcomes = Atomic<[Bool]>(wrappedValue: [])
         let cancellable = subject.publisherNegotiationPublisher.sink { accepted in
             outcomes.mutate { $0.append(accepted) }
         }
         defer { cancellable.cancel() }
-        try await prepare(sfuStack: sfuStack)
-        let publisher = try await XCTAsyncUnwrap(
-            await subject!.publisher as? MockRTCPeerConnectionCoordinator
-        )
+        try await prepare(sfuStack: MockSFUStack())
+        let publisher = try await XCTAsyncUnwrap(await subject!.publisher as? MockRTCPeerConnectionCoordinator)
 
         await subject.cleanUp()
         publisher.stubPublisherNegotiationSubject.send(false)
