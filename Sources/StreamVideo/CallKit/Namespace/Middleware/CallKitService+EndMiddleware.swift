@@ -7,9 +7,11 @@ import Foundation
 
 extension CallKitService.Namespace {
 
-    /// Ends ringing and active calls: it requests the end action and
-    /// performs it.
+    /// Ends ringing and active calls: it requests the end action, performs
+    /// it, and ends calls that were answered or declined elsewhere.
     final class EndMiddleware: Middleware<CallKitService.Namespace>, @unchecked Sendable {
+
+        @Injected(\.callCache) private var callCache
 
         private weak var service: CallKitService?
 
@@ -32,6 +34,10 @@ extension CallKitService.Namespace {
                 performEndCall(action)
             case .didTriggerParticipantAutoLeave:
                 endActiveCall()
+            case let .callAccepted(response):
+                callAccepted(response)
+            case let .callRejected(response):
+                callRejected(response)
             default:
                 break
             }
@@ -180,6 +186,83 @@ extension CallKitService.Namespace {
             // action so future system actions start from a clean state.
             service.eventPipelineSubject.send(.idle)
             action.fulfill()
+        }
+
+        private func callAccepted(_ response: CallAcceptedEvent) {
+            // The same user accepted the call on another device.
+            guard
+                let service,
+                let newCallEntry = service.callEntry(for: response.callCid),
+                // Ensure that the new call isn't the currently active one.
+                newCallEntry.callUUID != service.active,
+                response.user.id == service.streamVideo?.user.id
+            else {
+                return
+            }
+            log.debug(
+                """
+                Call accepted
+                callId:\(newCallEntry.call.callId)
+                callType:\(newCallEntry.call.callType)
+                callerId:\(newCallEntry.createdBy?.id)
+                ringingTimedOut:\(newCallEntry.ringingTimedOut)
+                isEndedElsewhere:\(newCallEntry.isEndedElsewhere)
+                """,
+                subsystems: .callKit
+            )
+
+            service.callProvider.reportCall(
+                with: newCallEntry.callUUID,
+                endedAt: nil,
+                reason: .answeredElsewhere
+            )
+            service.ringingTimerCancellable?.cancel()
+            service.ringingTimerCancellable = nil
+            service.set(nil, for: newCallEntry.callUUID)
+            callCache.remove(for: newCallEntry.call.cId)
+        }
+
+        private func callRejected(_ response: CallRejectedEvent) {
+            guard
+                let service,
+                let newCallEntry = service.callEntry(for: response.callCid),
+                // Ensure that the new call isn't the currently active one.
+                newCallEntry.callUUID != service.active
+            else {
+                return
+            }
+
+            let isCurrentUserRejection = response.user.id == service.streamVideo?.user.id
+            let isCallCreatorRejection = response.user.id == newCallEntry.createdBy?.id
+
+            guard
+                (isCurrentUserRejection || isCallCreatorRejection)
+            else {
+                return
+            }
+            log.debug(
+                """
+                Call rejected
+                callId:\(newCallEntry.call.callId)
+                callType:\(newCallEntry.call.callType)
+                callerId:\(newCallEntry.createdBy?.id)
+                ringingTimedOut:\(newCallEntry.ringingTimedOut)
+                isEndedElsewhere:\(newCallEntry.isEndedElsewhere)
+                isCurrentUserRejection:\(isCurrentUserRejection)
+                isCallCreatorRejection:\(isCallCreatorRejection)
+                """,
+                subsystems: .callKit
+            )
+
+            service.callProvider.reportCall(
+                with: newCallEntry.callUUID,
+                endedAt: nil,
+                reason: .declinedElsewhere
+            )
+            service.ringingTimerCancellable?.cancel()
+            service.ringingTimerCancellable = nil
+            service.set(nil, for: newCallEntry.callUUID)
+            callCache.remove(for: newCallEntry.call.cId)
         }
 
         private func endActiveCall() {

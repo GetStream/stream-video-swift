@@ -24,5 +24,11 @@ extension CallKitService.Namespace {
 
         /// The participant auto-leave policy asks to end the active call.
         case didTriggerParticipantAutoLeave
+
+        /// A user accepted a call on another device.
+        case callAccepted(CallAcceptedEvent)
+
+        /// A user rejected a call on another device.
+        case callRejected(CallRejectedEvent)
     }
 }

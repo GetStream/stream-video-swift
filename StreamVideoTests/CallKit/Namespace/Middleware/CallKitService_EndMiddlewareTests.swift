@@ -11,6 +11,7 @@ final class CallKitService_EndMiddlewareTests: XCTestCase, @unchecked Sendable {
 
     private lazy var mockStreamVideo: MockStreamVideo! = .init()
     private lazy var callController: MockCXCallController! = .init()
+    private lazy var callProvider: MockCXProvider! = .init()
     private lazy var service: CallKitService! = .init()
     private lazy var call: Call! = .dummy()
     private lazy var callUUID: UUID! = .init()
@@ -22,12 +23,15 @@ final class CallKitService_EndMiddlewareTests: XCTestCase, @unchecked Sendable {
         super.setUp()
         _ = mockStreamVideo
         service.callController = callController
+        service.callProvider = callProvider
+        service.streamVideo = mockStreamVideo
     }
 
     override func tearDown() {
         subject = nil
         service = nil
         callController = nil
+        callProvider = nil
         call = nil
         callUUID = nil
         mockStreamVideo = nil
@@ -62,6 +66,38 @@ final class CallKitService_EndMiddlewareTests: XCTestCase, @unchecked Sendable {
 
         XCTAssertTrue(action.failWasCalled)
         XCTAssertFalse(action.fulfillWasCalled)
+    }
+
+    // MARK: - callAccepted
+
+    func test_apply_callAccepted_activeCall_isIgnored() {
+        registerCall()
+        service.active = callUUID
+
+        apply(
+            .callAccepted(
+                .dummy(callCid: call.cId, user: .dummy(id: mockStreamVideo.user.id))
+            )
+        )
+
+        XCTAssertTrue(callProvider.invocations.isEmpty)
+        XCTAssertNotNil(service.callEntry(for: callUUID))
+    }
+
+    // MARK: - callRejected
+
+    func test_apply_callRejected_byCreator_callIsReportedDeclinedElsewhere() {
+        let entry = registerCall()
+        entry.createdBy = .init(id: "creator")
+
+        apply(.callRejected(.dummy(callCid: call.cId, user: .dummy(id: "creator"))))
+
+        guard case let .reportCall(uuid, _, reason) = callProvider.invocations.last else {
+            return XCTFail("Expected reportCall.")
+        }
+        XCTAssertEqual(uuid, callUUID)
+        XCTAssertEqual(reason, .declinedElsewhere)
+        XCTAssertNil(service.callEntry(for: callUUID))
     }
 
     // MARK: - Private Helpers

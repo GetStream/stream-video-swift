@@ -12,7 +12,6 @@ import StreamWebRTC
 /// Manages CallKit integration for VoIP calls.
 open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
-    @Injected(\.callCache) private var callCache
     @Injected(\.uuidFactory) private var uuidFactory
     @Injected(\.currentDevice) private var currentDevice
     @Injected(\.audioStore) private var audioStore
@@ -336,78 +335,12 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     /// Handle acceptance by the same user on another device.
     open func callAccepted(_ response: CallAcceptedEvent) {
-        // Accepted elsewhere.
-        /// device). No action is required.
-        guard
-            let newCallEntry = callEntry(for: response.callCid),
-            newCallEntry.callUUID != active, // Ensure that the new call isn't the currently active one.
-            response.user.id == streamVideo?.user.id
-        else {
-            return
-        }
-        log.debug(
-            """
-            Call accepted
-            callId:\(newCallEntry.call.callId)
-            callType:\(newCallEntry.call.callType)
-            callerId:\(newCallEntry.createdBy?.id)
-            ringingTimedOut:\(newCallEntry.ringingTimedOut)
-            isEndedElsewhere:\(newCallEntry.isEndedElsewhere)
-            """,
-            subsystems: .callKit
-        )
-
-        callProvider.reportCall(
-            with: newCallEntry.callUUID,
-            endedAt: nil,
-            reason: .answeredElsewhere
-        )
-        ringingTimerCancellable?.cancel()
-        ringingTimerCancellable = nil
-        set(nil, for: newCallEntry.callUUID)
-        callCache.remove(for: newCallEntry.call.cId)
+        store.dispatch(.callAccepted(response))
     }
 
     /// Handle a rejection from the same user or the call creator elsewhere.
     open func callRejected(_ response: CallRejectedEvent) {
-        guard
-            let newCallEntry = callEntry(for: response.callCid),
-            newCallEntry.callUUID != active // Ensure that the new call isn't the currently active one.
-        else {
-            return
-        }
-
-        let isCurrentUserRejection = response.user.id == streamVideo?.user.id
-        let isCallCreatorRejection = response.user.id == newCallEntry.createdBy?.id
-
-        guard
-            (isCurrentUserRejection || isCallCreatorRejection)
-        else {
-            return
-        }
-        log.debug(
-            """
-            Call rejected
-            callId:\(newCallEntry.call.callId)
-            callType:\(newCallEntry.call.callType)
-            callerId:\(newCallEntry.createdBy?.id)
-            ringingTimedOut:\(newCallEntry.ringingTimedOut)
-            isEndedElsewhere:\(newCallEntry.isEndedElsewhere)
-            isCurrentUserRejection:\(isCurrentUserRejection)
-            isCallCreatorRejection:\(isCallCreatorRejection)
-            """,
-            subsystems: .callKit
-        )
-
-        callProvider.reportCall(
-            with: newCallEntry.callUUID,
-            endedAt: nil,
-            reason: .declinedElsewhere
-        )
-        ringingTimerCancellable?.cancel()
-        ringingTimerCancellable = nil
-        set(nil, for: newCallEntry.callUUID)
-        callCache.remove(for: newCallEntry.call.cId)
+        store.dispatch(.callRejected(response))
     }
 
     /// Handles a ringing or active CallKit call ending.
