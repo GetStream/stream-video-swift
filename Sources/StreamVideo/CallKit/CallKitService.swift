@@ -475,6 +475,54 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         }
     }
 
+    /// Marks the answered call as replaced in an End & Accept transaction.
+    ///
+    /// It inspects paired end and answer actions only. It returns `false`, so
+    /// CallKit runs each action through `provider(_:perform:)`. A subclass
+    /// that returns `true` skips those `perform` callbacks.
+    open func provider(
+        _ provider: CXProvider,
+        execute transaction: CXTransaction
+    ) -> Bool {
+        let endActions = transaction.actions.compactMap { $0 as? CXEndCallAction }
+        let answerActions = transaction.actions
+            .compactMap { $0 as? CXAnswerCallAction }
+        var replacedCallUUIDs: [UUID] = []
+
+        // `_storage` is read directly: `UnfairQueue` is not reentrant.
+        storageAccessQueue.sync {
+            for endAction in endActions {
+                guard
+                    let endEntry = _storage[endAction.callUUID],
+                    endEntry.hasBeenAnswered,
+                    endEntry.leaveReason == nil,
+                    !endEntry.isEndedElsewhere,
+                    !endEntry.ringingTimedOut,
+                    answerActions.contains(where: {
+                        $0.callUUID != endAction.callUUID
+                            && _storage[$0.callUUID] != nil
+                    })
+                else {
+                    continue
+                }
+                endEntry.leaveReason = Call.LeaveReason
+                    .activeCallReplaced
+                    .rawValue
+                replacedCallUUIDs.append(endAction.callUUID)
+            }
+        }
+
+        log.debug(
+            """
+            CXTransaction uuid:\(transaction.uuid)
+            actions:\(transaction.actions.map { String(describing: type(of: $0)) })
+            markedActiveCallReplaced:\(replacedCallUUIDs)
+            """,
+            subsystems: .callKit
+        )
+        return false
+    }
+
     open func provider(
         _ provider: CXProvider,
         didActivate audioSession: AVAudioSession
@@ -726,12 +774,12 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     ) {
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        let currentCallWasEnded = action.callUUID == active
 
         guard let stackEntry = callEntry(for: action.callUUID) else {
             action.fail()
             return
         }
+        let currentCallWasEnded = stackEntry.hasBeenAnswered
         let actionCallUUID = action.callUUID
 
         Task(disposableBag: disposableBag) { [weak self] in
