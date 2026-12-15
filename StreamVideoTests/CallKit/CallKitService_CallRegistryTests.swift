@@ -90,4 +90,29 @@ final class CallKitService_CallRegistryTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(subject[newEntry.callUUID])
         XCTAssertEqual(subject.count, 1)
     }
+
+    func test_entryOrInsert_otherCidTracked_insertsNewEntry() {
+        subject[callUUID] = entry
+        let newEntry = CallKitService.CallEntry(call: .dummy())
+
+        let result = subject.entry(for: newEntry.call.cId, orInsert: newEntry)
+
+        XCTAssertTrue(result === newEntry)
+        XCTAssertTrue(subject[newEntry.callUUID] === newEntry)
+        XCTAssertEqual(subject.count, 2)
+    }
+
+    func test_entryOrInsert_concurrentCallsForSameCid_insertsOneEntry() {
+        let subject: CallKitService.CallRegistry = self.subject
+        let cid = entry.call.cId
+        let newEntries = (0..<200).map { _ in
+            CallKitService.CallEntry(call: self.entry.call)
+        }
+
+        DispatchQueue.concurrentPerform(iterations: newEntries.count) {
+            _ = subject.entry(for: cid, orInsert: newEntries[$0])
+        }
+
+        XCTAssertEqual(subject.count, 1)
+    }
 }

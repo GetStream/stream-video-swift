@@ -108,6 +108,12 @@ Do not add stress runs, load, or ordering experiments without user approval.
   Avoid large helpers with flags that hide the behavior under test.
 - Use a distinct observable effect to prove timer cancellation.
   Duplicate state assignments can hide a timer that still fires.
+- A race test can pass against a broken lock. Prove it red with a temporary
+  yield, such as `sched_yield()`, inside the broken code. Then revert the code.
+  Keep sleeps and yields out of the final test.
+- Create a `MockStreamVideo` before `Call.dummy()`. The `Call` initializer
+  reads the injected `StreamVideo`. It traps when no earlier code in the test
+  process set one.
 - Mark each override of an AVFoundation member in a test double `nonisolated`.
   Without it, the test target fails to compile with main-actor isolation errors.
 - Change snapshot references only for an intended visual change.
