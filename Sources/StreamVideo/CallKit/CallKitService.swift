@@ -148,12 +148,11 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     /// The call provider responsible for handling call-related actions.
     open internal(set) lazy var callProvider = buildProvider()
 
-    private var _storage: [UUID: CallEntry] = [:]
-    private let storageAccessQueue: UnfairQueue = .init()
+    private let registry = CallRegistry()
     /// The UUID of the answered call. It is never cleared.
     var active: UUID?
 
-    var callCount: Int { storageAccessQueue.sync { _storage.count } }
+    var callCount: Int { registry.count }
 
     private var callEndedNotificationCancellable: AnyCancellable?
     /// The ringing timer of the last incoming call.
@@ -320,14 +319,12 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     /// Provider reset: end and clean up calls.
     open func providerDidReset(_ provider: CXProvider) {
         log.debug("CXProvider didReset.", subsystems: .callKit)
-        storageAccessQueue.sync {
-            for (_, entry) in _storage {
-                entry.call.didPerform(.didReset)
-                entry.call.leave(
-                    initiator: .callkit,
-                    reason: Call.LeaveReason.callkitProviderReset.rawValue
-                )
-            }
+        for entry in registry {
+            entry.call.didPerform(.didReset)
+            entry.call.leave(
+                initiator: .callkit,
+                reason: Call.LeaveReason.callkitProviderReset.rawValue
+            )
         }
     }
 
@@ -631,14 +628,11 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 callType: idComponents[0],
                 callId: idComponents[1]
             ) {
-            storageAccessQueue.sync {
-                // Duplicate pushes must retain the original call entry.
-                if let existing = _storage.values.first(where: { $0.call.cId == cid }) {
-                    uuid = existing.callUUID
-                } else {
-                    _storage[uuid] = .init(call: call, callUUID: uuid)
-                }
-            }
+            // Duplicate pushes must retain the original call entry.
+            uuid = registry.entry(
+                for: cid,
+                orInsert: .init(call: call, callUUID: uuid)
+            ).callUUID
         }
 
         update.localizedCallerName = localizedCallerName
@@ -664,23 +658,17 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
 
     /// Registers or removes the call at the UUID.
     func set(_ value: CallEntry?, for key: UUID) {
-        storageAccessQueue.sync {
-            _storage[key] = value
-        }
+        registry[key] = value
     }
 
     /// The registered call with the cid.
     func callEntry(for cId: String) -> CallEntry? {
-        storageAccessQueue.sync {
-            _storage
-                .first { $0.value.call.cId == cId }?
-                .value
-        }
+        registry.first { $0.call.cId == cId }
     }
 
     /// The registered call at the UUID.
     func callEntry(for uuid: UUID) -> CallEntry? {
-        storageAccessQueue.sync { _storage[uuid] }
+        registry[uuid]
     }
 }
 
