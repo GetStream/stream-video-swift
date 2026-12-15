@@ -187,7 +187,9 @@ public class CallState: ObservableObject {
 
     /// The newest ring of this call, from a ring event, a VoIP push or a
     /// response that rang. Accept, reject and join send it back, so the
-    /// backend can match them to the ring. Leaving or ending clears it.
+    /// backend can match them to the ring. A ring without an id clears it,
+    /// because the backend falls back safely without one but not with an
+    /// older ring's id. Leaving or ending clears it too.
     var ringId: String?
 
     private var durationCancellable: AnyCancellable?
@@ -527,7 +529,7 @@ public class CallState: ObservableObject {
     ) {
         update(from: event.call, file: file, function: function, line: line)
         mergeMembers(event.members)
-        ringId = event.ringId ?? ringId
+        ringId = event.ringId
     }
     
     internal func update(from response: RingCallResponse) {

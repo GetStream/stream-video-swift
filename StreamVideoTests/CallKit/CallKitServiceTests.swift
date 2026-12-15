@@ -252,6 +252,23 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func test_storeRingId_nilForReportedCall_clearsTheRingId() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+        call.state.ringId = "ring-1"
+
+        subject.storeRingId(nil, forCallCid: cid)
+
+        await fulfilmentInMainActor { call.state.ringId == nil }
+    }
+
+    @MainActor
     func test_storeRingId_unknownCall_storesNothing() async throws {
         let call = stubCall(response: defaultGetCallResponse)
         subject.streamVideo = mockedStreamVideo

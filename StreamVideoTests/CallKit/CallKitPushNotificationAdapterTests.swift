@@ -140,7 +140,7 @@ final class CallKitPushNotificationAdapterTests: XCTestCase, @unchecked Sendable
     }
 
     @MainActor
-    func test_pushRegistryDidReceiveIncomingPush_withoutRingId_storesNoRingId() async {
+    func test_pushRegistryDidReceiveIncomingPush_withoutRingId_storesNilRingId() async throws {
         await assertDidReceivePushNotification(
             .init(
                 cid: "default:123",
@@ -150,7 +150,9 @@ final class CallKitPushNotificationAdapterTests: XCTestCase, @unchecked Sendable
             )
         )
 
-        XCTAssertNil(callKitService.storeRingIdWasCalled)
+        let stored = try XCTUnwrap(callKitService.storeRingIdWasCalled)
+        XCTAssertNil(stored.ringId)
+        XCTAssertEqual(stored.cid, "default:123")
     }
 
     func test_decodePayload_withRingId_returnsTheRingId() {

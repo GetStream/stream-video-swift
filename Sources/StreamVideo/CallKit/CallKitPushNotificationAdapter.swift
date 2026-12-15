@@ -140,9 +140,7 @@ open class CallKitPushNotificationAdapter: NSObject, PKPushRegistryDelegate, Obs
             }
         )
 
-        if let ringId = content.ringId {
-            callKitService.storeRingId(ringId, forCallCid: content.cid)
-        }
+        callKitService.storeRingId(content.ringId, forCallCid: content.cid)
     }
 
     /// Decodes push notification Payload to a type that the CallKit implementation can use.

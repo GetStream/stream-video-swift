@@ -821,11 +821,35 @@ final class CallState_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.ringId, "ring-2")
     }
 
-    func test_update_fromCallRingEventWithoutRingId_keepsTheRingId() {
+    func test_update_fromCallRingEventWithoutRingId_clearsTheRingId() {
         let subject = CallState(.dummy())
         subject.update(from: makeRingEvent(ringId: "ring-1"))
 
         subject.update(from: makeRingEvent(ringId: nil))
+
+        XCTAssertNil(subject.ringId)
+    }
+
+    func test_update_fromGetOrCreateCallResponseWithoutRingId_keepsTheRingId() {
+        let subject = CallState(.dummy())
+        subject.update(from: makeRingEvent(ringId: "ring-1"))
+
+        subject.update(from: GetOrCreateCallResponse(
+            call: .dummy(),
+            created: false,
+            duration: "",
+            members: [],
+            ownCapabilities: []
+        ))
+
+        XCTAssertEqual(subject.ringId, "ring-1")
+    }
+
+    func test_update_fromRingCallResponseWithoutRingId_keepsTheRingId() {
+        let subject = CallState(.dummy())
+        subject.update(from: makeRingEvent(ringId: "ring-1"))
+
+        subject.update(from: RingCallResponse(duration: "", membersIds: []))
 
         XCTAssertEqual(subject.ringId, "ring-1")
     }
