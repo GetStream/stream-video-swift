@@ -474,7 +474,9 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
     /// - Note: Serialized on ``engineQueue`` with other engine mutations.
     func setPlayout(_ isActive: Bool) throws {
         try engineQueue.sync {
-            guard isActive != isPlaying else {
+            // After a failed start `isPlaying` is false, but WebRTC keeps
+            // the request and retries it. Always send a stop to clear it.
+            if isActive, isPlaying {
                 return
             }
             if isActive {
@@ -491,20 +493,6 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
                 try throwingExecution("Unable to stop playout") {
                     source.stopPlayout()
                 }
-            }
-        }
-    }
-
-    /// Forces WebRTC playout to stop and start again.
-    ///
-    /// This is intentionally lower level than ``setPlayout(_:)`` because
-    /// recovery paths may need to restart playout even when the cached ADM
-    /// state still reports `isPlaying == true` after a failed engine start.
-    /// - Note: Serialized on ``engineQueue`` with other engine mutations.
-    func resetPlayout() {
-        engineQueue.sync {
-            log.throwing(subsystems: .audioSession) {
-                try resetPlayoutLocked()
             }
         }
     }
@@ -560,7 +548,9 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
     ///   ``engineQueue`` with the other audio-engine operations.
     func setRecording(_ isEnabled: Bool) throws {
         try engineQueue.sync {
-            guard isEnabled != isRecording else {
+            // After a failed start `isRecording` is false, but WebRTC keeps
+            // the request and retries it. Always send a stop to clear it.
+            if isEnabled, isRecording {
                 return
             }
             let isMicrophoneMuted = self.isMicrophoneMuted
