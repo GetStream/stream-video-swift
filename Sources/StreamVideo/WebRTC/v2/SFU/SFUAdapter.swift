@@ -460,7 +460,7 @@ final class SFUAdapter: CustomStringConvertible, @unchecked Sendable {
         )
         log.debug(response, subsystems: .sfu)
         signalService.subject.send(response)
-        if response.hasError {
+        if response.error.code != .unspecified && !response.error.message.isEmpty {
             throw response.error
         }
         return response

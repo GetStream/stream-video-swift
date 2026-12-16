@@ -1626,6 +1626,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// reaches `joined`. Clean-up resets the failure count, but the limit
     /// you set stays on this `Call` instance.
     ///
+    /// A high value may never be reached. The SDK also limits rejoins in a
+    /// short time window. If rejections reach that limit first, the call ends
+    /// with the reason `rejoin_attempt_limit_exceeded`.
+    ///
     /// - Note: Unlike the JS SDK, `camera.enable()`, `microphone.enable()` and
     ///   `startScreensharing()` do not throw for a rejection.
     ///

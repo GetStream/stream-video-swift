@@ -407,6 +407,7 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
         mockWebSocket.simulate(state: connectedState)
         var response = Stream_Video_Sfu_Signal_SetPublisherResponse()
         response.error.code = .requestValidationFailed
+        response.error.message = "rejected"
         mockService.stub(for: .setPublisher, with: response)
 
         do {
