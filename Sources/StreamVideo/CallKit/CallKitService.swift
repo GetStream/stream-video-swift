@@ -353,7 +353,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
             return
         }
         Task(disposableBag: disposableBag) { @MainActor in
-            call.state.ringId = ringId
+            call.ringContext.didReceiveRing(ringId: ringId)
         }
     }
 

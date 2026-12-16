@@ -112,7 +112,7 @@ final class CallStateMachineStageRejectingStage_Tests: StreamVideoTestCase, @unc
 
     func test_execute_withRingId_sendsTheRingIdAndTheReason() async throws {
         let (call, subject) = await prepare(reason: "busy")
-        await MainActor.run { call.state.ringId = "ring-1" }
+        await MainActor.run { call.ringContext.didReceiveRing(ringId: "ring-1") }
         mockDefaultAPI.stub(for: .rejectCall, with: response)
 
         _ = subject.transition(from: .idle(.init(call: call)))

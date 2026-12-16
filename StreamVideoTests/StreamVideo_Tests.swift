@@ -156,7 +156,7 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         try await call.ring(request: .init(membersIds: ["callee"]))
 
-        await fulfilmentInMainActor { call.state.ringId == "ring-1" }
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
     }
 
     func test_streamVideo_activeCallAndLeave() async throws {
@@ -403,6 +403,29 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         // Then
         XCTAssert(streamVideo.state.ringingCall == nil)
         XCTAssert(streamVideo.state.activeCall?.cId == call.cId)
+    }
+
+    func test_ringEvent_storesTheRingIdOnTheCallItCreates() async throws {
+        let streamVideo = StreamVideo.mock(httpClient: HTTPClient_Mock())
+        self.streamVideo = streamVideo
+        let ringEvent = CallRingEvent(
+            call: makeCallResponse(),
+            callCid: cId,
+            createdAt: Date(),
+            members: [],
+            ringId: "ring-1",
+            sessionId: callId,
+            user: makeUserResponse(),
+            video: true
+        )
+
+        streamVideo.eventNotificationCenter.process(
+            WrappedEvent.coordinatorEvent(.typeCallRingEvent(ringEvent))
+        )
+        try await waitForCallEvent()
+
+        let call = streamVideo.call(callType: callType, callId: callId)
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
     }
 
     func test_streamVideo_incomingCallReject() async throws {

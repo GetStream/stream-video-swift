@@ -70,13 +70,13 @@ final class CallStateMachineStageLeavingStage_Tests:
     }
 
     func test_transition_clearsTheRingId() async {
-        call.state.ringId = "ring-1"
+        call.ringContext.didReceiveRing(ringId: "ring-1")
         subject.transition = { self.transitionedToStage = $0 }
 
         _ = subject.transition(from: .init(id: .joined, context: .init(call: call)))
 
         await fulfilmentInMainActor { self.transitionedToStage?.id == .idle }
-        XCTAssertNil(call.state.ringId)
+        XCTAssertNil(call.ringContext.ringId)
     }
 
     func test_transition_resetsMicrophoneAudioBitrateProfile() async throws {

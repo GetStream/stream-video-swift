@@ -89,7 +89,7 @@ extension Call.StateMachine.Stage {
                     return
                 }
 
-                call.state.ringId = nil
+                call.ringContext.reset()
                 if call.streamVideo.state.ringingCall?.cId == call.cId {
                     call.streamVideo.state.ringingCall = nil
                 }

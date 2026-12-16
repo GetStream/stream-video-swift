@@ -248,7 +248,7 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
 
         subject.storeRingId("ring-1", forCallCid: cid)
 
-        await fulfilmentInMainActor { call.state.ringId == "ring-1" }
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
     }
 
     @MainActor
@@ -261,11 +261,11 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             callerId: callerId,
             hasVideo: false
         ) { _ in }
-        call.state.ringId = "ring-1"
+        call.ringContext.didReceiveRing(ringId: "ring-1")
 
         subject.storeRingId(nil, forCallCid: cid)
 
-        await fulfilmentInMainActor { call.state.ringId == nil }
+        await fulfilmentInMainActor { call.ringContext.ringId == nil }
     }
 
     @MainActor
@@ -276,7 +276,7 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         subject.storeRingId("ring-1", forCallCid: cid)
         await wait(for: 0.1)
 
-        XCTAssertNil(call.state.ringId)
+        XCTAssertNil(call.ringContext.ringId)
     }
 
     func test_reportIncomingCall_streamVideoIsNil_noCallWasCreatedAndNoActionIsBeingPerformed() async throws {

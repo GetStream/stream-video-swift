@@ -2331,7 +2331,7 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             webRTCCoordinatorFactory: webRTCCoordinatorFactory
         )
         let call = Call.dummy(callType: callType, callId: callId, callController: subject)
-        await MainActor.run { call.state.ringId = ringId }
+        await MainActor.run { call.ringContext.didReceiveRing(ringId: ringId) }
         _ = await subject.sessionID()
 
         _ = try await webRTCCoordinatorFactory

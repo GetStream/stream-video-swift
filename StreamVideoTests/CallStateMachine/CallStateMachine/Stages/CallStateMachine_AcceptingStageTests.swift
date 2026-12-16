@@ -105,7 +105,7 @@ final class StreamCallStateMachineStageAcceptingStage_Tests: StreamVideoTestCase
     }
 
     func test_execute_withRingId_sendsTheRingId() async throws {
-        await MainActor.run { call.state.ringId = "ring-1" }
+        await MainActor.run { call.ringContext.didReceiveRing(ringId: "ring-1") }
         mockDefaultAPI.stub(for: .acceptCall, with: AcceptCallResponse(duration: "10"))
         subject.transition = { self.transitionedToStage = $0 }
 

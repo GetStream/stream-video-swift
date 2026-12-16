@@ -81,7 +81,7 @@ extension Call.StateMachine.Stage {
                 do {
                     try Task.checkCancellation()
 
-                    let ringId = await call.state.ringId
+                    let ringId = await call.ringContext.ringId
                     let response = try await call.coordinatorClient.rejectCall(
                         type: call.callType,
                         id: call.callId,

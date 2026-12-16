@@ -893,6 +893,39 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
+    func test_onEvent_callEnded_clearsTheRingId() async throws {
+        let call = try XCTUnwrap(streamVideo?.call(callType: callType, callId: callId))
+        call.ringContext.didReceiveRing(ringId: "ring-1")
+
+        await call.onEvent(.coordinatorEvent(.typeCallEndedEvent(.init(
+            call: .dummy(cid: callCid),
+            callCid: callCid,
+            createdAt: Date()
+        ))))
+
+        XCTAssertNil(call.ringContext.ringId)
+    }
+
+    func test_create_responseWithRingId_storesTheRingId() async throws {
+        let coordinator = MockDefaultAPI()
+        coordinator.stub(
+            for: .getOrCreateCall,
+            with: GetOrCreateCallResponse(
+                call: .dummy(cid: callCid),
+                created: true,
+                duration: "0",
+                members: [],
+                ownCapabilities: [],
+                ringId: "ring-1"
+            )
+        )
+        let call = Call.dummy(coordinatorClient: coordinator)
+
+        try await call.create()
+
+        XCTAssertEqual(call.ringContext.ringId, "ring-1")
+    }
+
     func test_updateState_closedCaptionEventReceived() async throws {
         let expected = CallClosedCaption(
             endTime: .init(),
