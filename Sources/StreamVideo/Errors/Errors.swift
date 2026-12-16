@@ -36,9 +36,12 @@ extension Error {
     /// The generated `signal.twirp.swift` throws an `NSError` in the
     /// `"stream"` domain with a `"message"` entry when a response carries
     /// an error. The SFU models error is used when the error is read from
-    /// the response. Neither is a transport failure, so repeating the
-    /// request cannot recover. A `"stream"` error without a message, such
-    /// as an invalid URL, is not an SFU response.
+    /// the response. Neither is a transport failure. The generated client
+    /// throws it after its own retries for `shouldRetry` errors are used
+    /// up, or at once for other errors, so `SFUAdapter.setPublisher` does
+    /// not retry it again.
+    /// A `"stream"` error without a message, such as an invalid URL, is
+    /// not an SFU response.
     var isSFUResponseError: Bool {
         if self is Stream_Video_Sfu_Models_Error { return true }
         let nsError = self as NSError

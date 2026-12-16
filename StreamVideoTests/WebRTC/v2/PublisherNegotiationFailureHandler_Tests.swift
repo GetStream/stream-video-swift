@@ -66,8 +66,7 @@ final class PublisherNegotiationFailureHandler_Tests: XCTestCase, @unchecked Sen
         subject.reset()
 
         XCTAssertEqual(subject.maxConsecutiveFailures, 2)
-        enter(.joined)
-        await flush()
+        await assertNoStageChange(whenEntering: .joined)
         XCTAssertEqual(entered.wrappedValue.last?.id, .joined)
         reject()
         XCTAssertEqual(entered.wrappedValue.last?.id, .disconnected)
@@ -153,8 +152,7 @@ final class PublisherNegotiationFailureHandler_Tests: XCTestCase, @unchecked Sen
             reject()
             if id == .joining { accept() } else { enter(id) }
 
-            enter(.joined)
-            await flush()
+            await assertNoStageChange(whenEntering: .joined, "\(id)")
 
             XCTAssertFalse(entered.wrappedValue.map(\.id).contains(.leaving), "\(id)")
         }
@@ -176,8 +174,22 @@ final class PublisherNegotiationFailureHandler_Tests: XCTestCase, @unchecked Sen
         negotiations.send(true)
     }
 
-    /// Lets a task that a stale pending rejection could start run first.
-    private func flush() async {
-        for _ in 0..<50 { await Task.yield() }
+    /// Enters `id`, then fails if a stale pending rejection moves the state
+    /// machine to another stage. The wait is bounded, because the rejection
+    /// is applied in a task that cannot be awaited.
+    private func assertNoStageChange(
+        whenEntering id: Stage.ID,
+        _ message: String = ""
+    ) async {
+        let moved = expectation(description: "Stage changed. \(message)")
+        moved.isInverted = true
+        moved.assertForOverFulfill = false
+        let cancellable = stateMachine.publisher
+            .dropFirst()
+            .filter { $0.id != id }
+            .sink { _ in moved.fulfill() }
+        enter(id)
+        await safeFulfillment(of: [moved], timeout: 0.3)
+        cancellable.cancel()
     }
 }
