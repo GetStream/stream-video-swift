@@ -555,14 +555,30 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
             }
             let isMicrophoneMuted = self.isMicrophoneMuted
             if isEnabled {
-                if source.isRecordingInitialized {
-                    try throwingExecution("Unable to start recording") {
-                        source.startRecording()
+                do {
+                    if source.isRecordingInitialized {
+                        try throwingExecution("Unable to start recording") {
+                            source.startRecording()
+                        }
+                    } else {
+                        try throwingExecution("Unable to initAndStart recording") {
+                            source.initAndStartRecording()
+                        }
                     }
-                } else {
-                    try throwingExecution("Unable to initAndStart recording") {
-                        source.initAndStartRecording()
+                } catch {
+                    // The native start unmutes and WebRTC retries a failed
+                    // start later, so restore the mute for that retry.
+                    if source.isMicrophoneMuted != isMicrophoneMuted {
+                        log.throwing(
+                            "Unable to restore mute.",
+                            subsystems: .audioSession
+                        ) {
+                            try throwingExecution("Unable to restore mute") {
+                                source.setMicrophoneMuted(isMicrophoneMuted)
+                            }
+                        }
                     }
+                    throw error
                 }
             } else {
                 try throwingExecution("Unable to stop recording") {

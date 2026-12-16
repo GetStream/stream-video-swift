@@ -206,6 +206,38 @@ final class AudioDeviceModule_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(source.timesCalled(.stopRecording), 1)
     }
 
+    func test_setRecording_whenStartFailsAfterNativeUnmute_restoresMute() {
+        source.stub(for: \.isMicrophoneMuted, with: true)
+        makeSubject()
+        source.stub(for: .initAndStartRecording, with: -4001)
+        source.onInvoke = { [weak source] function in
+            guard function == .initAndStartRecording else { return }
+            source?.stub(for: \.isMicrophoneMuted, with: false)
+        }
+
+        XCTAssertThrowsError(try subject.setRecording(true))
+
+        XCTAssertEqual(
+            source.recordedInputPayload(Bool.self, for: .setMicrophoneMuted),
+            [true]
+        )
+    }
+
+    func test_setRecording_whenStartAndMuteRestoreFail_throwsStartError() {
+        source.stub(for: \.isMicrophoneMuted, with: true)
+        makeSubject()
+        source.stub(for: .initAndStartRecording, with: -4001)
+        source.stub(for: .setMicrophoneMuted, with: -1)
+        source.onInvoke = { [weak source] function in
+            guard function == .initAndStartRecording else { return }
+            source?.stub(for: \.isMicrophoneMuted, with: false)
+        }
+
+        XCTAssertThrowsError(try subject.setRecording(true)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("-4001"))
+        }
+    }
+
     func test_setRecording_whenAlreadyRecording_doesNothing() throws {
         source.stub(for: \.isRecording, with: true)
         makeSubject()
