@@ -19,7 +19,9 @@ extension RTCPeerConnectionState: @retroactive CustomStringConvertible {}
 extension RTCRtpTransceiverDirection: @retroactive CustomStringConvertible {}
 extension RTCSdpType: @retroactive CustomStringConvertible {}
 extension RTCSignalingState: @retroactive CustomStringConvertible {}
+#if !STREAM_AUDIO_ONLY
 extension RTCDataChannelState: @retroactive CustomStringConvertible {}
+#endif
 extension RTCBundlePolicy: @retroactive CustomStringConvertible {}
 extension RTCContinualGatheringPolicy: @retroactive CustomStringConvertible {}
 extension CMSampleBuffer: @retroactive CustomStringConvertible {}
@@ -36,7 +38,9 @@ extension RTCPeerConnectionState: CustomStringConvertible {}
 extension RTCRtpTransceiverDirection: CustomStringConvertible {}
 extension RTCSdpType: CustomStringConvertible {}
 extension RTCSignalingState: CustomStringConvertible {}
+#if !STREAM_AUDIO_ONLY
 extension RTCDataChannelState: CustomStringConvertible {}
+#endif
 extension RTCBundlePolicy: CustomStringConvertible {}
 extension RTCContinualGatheringPolicy: CustomStringConvertible {}
 extension CMSampleBuffer: CustomStringConvertible {}

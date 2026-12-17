@@ -25,6 +25,7 @@ extension CallParticipant {
     ) -> [Stream_Video_Sfu_Signal_TrackSubscriptionDetails] {
         var result = [Stream_Video_Sfu_Signal_TrackSubscriptionDetails]()
 
+        #if !STREAM_AUDIO_ONLY
         /// If the participant has video and the video is not disabled by the incoming video quality settings,
         /// add the video track subscription details.
         if hasVideo, !incomingVideoQualitySettings.isVideoDisabled(for: sessionId) {
@@ -45,6 +46,7 @@ extension CallParticipant {
                 )
             )
         }
+        #endif
 
         /// If the participant has audio, add the audio track subscription details.
         if hasAudio {
@@ -59,6 +61,7 @@ extension CallParticipant {
 
         /// If the participant is sharing their screen, add the screen-sharing track subscription details.
         if isScreensharing {
+            #if !STREAM_AUDIO_ONLY
             result.append(
                 .init(
                     for: userId,
@@ -66,6 +69,7 @@ extension CallParticipant {
                     type: .screenShare
                 )
             )
+            #endif
 
             /// We subscribe to screenShareAudio anytime a user is screenSharing. In the future
             /// that should be driven by events to know if the user is actually publishing audio.

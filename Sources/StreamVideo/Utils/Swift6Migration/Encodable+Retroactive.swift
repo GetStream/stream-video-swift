@@ -14,7 +14,9 @@ extension RTCIceConnectionState: @retroactive Encodable {}
 extension RTCIceGatheringState: @retroactive Encodable {}
 extension RTCIceCandidate: @retroactive Encodable {}
 extension RTCIceCandidateErrorEvent: @retroactive Encodable {}
+#if !STREAM_AUDIO_ONLY
 extension RTCDataChannel: @retroactive Encodable {}
+#endif
 extension RTCSessionDescription: @retroactive Encodable {}
 extension RTCConfiguration: @retroactive Encodable {}
 extension RTCIceServer: @retroactive Encodable {}
@@ -29,7 +31,9 @@ extension RTCIceConnectionState: Encodable {}
 extension RTCIceGatheringState: Encodable {}
 extension RTCIceCandidate: Encodable {}
 extension RTCIceCandidateErrorEvent: Encodable {}
+#if !STREAM_AUDIO_ONLY
 extension RTCDataChannel: Encodable {}
+#endif
 extension RTCSessionDescription: Encodable {}
 extension RTCConfiguration: Encodable {}
 extension RTCIceServer: Encodable {}

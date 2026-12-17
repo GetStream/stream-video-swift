@@ -16,6 +16,7 @@ public enum E2EEAlgorithm: Sendable {
     /// AES-256-GCM. Keys must be exactly 32 bytes.
     case aes256Gcm
 
+    #if !STREAM_AUDIO_ONLY
     /// Native algorithm passed to `RTCEncryptionManager`.
     var rtcValue: RTCEncryptionAlgorithm {
         switch self {
@@ -25,6 +26,7 @@ public enum E2EEAlgorithm: Sendable {
             return .aes256Gcm
         }
     }
+    #endif
 }
 
 /// One `e2ee.*` event from the native encryption manager.
@@ -46,6 +48,7 @@ public struct E2EEEvent: Sendable {
     /// Human-readable failure reason, when present.
     public let reason: String?
 
+    #if !STREAM_AUDIO_ONLY
     init(_ event: RTCE2eeEvent) {
         name = event.name
         userId = event.userId
@@ -54,8 +57,10 @@ public struct E2EEEvent: Sendable {
         version = event.version?.intValue
         reason = event.reason
     }
+    #endif
 }
 
+#if !STREAM_AUDIO_ONLY
 /// Built-in framed AES-GCM implementation of ``E2EEManager``.
 ///
 /// ## Overview
@@ -262,7 +267,77 @@ public final class EncryptionManager: E2EEManager, @unchecked Sendable {
         }
     }
 }
+#else
+/// Framed AES-GCM needs encoded transforms, which an audio-only
+/// StreamWebRTC does not have. Creating a manager throws.
+public final class EncryptionManager: E2EEManager, @unchecked Sendable {
+    public let userId: String
+    public let algorithm: E2EEAlgorithm
 
+    private let eventSubject = PassthroughSubject<E2EEEvent, Never>()
+
+    public var eventPublisher: AnyPublisher<E2EEEvent, Never> {
+        eventSubject.eraseToAnyPublisher()
+    }
+
+    public static var isSupported: Bool { false }
+
+    public init(
+        userId: String,
+        algorithm: E2EEAlgorithm = .aes128Gcm
+    ) throws {
+        throw Self.unsupported
+    }
+
+    public func dispose() {}
+
+    public func setKey(
+        _ userId: String,
+        keyIndex: Int,
+        rawKey: Data
+    ) throws { throw Self.unsupported }
+
+    public func setSharedKey(_ keyIndex: Int, rawKey: Data) throws {
+        throw Self.unsupported
+    }
+
+    public func removeKey(_ userId: String, keyIndex: Int) throws {
+        throw Self.unsupported
+    }
+
+    public func removeAllKeys(_ userId: String) throws {
+        throw Self.unsupported
+    }
+
+    public func removeSharedKey(_ keyIndex: Int) throws {
+        throw Self.unsupported
+    }
+
+    public func encrypt(
+        _ sender: RTCRtpSender,
+        codec: String?,
+        trackType: TrackType?
+    ) throws { throw Self.unsupported }
+
+    public func decrypt(
+        _ receiver: RTCRtpReceiver,
+        userId: String,
+        trackType: TrackType?
+    ) throws { throw Self.unsupported }
+
+    public func enablePerformanceReporting(_ enabled: Bool) throws {
+        throw Self.unsupported
+    }
+
+    public func requestKeyState() throws { throw Self.unsupported }
+
+    private static var unsupported: ClientError {
+        ClientError("End-to-end encryption is not in an audio-only build.")
+    }
+}
+#endif
+
+#if !STREAM_AUDIO_ONLY
 extension TrackType {
     /// Native `RTCEncryptionTrackType`. Screenshare audio is not a distinct
     /// Swift `TrackType` yet; those tracks encrypt as `.audio`.
@@ -304,6 +379,7 @@ extension TrackType {
         }
     }
 }
+#endif
 
 extension VideoCodec {
     /// Exact lowercase pin for framed AES-GCM. `nil` lets native read the frame.
@@ -329,6 +405,7 @@ extension AudioCodec {
     }
 }
 
+#if !STREAM_AUDIO_ONLY
 /// Forwards native `RTCEncryptionManagerDelegate` callbacks onto Combine.
 private final class NativeE2EEEventForwarder: NSObject, RTCEncryptionManagerDelegate {
     private let handler: (E2EEEvent) -> Void
@@ -375,3 +452,4 @@ private extension RTCE2eeEventType {
         }
     }
 }
+#endif

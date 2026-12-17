@@ -59,6 +59,17 @@ final class ScreenShareMediaAdapter: MediaAdapting, @unchecked Sendable {
         audioDeviceModule: AudioDeviceModule,
         e2ee: E2EEAttachmentContext = .init()
     ) {
+        #if STREAM_AUDIO_ONLY
+        // Nothing to publish: an audio-only StreamWebRTC has no video,
+        // so no screen share either.
+        self.init(
+            sessionID: sessionID,
+            peerConnection: peerConnection,
+            peerConnectionFactory: peerConnectionFactory,
+            localMediaManager: LocalNoOpMediaAdapter(subject: subject),
+            subject: subject
+        )
+        #else
         self.init(
             sessionID: sessionID,
             peerConnection: peerConnection,
@@ -76,6 +87,7 @@ final class ScreenShareMediaAdapter: MediaAdapting, @unchecked Sendable {
             ),
             subject: subject
         )
+        #endif
     }
     
     /// Initializes a new instance of the screen share media adapter.

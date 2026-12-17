@@ -51,7 +51,13 @@ extension InjectedValues {
     }
 }
 
-extension RTCVideoRenderingBackend: @retroactive CustomStringConvertible {
+#if !STREAM_AUDIO_ONLY
+extension RTCVideoRenderingBackend: @retroactive CustomStringConvertible {}
+extension RTCFrameBufferPolicy: @retroactive CustomStringConvertible {}
+extension RTCVideoRotation: @retroactive CustomStringConvertible {}
+#endif
+
+extension RTCVideoRenderingBackend {
     /// Debug-friendly description for logging.
     public var description: String {
         switch self {
@@ -65,7 +71,7 @@ extension RTCVideoRenderingBackend: @retroactive CustomStringConvertible {
     }
 }
 
-extension RTCFrameBufferPolicy: @retroactive CustomStringConvertible {
+extension RTCFrameBufferPolicy {
     /// Debug-friendly description for logging.
     public var description: String {
         switch self {
@@ -83,7 +89,7 @@ extension RTCFrameBufferPolicy: @retroactive CustomStringConvertible {
     }
 }
 
-extension RTCVideoRotation: @retroactive CustomStringConvertible {
+extension RTCVideoRotation {
     /// Debug-friendly description for logging.
     public var description: String {
         switch self {

@@ -30,6 +30,20 @@ final class PeerConnectionFactory: @unchecked Sendable {
         return audioDeviceModuleStorage
     }
     
+    #if STREAM_AUDIO_ONLY
+    /// Lazy-loaded RTCPeerConnectionFactory instance.
+    private(set) lazy var factory: RTCPeerConnectionFactory = .init(
+        audioDeviceModuleType: .audioEngine,
+        bypassVoiceProcessing: false,
+        audioProcessingModule: audioProcessingModule
+    )
+
+    /// An audio-only StreamWebRTC has no video encoders.
+    var supportedVideoCodecEncoding: [RTCVideoCodecInfo] { [] }
+
+    /// An audio-only StreamWebRTC has no video decoders.
+    var supportedVideoCodecDecoding: [RTCVideoCodecInfo] { [] }
+    #else
     /// Lazy-loaded RTCPeerConnectionFactory instance.
     private(set) lazy var factory: RTCPeerConnectionFactory = {
         let encoderFactory = RTCVideoEncoderFactorySimulcast(
@@ -60,6 +74,7 @@ final class PeerConnectionFactory: @unchecked Sendable {
     var supportedVideoCodecDecoding: [RTCVideoCodecInfo] {
         Self.defaultDecoder.supportedCodecs()
     }
+    #endif
 
     /// Creates or retrieves a PeerConnectionFactory instance for a given
     /// audio processing module.
@@ -108,6 +123,10 @@ final class PeerConnectionFactory: @unchecked Sendable {
     /// - Parameter forScreenShare: Boolean indicating if the source is for screen sharing.
     /// - Returns: An RTCVideoSource instance.
     func makeVideoSource(forScreenShare: Bool) -> RTCVideoSource {
+        #if STREAM_AUDIO_ONLY
+        // The media adapters never ask for one in an audio-only build.
+        preconditionFailure("No video in an audio-only build.")
+        #else
         let result = factory.videoSource(forScreenCast: forScreenShare)
         log.debug(
             """
@@ -117,12 +136,16 @@ final class PeerConnectionFactory: @unchecked Sendable {
             subsystems: .webRTC
         )
         return result
+        #endif
     }
     
     /// Creates a video track from a given video source.
     /// - Parameter source: The RTCVideoSource to use for the track.
     /// - Returns: An RTCVideoTrack instance.
     func makeVideoTrack(source: RTCVideoSource) -> RTCVideoTrack {
+        #if STREAM_AUDIO_ONLY
+        preconditionFailure("No video in an audio-only build.")
+        #else
         let result = factory.videoTrack(with: source, trackId: UUID().uuidString)
         log.debug(
             """
@@ -132,6 +155,7 @@ final class PeerConnectionFactory: @unchecked Sendable {
             subsystems: .webRTC
         )
         return result
+        #endif
     }
     
     /// Creates an audio source with optional constraints.
@@ -243,6 +267,8 @@ final class PeerConnectionFactory: @unchecked Sendable {
     // MARK: - Frame Buffer Policy
 
     func setFrameBufferPolicy(_ policy: RTCFrameBufferPolicy) {
+        #if !STREAM_AUDIO_ONLY
         factory.frameBufferPolicy = policy
+        #endif
     }
 }

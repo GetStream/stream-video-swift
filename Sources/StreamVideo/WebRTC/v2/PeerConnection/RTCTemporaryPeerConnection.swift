@@ -11,7 +11,7 @@ final class RTCTemporaryPeerConnection {
     private let peerConnection: StreamRTCPeerConnectionProtocol
     private let direction: RTCRtpTransceiverDirection
     private let localAudioTrack: RTCAudioTrack
-    private let localVideoTrack: RTCVideoTrack
+    private let localVideoTrack: RTCVideoTrack?
     private let videoOptions: VideoOptions
 
     convenience init(
@@ -23,8 +23,13 @@ final class RTCTemporaryPeerConnection {
         let audioSource = peerConnectionFactory.makeAudioSource(.defaultConstraints)
         let audioTrack = peerConnectionFactory.makeAudioTrack(source: audioSource)
 
+        #if STREAM_AUDIO_ONLY
+        // The offer describes what this client can do: audio only.
+        let videoTrack: RTCVideoTrack? = nil
+        #else
         let videoSource = peerConnectionFactory.makeVideoSource(forScreenShare: false)
         let videoTrack = peerConnectionFactory.makeVideoTrack(source: videoSource)
+        #endif
 
         try await self.init(
             direction: peerConnectionType == .subscriber ? .recvOnly : .sendOnly,
@@ -58,7 +63,7 @@ final class RTCTemporaryPeerConnection {
         sfuAdapter: SFUAdapter,
         videoOptions: VideoOptions,
         localAudioTrack: RTCAudioTrack,
-        localVideoTrack: RTCVideoTrack
+        localVideoTrack: RTCVideoTrack?
     ) throws {
         peerConnection = try StreamRTCPeerConnection(
             peerConnectionFactory,
@@ -92,11 +97,13 @@ final class RTCTemporaryPeerConnection {
             init: .temporary(trackType: .audio)
         )
 
-        _ = peerConnection.addTransceiver(
-            trackType: .video,
-            with: localVideoTrack,
-            init: .temporary(trackType: .video)
-        )
+        if let localVideoTrack {
+            _ = peerConnection.addTransceiver(
+                trackType: .video,
+                with: localVideoTrack,
+                init: .temporary(trackType: .video)
+            )
+        }
         
         return try await peerConnection.offer(for: .defaultConstraints)
     }
