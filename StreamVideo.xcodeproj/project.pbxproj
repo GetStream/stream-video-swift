@@ -1602,7 +1602,7 @@
 				40AC73B22BE0062B00C57517 /* XCRemoteSwiftPackageReference "stream-video-noise-cancellation-swift" */,
 				4014F1012D8C2EBC004E7EFD /* XCRemoteSwiftPackageReference "Gleap-iOS-SDK" */,
 				C0DE0C6E00000000000000A1 /* XCRemoteSwiftPackageReference "stream-core-swift" */,
-				40D0442D3048432B00FB7EB1 /* XCRemoteSwiftPackageReference "stream-video-swift-webrtc" */,
+				40D0442D3048432B00FB7EB1 /* XCLocalSwiftPackageReference "../stream-video-swift-webrtc" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 842D8BC42865B31B00801910 /* Products */;
@@ -1993,6 +1993,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Test;
 		};
@@ -2058,6 +2059,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Test;
 		};
@@ -2118,6 +2120,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Test;
 		};
@@ -2183,7 +2186,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.getstream.iOS.VideoDemoApp;
 				PRODUCT_NAME = "StreamVideoCallApp-Test";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAM_AUDIO_ONLY";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_STRICT_CONCURRENCY = complete;
@@ -2234,7 +2237,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.getstream.iOS.VideoDemoApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAM_AUDIO_ONLY";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -2603,7 +2606,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.getstream.iOS.VideoDemoApp;
 				PRODUCT_NAME = "StreamVideoCallApp-Debug";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAM_AUDIO_ONLY";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -2657,6 +2660,7 @@
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Release;
 		};
@@ -2774,7 +2778,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.getstream.iOS.VideoDemoApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAM_AUDIO_ONLY";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -2830,6 +2834,7 @@
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Release;
 		};
@@ -2865,7 +2870,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.getstream.iOS.StreamVideo;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SKIP_INSTALL = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAM_AUDIO_ONLY";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -2915,6 +2920,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Release;
 		};
@@ -2987,7 +2993,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.getstream.iOS.StreamVideoSwiftUI;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SKIP_INSTALL = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAM_AUDIO_ONLY";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -3034,6 +3040,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Release;
 		};
@@ -3106,7 +3113,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.getstream.iOS.StreamVideoUIKit;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SKIP_INSTALL = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAM_AUDIO_ONLY";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_STRICT_CONCURRENCY = complete;
@@ -3154,6 +3161,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) STREAM_AUDIO_ONLY";
 			};
 			name = Release;
 		};
@@ -3360,14 +3368,6 @@
 				minimumVersion = 1.0.4;
 			};
 		};
-		40D0442D3048432B00FB7EB1 /* XCRemoteSwiftPackageReference "stream-video-swift-webrtc" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/GetStream/stream-video-swift-webrtc.git";
-			requirement = {
-				kind = exactVersion;
-				version = 156.0.7;
-			};
-		};
 		40F445C32A9E1D91004BE3DA /* XCRemoteSwiftPackageReference "stream-chat-swift-test-helpers" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/GetStream/stream-chat-swift-test-helpers";
@@ -3409,6 +3409,13 @@
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		40D0442D3048432B00FB7EB1 /* XCLocalSwiftPackageReference "../stream-video-swift-webrtc" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../stream-video-swift-webrtc";
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		4014F1022D8C2EBC004E7EFD /* Gleap */ = {
@@ -3458,17 +3465,17 @@
 		};
 		40D0442E3048432B00FB7EB1 /* StreamWebRTC */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 40D0442D3048432B00FB7EB1 /* XCRemoteSwiftPackageReference "stream-video-swift-webrtc" */;
+			package = 40D0442D3048432B00FB7EB1 /* XCLocalSwiftPackageReference "../stream-video-swift-webrtc" */;
 			productName = StreamWebRTC;
 		};
 		40D044303048433600FB7EB1 /* StreamWebRTC */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 40D0442D3048432B00FB7EB1 /* XCRemoteSwiftPackageReference "stream-video-swift-webrtc" */;
+			package = 40D0442D3048432B00FB7EB1 /* XCLocalSwiftPackageReference "../stream-video-swift-webrtc" */;
 			productName = StreamWebRTC;
 		};
 		40D044323048434000FB7EB1 /* StreamWebRTC */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 40D0442D3048432B00FB7EB1 /* XCRemoteSwiftPackageReference "stream-video-swift-webrtc" */;
+			package = 40D0442D3048432B00FB7EB1 /* XCLocalSwiftPackageReference "../stream-video-swift-webrtc" */;
 			productName = StreamWebRTC;
 		};
 		40F017892BC014EC00E89FD1 /* Sentry */ = {
