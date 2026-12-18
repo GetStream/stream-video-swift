@@ -140,10 +140,9 @@ final class PictureInPictureController: @unchecked Sendable {
             disposableBag.remove(DisposableKey.isPossible.rawValue)
             disposableBag.remove(DisposableKey.isActive.rawValue)
             // The removed observation can't report the stop, so the store
-            // would stay active into the next call.
-            if store.state.isActive {
-                store.dispatch(.setActive(false))
-            }
+            // would stay active into the next call. The dispatch is queued
+            // after any pending `setActive(true)`.
+            store.dispatch(.setActive(false))
             return
         }
 
