@@ -82,30 +82,20 @@ final class AudioDeviceModule_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
-    // MARK: - resetPlayout
-
-    func test_resetPlayout_whenPlayoutInitialized_restartsPlayout() {
-        source.stub(for: \.isPlaying, with: true)
-        source.stub(for: \.isPlayoutInitialized, with: true)
+    func test_setPlayout_whenStoppingAfterFailedStart_callsStopPlayout() throws {
         makeSubject()
+        source.stub(for: .initAndStartPlayout, with: -3001)
+        source.onInvoke = { [weak self] function in
+            guard function == .initAndStartPlayout else { return }
+            self?.sendFailedStartCallbacks(isPlayoutEnabled: true, isRecordingEnabled: false)
+        }
 
-        subject.resetPlayout()
+        XCTAssertThrowsError(try subject.setPlayout(true))
+        XCTAssertFalse(subject.isPlaying)
+
+        try subject.setPlayout(false)
 
         XCTAssertEqual(source.timesCalled(.stopPlayout), 1)
-        XCTAssertEqual(source.timesCalled(.startPlayout), 1)
-        XCTAssertEqual(source.timesCalled(.initAndStartPlayout), 0)
-    }
-
-    func test_resetPlayout_whenPlayoutNotInitialized_reinitializesPlayout() {
-        source.stub(for: \.isPlaying, with: true)
-        source.stub(for: \.isPlayoutInitialized, with: false)
-        makeSubject()
-
-        subject.resetPlayout()
-
-        XCTAssertEqual(source.timesCalled(.stopPlayout), 1)
-        XCTAssertEqual(source.timesCalled(.startPlayout), 0)
-        XCTAssertEqual(source.timesCalled(.initAndStartPlayout), 1)
     }
 
     // MARK: - setRecording
@@ -198,6 +188,54 @@ final class AudioDeviceModule_Tests: XCTestCase, @unchecked Sendable {
         try subject.setRecording(false)
 
         XCTAssertEqual(source.timesCalled(.stopRecording), 1)
+    }
+
+    func test_setRecording_whenStoppingAfterFailedStart_callsStopRecording() throws {
+        makeSubject()
+        source.stub(for: .initAndStartRecording, with: -4001)
+        source.onInvoke = { [weak self] function in
+            guard function == .initAndStartRecording else { return }
+            self?.sendFailedStartCallbacks(isPlayoutEnabled: true, isRecordingEnabled: true)
+        }
+
+        XCTAssertThrowsError(try subject.setRecording(true))
+        XCTAssertFalse(subject.isRecording)
+
+        try subject.setRecording(false)
+
+        XCTAssertEqual(source.timesCalled(.stopRecording), 1)
+    }
+
+    func test_setRecording_whenStartFailsAfterNativeUnmute_restoresMute() {
+        source.stub(for: \.isMicrophoneMuted, with: true)
+        makeSubject()
+        source.stub(for: .initAndStartRecording, with: -4001)
+        source.onInvoke = { [weak source] function in
+            guard function == .initAndStartRecording else { return }
+            source?.stub(for: \.isMicrophoneMuted, with: false)
+        }
+
+        XCTAssertThrowsError(try subject.setRecording(true))
+
+        XCTAssertEqual(
+            source.recordedInputPayload(Bool.self, for: .setMicrophoneMuted),
+            [true]
+        )
+    }
+
+    func test_setRecording_whenStartAndMuteRestoreFail_throwsStartError() {
+        source.stub(for: \.isMicrophoneMuted, with: true)
+        makeSubject()
+        source.stub(for: .initAndStartRecording, with: -4001)
+        source.stub(for: .setMicrophoneMuted, with: -1)
+        source.onInvoke = { [weak source] function in
+            guard function == .initAndStartRecording else { return }
+            source?.stub(for: \.isMicrophoneMuted, with: false)
+        }
+
+        XCTAssertThrowsError(try subject.setRecording(true)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("-4001"))
+        }
     }
 
     func test_setRecording_whenAlreadyRecording_doesNothing() throws {
@@ -1149,6 +1187,33 @@ final class AudioDeviceModule_Tests: XCTestCase, @unchecked Sendable {
             context: [:]
         )
         return (engine, destination)
+    }
+
+    /// Mirrors the callbacks WebRTC sends when the engine fails to start.
+    private func sendFailedStartCallbacks(
+        isPlayoutEnabled: Bool,
+        isRecordingEnabled: Bool
+    ) {
+        let engine = AVAudioEngine()
+        _ = subject.audioDeviceModule(
+            .init(),
+            willStartEngine: engine,
+            isPlayoutEnabled: isPlayoutEnabled,
+            isRecordingEnabled: isRecordingEnabled
+        )
+        _ = subject.audioDeviceModule(
+            .init(),
+            didStopEngine: engine,
+            isPlayoutEnabled: false,
+            isRecordingEnabled: false
+        )
+        _ = subject.audioDeviceModule(
+            .init(),
+            didDisableEngine: engine,
+            isPlayoutEnabled: false,
+            isRecordingEnabled: false
+        )
+        _ = subject.audioDeviceModule(.init(), willReleaseEngine: engine)
     }
 
     private func expectEvent(
