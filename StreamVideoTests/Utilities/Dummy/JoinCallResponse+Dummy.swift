@@ -15,6 +15,7 @@ extension JoinCallResponse {
         membership: MemberResponse? = nil,
         ownCapabilities: [OwnCapability] = [],
         playback: PlaybackResponse? = nil,
+        ringId: String? = nil,
         statsOptions: StatsOptions = .init(enableRtcStats: false, reportingIntervalMs: 0)
     ) -> JoinCallResponse {
         .init(
@@ -26,6 +27,7 @@ extension JoinCallResponse {
             membership: membership,
             ownCapabilities: ownCapabilities,
             playback: playback,
+            ringId: ringId,
             statsOptions: statsOptions
         )
     }

@@ -142,6 +142,23 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(httpClient.requestCounter, 1)
     }
 
+    func test_ringRequest_responseWithRingId_storesTheRingIdOnTheCall() async throws {
+        let httpClient = HTTPClient_Mock()
+        httpClient.dataResponses = [
+            httpClient.decoder.decodingData(
+                for: RingCallResponse(duration: "1", membersIds: ["callee"], ringId: "ring-1")
+            )
+        ]
+        let subject = StreamVideo.mock(httpClient: httpClient)
+        self.streamVideo = subject
+        subject.state.connection = .connected
+        let call = subject.call(callType: callType, callId: callId)
+
+        try await call.ring(request: .init(membersIds: ["callee"]))
+
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
+    }
+
     func test_streamVideo_activeCallAndLeave() async throws {
         // Given
         let streamVideo = StreamVideo.mock(httpClient: HTTPClient_Mock())
@@ -386,6 +403,29 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         // Then
         XCTAssert(streamVideo.state.ringingCall == nil)
         XCTAssert(streamVideo.state.activeCall?.cId == call.cId)
+    }
+
+    func test_ringEvent_storesTheRingIdOnTheCallItCreates() async throws {
+        let streamVideo = StreamVideo.mock(httpClient: HTTPClient_Mock())
+        self.streamVideo = streamVideo
+        let ringEvent = CallRingEvent(
+            call: makeCallResponse(),
+            callCid: cId,
+            createdAt: Date(),
+            members: [],
+            ringId: "ring-1",
+            sessionId: callId,
+            user: makeUserResponse(),
+            video: true
+        )
+
+        streamVideo.eventNotificationCenter.process(
+            WrappedEvent.coordinatorEvent(.typeCallRingEvent(ringEvent))
+        )
+        try await waitForCallEvent()
+
+        let call = streamVideo.call(callType: callType, callId: callId)
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
     }
 
     func test_streamVideo_incomingCallReject() async throws {

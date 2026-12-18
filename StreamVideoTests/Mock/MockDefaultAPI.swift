@@ -15,14 +15,14 @@ final class MockDefaultAPI: DefaultAPI, Mockable, @unchecked Sendable {
     }
 
     enum MockFunctionInputKey: Payloadable {
-        case acceptCall(type: String, id: String)
+        case acceptCall(type: String, id: String, request: AcceptCallRequest)
         case rejectCall(type: String, id: String, request: RejectCallRequest)
         case getOrCreateCall(type: String, id: String, getOrCreateCallRequest: GetOrCreateCallRequest)
 
         var payload: Any {
             switch self {
-            case let .acceptCall(type, id):
-                return (type, id)
+            case let .acceptCall(type, id, request):
+                return (type, id, request)
 
             case let .rejectCall(type, id, request):
                 return (type, id, request)
@@ -85,15 +85,26 @@ final class MockDefaultAPI: DefaultAPI, Mockable, @unchecked Sendable {
 
     override func acceptCall(
         type: String,
-        id: String
+        id: String,
+        acceptCallRequest: AcceptCallRequest
     ) async throws -> AcceptCallResponse {
-        stubbedFunctionInput[.acceptCall]?.append(.acceptCall(type: type, id: id))
+        stubbedFunctionInput[.acceptCall]?.append(
+            .acceptCall(
+                type: type,
+                id: id,
+                request: acceptCallRequest
+            )
+        )
         if let response = stubbedFunction[.acceptCall] as? AcceptCallResponse {
             return response
         } else if let error = stubbedFunction[.acceptCall] as? Error {
             throw error
         } else {
-            return try await super.acceptCall(type: type, id: id)
+            return try await super.acceptCall(
+                type: type,
+                id: id,
+                acceptCallRequest: acceptCallRequest
+            )
         }
     }
 

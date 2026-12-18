@@ -250,6 +250,18 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         }
     }
 
+    func test_execute_joinResponseWithRingId_storesTheRingId() async throws {
+        let context = Call.StateMachine.Stage.Context(call: call, input: input)
+
+        try await assertJoining(
+            context,
+            joinResponse: JoinCallResponse.dummy(ringId: "ring-1"),
+            expectedTransition: .joined
+        ) { @MainActor in
+            XCTAssertEqual(self.call.ringContext.ringId, "ring-1")
+        }
+    }
+
     func test_execute_withoutRetries_hlsGrant_setsPlaybackTypeToHLS() async throws {
         let context = Call.StateMachine.Stage.Context(call: call, input: input)
 

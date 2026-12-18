@@ -849,6 +849,7 @@ extension StreamVideo {
             .sinkTask(storeIn: disposableBag) { @MainActor [weak self] in
                 guard let self else { return }
                 $0.call.state.update(from: $0.event)
+                $0.call.ringContext.didReceiveRing(ringId: $0.event.ringId)
                 self.state.ringingCall = $0.call
             }
             .store(in: disposableBag, key: DisposableKey.ringEventReceived.rawValue)
@@ -871,6 +872,7 @@ extension StreamVideo: WSEventsSubscriber {
             Task(disposableBag: disposableBag) { @MainActor [weak self, call] in
                 guard let self else { return }
                 call.state.update(from: ringEvent)
+                call.ringContext.didReceiveRing(ringId: ringEvent.ringId)
                 self.state.ringingCall = call
             }
         }
