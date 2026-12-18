@@ -139,6 +139,11 @@ final class PictureInPictureController: @unchecked Sendable {
             pictureInPictureController = nil
             disposableBag.remove(DisposableKey.isPossible.rawValue)
             disposableBag.remove(DisposableKey.isActive.rawValue)
+            // The removed observation can't report the stop, so the store
+            // would stay active into the next call.
+            if store.state.isActive {
+                store.dispatch(.setActive(false))
+            }
             return
         }
 
