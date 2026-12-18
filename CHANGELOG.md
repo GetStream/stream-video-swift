@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Picture-in-Picture now starts and stays open when the app goes to the background. [#1495](https://github.com/GetStream/stream-video-swift/pull/1495)
 
 ### 🔄 Changed
+- Updated WebRTC to 156.0.10. [#1520](https://github.com/GetStream/stream-video-swift/pull/1520)
 - `LivestreamPlayer` no longer shows its controls on the error view. Give the viewer your own way to leave the screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 # [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
