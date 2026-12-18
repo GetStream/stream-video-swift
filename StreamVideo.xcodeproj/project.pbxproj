@@ -464,6 +464,7 @@
 				Utils/StreamAppStateAdapter/StreamAppStateAdapter_Tests.swift,
 				Utils/StreamMediaDurationFormatter_Tests.swift,
 				Utils/ToastView_Tests.swift,
+				"Utils/View+OptionalPublisher_Tests.swift",
 			);
 			target = 84F7380D287C141000A363F4 /* StreamVideoSwiftUITests */;
 		};
@@ -646,6 +647,7 @@
 				StreamVideoSwiftUI/Images.swift,
 				StreamVideoSwiftUI/Info.plist,
 				StreamVideoSwiftUI/Livestreaming/LivestreamPlayer.swift,
+				StreamVideoSwiftUI/Livestreaming/LivestreamSession.swift,
 				StreamVideoSwiftUI/Models/CallEvents.swift,
 				StreamVideoSwiftUI/Models/CallEventsHandler.swift,
 				StreamVideoSwiftUI/Models/CallModels.swift,
@@ -819,6 +821,7 @@
 				StreamVideoSwiftUI/Generated/L10n.swift,
 				StreamVideoSwiftUI/Images.swift,
 				StreamVideoSwiftUI/Livestreaming/LivestreamPlayer.swift,
+				StreamVideoSwiftUI/Livestreaming/LivestreamSession.swift,
 				StreamVideoSwiftUI/Models/CallEvents.swift,
 				StreamVideoSwiftUI/Models/CallEventsHandler.swift,
 				StreamVideoSwiftUI/Models/CallModels.swift,
@@ -3362,7 +3365,7 @@
 			repositoryURL = "https://github.com/GetStream/stream-video-swift-webrtc.git";
 			requirement = {
 				kind = exactVersion;
-				version = 156.0.7;
+				version = 156.0.10;
 			};
 		};
 		40F445C32A9E1D91004BE3DA /* XCRemoteSwiftPackageReference "stream-chat-swift-test-helpers" */ = {

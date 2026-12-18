@@ -104,12 +104,60 @@ final class CallParticipant_TrackSubscriptionTests: XCTestCase, @unchecked Senda
         )
 
         // When
-        let result = participant.trackSubscriptionDetails(incomingVideoQualitySettings: incomingSettings)
+        let result = participant.trackSubscriptionDetails(
+            incomingVideoQualitySettings: incomingSettings,
+            screenScale: 1
+        )
 
         // Then
         XCTAssertEqual(result.count, 1)
         XCTAssertEqual(result.first?.trackType, .video)
         XCTAssertEqual(result.first?.dimension.width, 1280)
         XCTAssertEqual(result.first?.dimension.height, 720)
+    }
+
+    func test_trackSubscriptionDetails_givenTrackSizeInPoints_whenScreenScaleIs3_thenDimensionIsInPixels() {
+        // Given
+        let participant = CallParticipant.dummy(
+            id: "session1",
+            hasVideo: true,
+            hasAudio: false,
+            isScreenSharing: false,
+            trackSize: CGSize(width: 377, height: 591)
+        )
+
+        // When
+        let result = participant.trackSubscriptionDetails(
+            incomingVideoQualitySettings: .none,
+            screenScale: 3
+        )
+
+        // Then
+        XCTAssertEqual(result.first?.dimension.width, 1131)
+        XCTAssertEqual(result.first?.dimension.height, 1773)
+    }
+
+    func test_trackSubscriptionDetails_givenManualTargetSize_whenScreenScaleIs3_thenDimensionIsNotScaled() {
+        // Given
+        let participant = CallParticipant.dummy(
+            id: "session1",
+            hasVideo: true,
+            hasAudio: false,
+            isScreenSharing: false
+        )
+        let incomingSettings = IncomingVideoQualitySettings.manual(
+            group: .custom(sessionIds: ["session1"]),
+            targetSize: CGSize(width: 1920, height: 1080)
+        )
+
+        // When
+        let result = participant.trackSubscriptionDetails(
+            incomingVideoQualitySettings: incomingSettings,
+            screenScale: 3
+        )
+
+        // Then
+        XCTAssertEqual(result.first?.dimension.width, 1920)
+        XCTAssertEqual(result.first?.dimension.height, 1080)
     }
 }

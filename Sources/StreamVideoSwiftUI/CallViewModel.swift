@@ -782,7 +782,8 @@ open class CallViewModel: ObservableObject {
 
     /// Updates the track size for the provided participant.
     /// - Parameters:
-    ///  - trackSize: the size of the track.
+    ///  - trackSize: the size of the track in points. The SDK converts it
+    ///    to pixels before it requests the video from the SFU.
     ///  - participant: the call participant.
     public func updateTrackSize(_ trackSize: CGSize, for participant: CallParticipant) {
         Task(disposableBag: disposableBag, priority: .userInitiated) { [weak self] in

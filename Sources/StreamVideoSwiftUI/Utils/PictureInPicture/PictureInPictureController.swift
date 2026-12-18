@@ -187,7 +187,8 @@ final class PictureInPictureController: @unchecked Sendable {
                 .state
                 .canStartPictureInPictureAutomaticallyFromInline
             pictureInPictureController?.delegate = proxyDelegate
-        } else {
+        } else if !isShowing(contentSource) {
+            // A new source while the window starts can stop the start.
             pictureInPictureController?.contentSource = contentSource
         }
         // A livestream has no seeking in the Picture-in-Picture window.
@@ -197,6 +198,17 @@ final class PictureInPictureController: @unchecked Sendable {
                 + "content:\(hlsPlayerLayer == nil ? "video call" : "HLS player layer")",
             subsystems: .pictureInPicture
         )
+    }
+
+    /// Whether the live content source holds the same objects as `source`.
+    private func isShowing(_ source: AVPictureInPictureController.ContentSource) -> Bool {
+        guard let live = pictureInPictureController?.contentSource else { return false }
+        if let playerLayer = source.playerLayer {
+            return live.playerLayer === playerLayer
+        }
+        return live.playerLayer == nil
+            && live.activeVideoCallSourceView === source.activeVideoCallSourceView
+            && live.activeVideoCallContentViewController === source.activeVideoCallContentViewController
     }
 
     /// Updates the content view controller when the view factory changes.

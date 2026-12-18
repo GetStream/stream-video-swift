@@ -8,15 +8,15 @@ import SwiftUI
 
 extension View {
 
-    @ViewBuilder
+    /// Performs `action` for each value of `publisher`, when there is one.
+    /// The content keeps its identity when the publisher appears or goes.
     public func onReceive<P>(
         _ publisher: P?,
         perform action: @escaping (P.Output) -> Void
     ) -> some View where P: Publisher, P.Failure == Never {
-        if let publisher {
-            onReceive(publisher, perform: action)
-        } else {
-            self
-        }
+        onReceive(
+            publisher?.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher(),
+            perform: action
+        )
     }
 }

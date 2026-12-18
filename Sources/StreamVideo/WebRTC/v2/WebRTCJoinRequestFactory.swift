@@ -210,6 +210,7 @@ struct WebRTCJoinRequestFactory {
     ///   - coordinator: The WebRTC coordinator.
     ///   - incomingVideoQualitySettings: The `IncomingVideoQualitySettings` for
     ///   the current session.
+    ///   - screenScale: Converts track sizes from points to pixels.
     ///   - file: The file where the method is called.
     ///   - function: The function where the method is called.
     ///   - line: The line number where the method is called.
@@ -219,13 +220,19 @@ struct WebRTCJoinRequestFactory {
         sessionID: String,
         participants: [CallParticipant],
         incomingVideoQualitySettings: IncomingVideoQualitySettings,
+        screenScale: CGFloat = InjectedValues[\.screenProperties].scale,
         file: StaticString = #fileID,
         function: StaticString = #function,
         line: UInt = #line
     ) -> [Stream_Video_Sfu_Signal_TrackSubscriptionDetails] {
         participants
             .filter { $0.id != sessionID && $0.id != previousSessionID }
-            .flatMap { $0.trackSubscriptionDetails(incomingVideoQualitySettings: incomingVideoQualitySettings) }
+            .flatMap {
+                $0.trackSubscriptionDetails(
+                    incomingVideoQualitySettings: incomingVideoQualitySettings,
+                    screenScale: screenScale
+                )
+            }
     }
 
     func buildPreferredPublishOptions(

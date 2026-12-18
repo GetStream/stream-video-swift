@@ -152,6 +152,10 @@ struct DetailedCallingView<Factory: ViewFactory>: View {
                 Task {
                     await setPreferredVideoCodec(for: text)
                     if callAction == .joinCall {
+                        guard !viewModel.showLivestreamIfPlayerJoins(
+                            callType: callType,
+                            callId: text
+                        ) else { return }
                         await setEncryptionIfNeeded(for: text)
                         viewModel.joinCall(
                             callType: callType,

@@ -210,6 +210,9 @@ public class StreamVideo: ObservableObject, @unchecked Sendable {
         // to allow it to observe the activeCall state.
         videoConfig.noiseCancellationFilter?.streamVideo = self
 
+        // Start the screen adapter early so its scale is ready before a join.
+        _ = screenProperties
+
         // Clear up the call cache to avoid stale call objects.
         callCache.removeAll()
 

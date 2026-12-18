@@ -364,7 +364,7 @@ class CallController: @unchecked Sendable {
 
     /// Updates the track size for the provided participant.
     /// - Parameters:
-    ///  - trackSize: the size of the track.
+    ///  - trackSize: the size of the track in points.
     ///  - participant: the call participant.
     func updateTrackSize(_ trackSize: CGSize, for participant: CallParticipant) async {
         guard participant.trackSize != trackSize else { return }

@@ -628,7 +628,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
 
     /// Updates the track size for the provided participant.
     /// - Parameters:
-    ///  - trackSize: the size of the track.
+    ///  - trackSize: the size of the track in points. The SDK converts it
+    ///    to pixels before it requests the video from the SFU.
     ///  - participant: the call participant.
     public func updateTrackSize(_ trackSize: CGSize, for participant: CallParticipant) async {
         await callController.updateTrackSize(trackSize, for: participant)
@@ -798,6 +799,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         case error
         case disconnected
         case rejoinAttemptLimitExceeded = "rejoin_attempt_limit_exceeded"
+        case appTerminated = "app_terminated"
     }
 
     /// Starts noise cancellation asynchronously.

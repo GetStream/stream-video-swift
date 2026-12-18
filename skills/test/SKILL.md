@@ -55,6 +55,14 @@ Preserve the command's exit status when filtering its output.
 The console log can omit XCTest assertion messages. Read them from the result bundle
 with `xcrun xcresulttool get test-results tests --path <bundle>.xcresult`.
 Fastlane can skip suites or retry failures. Check actual test execution.
+After a runner error, a passing failed-only retry proves only the methods executed on the retry.
+Check the original result for the requested methods before reporting suite coverage.
+
+The DemoApp prints SDK logs to the console only when `STREAM_VIDEO_TERMINAL_LOGS=1`.
+Otherwise the console shows only WebRTC logs.
+On a device, launch it with `xcrun devicectl device process launch --console`
+and `--environment-variables '{"STREAM_VIDEO_TERMINAL_LOGS":"1"}'`.
+Collecting the device log archive with `log collect` needs root.
 
 ## Documentation tests
 
@@ -91,6 +99,9 @@ Do not add stress runs, load, or ordering experiments without user approval.
   Do not expose private methods for tests.
 - Use `Type_Tests.swift` and `test_scenario_action_result()` names.
   Do not add an underscore before `()`.
+- Unwrap an implicitly unwrapped `subject` before you read a property named
+  `publisher`. Otherwise Swift picks Combine's `Optional.publisher`, which emits
+  once on subscribe.
 - Centralize setup reused across test functions or test cases in existing fixtures
   or small named helpers. Keep scenario-specific inputs and assertions visible.
   Keep test bodies short and readable. Split unrelated scenarios into separate tests.

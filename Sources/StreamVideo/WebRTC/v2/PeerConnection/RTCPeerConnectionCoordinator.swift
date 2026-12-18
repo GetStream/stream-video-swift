@@ -661,6 +661,7 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
     /// constraints, if there are tracks already published. For subscriber connections, it sends an RPC call
     /// to the SFU to restart the ICE connection.
     func restartICE() {
+        guard !isClosing else { return }
         log.debug(
             """
             PeerConnection will restart ICE

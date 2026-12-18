@@ -54,6 +54,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// passed to `WebRTCStateAdapter` during initialization.
     let stateMachine: StateMachine
 
+    @Injected(\.applicationTerminationAdapter) private var applicationTerminationAdapter
+
     private let disposableBag = DisposableBag()
 
     /// Initializes the `WebRTCCoordinator` with user details, video settings,
@@ -108,6 +110,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
         // Initialize the state machine.
         stateMachine.transition(.idle(.init(coordinator: self)))
         stateMachine.currentStage.context.authenticator = webRTCAuthenticator
+
+        observeApplicationWillTerminate()
 
         #if OBSERVE_RECONNECTION_NOTIFICATIONS
         observeForceReconnectionRequests()
@@ -550,6 +554,28 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// - Returns: The newly created state machine.
     private func makeStateMachine() async -> WebRTCCoordinator.StateMachine {
         .init(.init(coordinator: self))
+    }
+
+    private func observeApplicationWillTerminate() {
+        applicationTerminationAdapter
+            .publisher
+            .sink { [weak self] in self?.didReceiveApplicationWillTerminate($0) }
+            .store(in: disposableBag)
+    }
+
+    /// Leaves the call through the leaving stage, and asks the adapter to
+    /// wait until the stage is no longer `leaving`.
+    private func didReceiveApplicationWillTerminate(
+        _ addWork: (@escaping ApplicationTerminationAdapter.Work) -> Void
+    ) {
+        leave(reason: Call.LeaveReason.appTerminated.rawValue)
+        addWork { [weak self] in
+            _ = try await self?
+                .stateMachine
+                .publisher
+                .filter { $0.id != .leaving }
+                .nextValue()
+        }
     }
 
     #if OBSERVE_RECONNECTION_NOTIFICATIONS

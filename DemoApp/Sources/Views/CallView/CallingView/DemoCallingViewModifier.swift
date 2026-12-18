@@ -46,6 +46,8 @@ struct DemoCallingViewModifier: ViewModifier {
                 case .inCall where !self.text.wrappedValue.isEmpty:
                     appState.deeplinkInfo = .empty
                     self.text.wrappedValue = ""
+                case .idle:
+                    appState.livestreamPlayerCall = nil
                 default:
                     break
                 }
@@ -65,6 +67,10 @@ struct DemoCallingViewModifier: ViewModifier {
                 autoJoinIfNeeded(from: appState.deeplinkInfo)
             }
             .onReceive(appState.$activeCall) { call in
+                // A `.live` player waits through Stop Live for the restart.
+                if call == nil, appState.livestreamJoinPolicy(for: viewModel.call) == .live {
+                    return
+                }
                 viewModel.setActiveCall(call)
                 call?.setDisconnectionTimeout(AppEnvironment.disconnectionTimeout.duration)
             }
@@ -84,6 +90,10 @@ struct DemoCallingViewModifier: ViewModifier {
         Task {
             do {
                 try await streamVideo.connect()
+                guard !viewModel.showLivestreamIfPlayerJoins(
+                    callType: callType,
+                    callId: callId
+                ) else { return }
                 let call = streamVideo.call(callType: callType, callId: callId)
                 await call.updatePublishOptions(
                     preferredVideoCodec: AppEnvironment.preferredVideoCodec.videoCodec

@@ -1317,6 +1317,7 @@ final class WebRTCCoordinatorStateMachine_JoinedStageTests: XCTestCase, @uncheck
             return
         }
 
+        mockCoordinatorStack.sfuStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
         subject.context.updateSubscriptionsAdapter = await .init(
             participantsPublisher: stateAdapter.$participants.eraseToAnyPublisher(),
             incomingVideoQualitySettingsPublisher: stateAdapter
