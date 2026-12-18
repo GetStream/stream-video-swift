@@ -9,5 +9,5 @@ extension SystemEnvironment {
   /// A Stream Video version.
   public static let version: String = "1.59.0-SNAPSHOT"
   /// The WebRTC version.
-  public static let webRTCVersion: String = "156.0.7"
+  public static let webRTCVersion: String = "156.0.10"
 }
