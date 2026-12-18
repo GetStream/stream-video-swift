@@ -13,6 +13,8 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
     private var mockAudioStore: MockRTCAudioStore!
     private var subject: CallAudioSession!
     private var cancellables: Set<AnyCancellable>!
+    /// The session holds its delegate weakly. Keep it until teardown.
+    private var retainedDelegate: SpyAudioSessionAdapterDelegate!
 
     override func setUp() {
         super.setUp()
@@ -25,6 +27,7 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
         cancellables = nil
         await subject?.deactivate()
         subject = nil
+        retainedDelegate = nil
         try await mockAudioStore.dismantle()
         mockAudioStore = nil
         try await super.tearDown()
@@ -902,6 +905,54 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(availabilities(of: source), [false])
     }
 
+    // MARK: - CallKit activation
+
+    func test_callKitActivate_speakerOverrideApplied_appliesSpeakerOverrideAgain() async throws {
+        let overrides = observeCachedOverrides()
+        let callSettings = CurrentValueSubject<CallSettings, Never>(
+            .init(audioOn: true, speakerOn: true)
+        )
+        await activateSpeakerSession(callSettings)
+        await fulfillment("Expected [.none, .speaker].") {
+            overrides.value == [.none, .speaker]
+        }
+
+        mockAudioStore.audioStore.dispatch(.callKit(.activate(.sharedInstance())))
+
+        await fulfillment("Expected [.none, .speaker, .none, .speaker].") {
+            overrides.value == [.none, .speaker, .none, .speaker]
+        }
+    }
+
+    func test_callKitActivate_speakerOffPending_keepsSpeakerOff() async throws {
+        let store = mockAudioStore.audioStore
+        let callSettings = CurrentValueSubject<CallSettings, Never>(
+            .init(audioOn: true, speakerOn: true)
+        )
+        await activateSpeakerSession(callSettings)
+        await fulfillment("Expected the speaker override.") {
+            store.state.audioSessionConfiguration.overrideOutputAudioPort == .speaker
+        }
+        let states = observeOverridesAndMuteStates()
+
+        // The debounce still holds the change when CallKit activates.
+        callSettings.send(.init(audioOn: false, speakerOn: false))
+        store.dispatch(.callKit(.activate(.sharedInstance())))
+
+        // The speaker returns while the microphone is unmuted. The pending
+        // change then mutes the microphone and clears the override.
+        let expected: [(AVAudioSession.PortOverride, Bool)] = [
+            (.speaker, false),
+            (.none, false),
+            (.speaker, false),
+            (.speaker, true),
+            (.none, true)
+        ]
+        await fulfillment("Expected the ordered override and mute states.") {
+            states.value.elementsEqual(expected) { $0 == $1 }
+        }
+    }
+
     // MARK: - audio bitrate profile
 
     func test_setAudioBitrateProfile_music_overridesVoiceChatToDefault() async throws {
@@ -1685,6 +1736,53 @@ extension CallAudioSession_Tests {
             return state.isActive
                 && state.webRTCAudioSessionConfiguration.isAudioEnabled
         }
+    }
+
+    /// Makes `subject` own the store and apply `callSettings` with the
+    /// default policy.
+    private func activateSpeakerSession(
+        _ callSettings: CurrentValueSubject<CallSettings, Never>
+    ) async {
+        retainedDelegate = .init()
+        subject = .init()
+        await claimOwnership(of: subject)
+        subject.activate(
+            callSettingsPublisher: callSettings.eraseToAnyPublisher(),
+            ownCapabilitiesPublisher: Just<Set<OwnCapability>>([.sendAudio])
+                .eraseToAnyPublisher(),
+            delegate: retainedDelegate,
+            statsAdapter: nil,
+            shouldSetActive: true
+        )
+    }
+
+    /// The distinct output port overrides that the store cached, in order.
+    private func observeCachedOverrides()
+        -> CurrentValueSubject<[AVAudioSession.PortOverride], Never> {
+        let overrides = CurrentValueSubject<[AVAudioSession.PortOverride], Never>([])
+        mockAudioStore.audioStore
+            .publisher(\.audioSessionConfiguration.overrideOutputAudioPort)
+            .removeDuplicates()
+            .scan([AVAudioSession.PortOverride]()) { $0 + [$1] }
+            .sink { overrides.send($0) }
+            .store(in: &cancellables)
+        return overrides
+    }
+
+    /// The distinct output port override and mute pairs of the store, in
+    /// order, starting with the current pair.
+    private func observeOverridesAndMuteStates()
+        -> CurrentValueSubject<[(AVAudioSession.PortOverride, Bool)], Never> {
+        let states = CurrentValueSubject<[(AVAudioSession.PortOverride, Bool)], Never>([])
+        let store = mockAudioStore.audioStore
+        store
+            .publisher(\.audioSessionConfiguration.overrideOutputAudioPort)
+            .combineLatest(store.publisher(\.isMicrophoneMuted))
+            .removeDuplicates { $0 == $1 }
+            .scan([(AVAudioSession.PortOverride, Bool)]()) { $0 + [$1] }
+            .sink { states.send($0) }
+            .store(in: &cancellables)
+        return states
     }
 
     private func assignOwner(_ identifier: String) async {
