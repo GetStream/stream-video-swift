@@ -5,14 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### ✅ Added
+- Add `CallNotification.leaveReasonUserInfoKey` and `CallNotification.activeCallReplacedReason` for `CallNotification.callEnded`. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 
 ### 🐞 Fixed
+- Joining another call now leaves the current call before starting the new join. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - A call now leaves with the reason `repeated_negotiation_failures` when the SFU keeps rejecting published tracks, instead of staying joined without outgoing media. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - A second call answered through CallKit now uses the speaker when requested. [#1518](https://github.com/GetStream/stream-video-swift/pull/1518)
 - Local video now starts when a call is joined after Picture-in-Picture was used, without a camera toggle. [#1510](https://github.com/GetStream/stream-video-swift/pull/1510)
 
 ### 🔄 Changed
+- `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 
 # [1.59.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.59.0)
 _December 18, 2026_

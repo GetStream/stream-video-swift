@@ -726,13 +726,17 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     ) {
         ringingTimerCancellable?.cancel()
         ringingTimerCancellable = nil
-        let currentCallWasEnded = action.callUUID == active
 
         guard let stackEntry = callEntry(for: action.callUUID) else {
             action.fail()
             return
         }
+        let currentCallWasEnded = stackEntry.hasBeenAnswered
         let actionCallUUID = action.callUUID
+        // Resolved before fulfilling, while the transaction is still pending.
+        let leaveReason = currentCallWasEnded
+            ? endCallLeaveReason(for: action, in: provider)
+            : nil
 
         Task(disposableBag: disposableBag) { [weak self] in
             guard let self else {
@@ -744,17 +748,18 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 callId:\(stackEntry.call.callId)
                 callType:\(stackEntry.call.callType)
                 callerId:\(stackEntry.createdBy?.id)
+                leaveReason:\(leaveReason ?? "nil")
                 """,
                 subsystems: .callKit
             )
-            if currentCallWasEnded {
+            if let leaveReason {
                 // Clear any transitional UI state when the current CallKit call
                 // is ended before or during the join flow.
                 eventPipelineSubject.send(.reject)
                 stackEntry.call.didPerform(.performEndCall)
                 stackEntry.call.leave(
                     initiator: stackEntry.leaveInitiator,
-                    reason: stackEntry.leaveReason ?? "CXEndCallAction"
+                    reason: leaveReason
                 )
             } else {
                 do {
@@ -1114,6 +1119,42 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     private func set(_ value: CallEntry?, for key: UUID) {
         storageAccessQueue.sync {
             _storage[key] = value
+        }
+    }
+
+    /// Resolves the leave reason of an ended, answered call.
+    ///
+    /// An End & Accept transaction pairs the end with an answer for another
+    /// tracked call. CallKit keeps it in `pendingTransactions` until all its
+    /// actions are fulfilled.
+    private func endCallLeaveReason(
+        for action: CXEndCallAction,
+        in provider: CXProvider
+    ) -> String {
+        let defaultReason = "CXEndCallAction"
+        // Read outside the lock: never hold it while calling into CallKit.
+        let pairedAnswerUUIDs = provider.pendingTransactions
+            .filter { $0.actions.contains { $0.uuid == action.uuid } }
+            .flatMap(\.actions)
+            .compactMap { $0 as? CXAnswerCallAction }
+            .map(\.callUUID)
+            .filter { $0 != action.callUUID }
+
+        // `_storage` is read directly: `UnfairQueue` is not reentrant.
+        return storageAccessQueue.sync {
+            guard let entry = _storage[action.callUUID] else {
+                return defaultReason
+            }
+            if let leaveReason = entry.leaveReason {
+                return leaveReason
+            }
+            if entry.hasBeenAnswered,
+               !entry.isEndedElsewhere,
+               !entry.ringingTimedOut,
+               pairedAnswerUUIDs.contains(where: { _storage[$0] != nil }) {
+                return Call.LeaveReason.activeCallReplaced.rawValue
+            }
+            return defaultReason
         }
     }
 
