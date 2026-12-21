@@ -5,8 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### ✅ Added
-- Add `LivestreamPlayer.JoinPolicy.live`, which joins when the livestream goes live and again after each restart, and `onDismiss` to close the player screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
+
+### 🐞 Fixed
+- A call now leaves with the reason `repeated_negotiation_failures` when the SFU keeps rejecting published tracks, instead of staying joined without outgoing media. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
+
+### 🔄 Changed
+
+# [1.59.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.59.0)
+_December 18, 2026_
+
+### ✅ Added
+- Add `LivestreamPlayer.JoinPolicy.live`, which joins when the livestream goes live and again after each restart, and `onDismiss` to close the player screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 ### 🐞 Fixed
 - Keep the content of `onReceive` with an optional publisher when the publisher appears or goes. Before, SwiftUI rebuilt the content, for example the call screen under `onCallEnded`. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
@@ -16,9 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Leaving a call no longer sends ICE restart and subscription update requests to the closed session. [#1492](https://github.com/GetStream/stream-video-swift/pull/1492)
 - Other participants now see the user leave when the app is terminated during a call. [#1493](https://github.com/GetStream/stream-video-swift/pull/1493)
 - Picture-in-Picture now starts and stays open when the app goes to the background. [#1495](https://github.com/GetStream/stream-video-swift/pull/1495)
-- A call now leaves with the reason `repeated_negotiation_failures` when the SFU keeps rejecting published tracks, instead of staying joined without outgoing media. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 
 ### 🔄 Changed
+- Updated WebRTC to 156.0.10. [#1520](https://github.com/GetStream/stream-video-swift/pull/1520)
 - `LivestreamPlayer` no longer shows its controls on the error view. Give the viewer your own way to leave the screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
 
 # [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
