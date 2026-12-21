@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### 🐞 Fixed
 - Stopped audio no longer restarts, and a muted microphone stays muted, after the audio engine fails to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
 - The audio session now deactivates at the end of a call when playout failed to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
+- A second call answered through CallKit now uses the speaker when requested. [#1518](https://github.com/GetStream/stream-video-swift/pull/1518)
+- Local video now starts when a call is joined after Picture-in-Picture was used, without a camera toggle. [#1510](https://github.com/GetStream/stream-video-swift/pull/1510)
 
 ### 🔄 Changed
 
@@ -24,6 +26,7 @@ _December 18, 2026_
 - Leaving a call no longer sends ICE restart and subscription update requests to the closed session. [#1492](https://github.com/GetStream/stream-video-swift/pull/1492)
 - Other participants now see the user leave when the app is terminated during a call. [#1493](https://github.com/GetStream/stream-video-swift/pull/1493)
 - Picture-in-Picture now starts and stays open when the app goes to the background. [#1495](https://github.com/GetStream/stream-video-swift/pull/1495)
+- Local video now starts when a call is joined after Picture-in-Picture was used, without a camera toggle. [#1510](https://github.com/GetStream/stream-video-swift/pull/1510)
 
 ### 🔄 Changed
 - Updated WebRTC to 156.0.10. [#1520](https://github.com/GetStream/stream-video-swift/pull/1520)

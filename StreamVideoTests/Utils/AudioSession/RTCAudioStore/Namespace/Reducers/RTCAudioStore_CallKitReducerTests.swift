@@ -61,6 +61,27 @@ final class RTCAudioStore_CallKitReducerTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(result.isActive)
     }
 
+    func test_reduce_activate_cachedSpeakerOverride_resetsOverrideToNone() async throws {
+        let state = makeState(
+            audioSessionConfiguration: .init(
+                category: .playAndRecord,
+                mode: .voiceChat,
+                options: [],
+                overrideOutputAudioPort: .speaker
+            )
+        )
+
+        let result = try await subject.reduce(
+            state: state,
+            action: .callKit(.activate(AVAudioSession.sharedInstance())),
+            file: #file,
+            function: #function,
+            line: #line
+        )
+
+        XCTAssertEqual(result.audioSessionConfiguration.overrideOutputAudioPort, .none)
+    }
+
     func test_reduce_deactivate_forwardsToSessionAndUpdatesState() async throws {
         let state = makeState(isActive: true)
         session.isActive = false
