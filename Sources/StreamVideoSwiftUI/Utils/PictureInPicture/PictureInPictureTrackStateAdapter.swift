@@ -20,9 +20,9 @@ final class PictureInPictureTrackStateAdapter: @unchecked Sendable {
     private let store: PictureInPictureStore
     private let disposableBag = DisposableBag()
     private let processingQueue = OperationQueue(maxConcurrentOperationCount: 1)
-    private var content: PictureInPictureContent {
-        didSet { didUpdate(content, oldValue: oldValue) }
-    }
+    /// The remote track that this adapter enables while Picture-in-Picture is
+    /// active. The local track belongs to the call publisher.
+    private let managedTrack = CurrentValueSubject<RTCVideoTrack?, Never>(nil)
 
     private var activeTracksBeforePiP: [RTCVideoTrack] = []
 
@@ -31,7 +31,6 @@ final class PictureInPictureTrackStateAdapter: @unchecked Sendable {
     /// - Parameter store: The store managing Picture-in-Picture state
     init(store: PictureInPictureStore) {
         self.store = store
-        content = store.state.content
 
         store
             .publisher(for: \.isActive)
@@ -43,7 +42,9 @@ final class PictureInPictureTrackStateAdapter: @unchecked Sendable {
         store
             .publisher(for: \.content)
             .removeDuplicates()
-            .assign(to: \.content, onWeak: self)
+            .sink { [weak self] content in
+                MainActor.assumeIsolated { self?.didUpdate(content) }
+            }
             .store(in: disposableBag)
     }
 
@@ -63,15 +64,11 @@ final class PictureInPictureTrackStateAdapter: @unchecked Sendable {
         }
 
         await Task { @MainActor in
-            if
-                let activeTracksBeforePiP = store
-                .state
-                .call?
-                .state
-                .participants
-                .filter({ $0.track?.isEnabled == true })
-                .compactMap(\.track) {
-                self.activeTracksBeforePiP = activeTracksBeforePiP
+            if let callState = store.state.call?.state {
+                self.activeTracksBeforePiP = callState
+                    .participants
+                    .filter { $0.sessionId != callState.sessionId && $0.track?.isEnabled == true }
+                    .compactMap(\.track)
             }
         }.value
 
@@ -85,82 +82,57 @@ final class PictureInPictureTrackStateAdapter: @unchecked Sendable {
     }
 
     /// Updates track state when Picture-in-Picture content changes.
-    private func didUpdate(
-        _ content: PictureInPictureContent,
-        oldValue: PictureInPictureContent
-    ) {
-        guard store.state.isActive else {
-            return
-        }
-
-        let currentTrack: RTCVideoTrack? = {
-            switch oldValue {
-            case let .participant(_, _, track):
-                return track
-            case let .screenSharing(_, _, track):
-                return track
-            default:
-                return nil
-            }
-        }()
-
-        let newTrack: RTCVideoTrack? = {
-            switch content {
-            case let .participant(_, _, track):
-                return track
-            case let .screenSharing(_, _, track):
-                return track
-            default:
-                return nil
-            }
-        }()
+    @MainActor
+    private func didUpdate(_ content: PictureInPictureContent) {
+        let previous = managedTrack.value
+        let next = remoteTrack(for: content)
+        managedTrack.send(next)
 
         guard
-            newTrack?.trackId != currentTrack?.trackId
+            store.state.isActive,
+            previous?.trackId != next?.trackId
         else {
             return
         }
 
-        newTrack?.isEnabled = true
-        switch oldValue {
-        case let .participant(_, participant, track) where track != nil:
-            track?.isEnabled = false
+        next?.isEnabled = true
+        if let previous {
+            previous.isEnabled = false
             log.debug(
-                "Track activeState observation has disabled the track:\(track?.trackId ?? "-") for participant name:\(participant.name).",
+                "Track activeState observation has disabled the track:\(previous.trackId).",
                 subsystems: .pictureInPicture
             )
-        case let .screenSharing(_, participant, track):
-            track.isEnabled = false
-            log.debug(
-                "Track activeState observation has disabled the screenSharing track:\(track.trackId) for participant name:\(participant.name).",
-                subsystems: .pictureInPicture
-            )
+        }
+    }
+
+    /// Returns the track of a remote participant, or `nil` for the local one.
+    @MainActor
+    private func remoteTrack(for content: PictureInPictureContent) -> RTCVideoTrack? {
+        switch content {
+        case let .participant(call, participant, track):
+            guard participant.sessionId != call?.state.sessionId else { return nil }
+            return track
+        case let .screenSharing(_, _, track):
+            return track
         default:
-            break
+            return nil
         }
     }
 
     /// Ensures the active track remains enabled while Picture-in-Picture is active.
     private func checkTracksState() {
-        guard store.state.isActive else {
+        guard
+            store.state.isActive,
+            let track = managedTrack.value,
+            !track.isEnabled
+        else {
             return
         }
-        
-        switch content {
-        case let .participant(_, participant, track) where track != nil && track?.isEnabled == false:
-            track?.isEnabled = true
-            log.debug(
-                "Track activeState observation has enabled the track:\(track?.trackId ?? "-") for participant name:\(participant.name).",
-                subsystems: .pictureInPicture
-            )
-        case let .screenSharing(_, participant, track) where track.isEnabled == false:
-            track.isEnabled = true
-            log.debug(
-                "Track activeState observation has enabled the screenSharing track:\(track.trackId) for participant name:\(participant.name).",
-                subsystems: .pictureInPicture
-            )
-        default:
-            break
-        }
+
+        track.isEnabled = true
+        log.debug(
+            "Track activeState observation has enabled the track:\(track.trackId).",
+            subsystems: .pictureInPicture
+        )
     }
 }

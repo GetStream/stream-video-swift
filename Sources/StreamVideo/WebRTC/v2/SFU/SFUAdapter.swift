@@ -447,13 +447,17 @@ final class SFUAdapter: CustomStringConvertible, @unchecked Sendable {
         log.debug(request, subsystems: .sfu)
 
         subjectSendEvent.send(SetPublisherEvent(hostname: host, payload: request))
-        let response = try await executeTask(retryPolicy: .fastCheckValue { true }) { [weak self] in
-            try Task.checkCancellation()
-            guard let self, isConnected == true else {
-                throw ClientError("Not connected.")
-            }
-            return try await signalService.setPublisher(setPublisherRequest: request)
-        }
+        let response = try await executeTask(
+            retryPolicy: .fastCheckValue { true },
+            task: { [weak self] in
+                try Task.checkCancellation()
+                guard let self, isConnected == true else {
+                    throw ClientError("Not connected.")
+                }
+                return try await signalService.setPublisher(setPublisherRequest: request)
+            },
+            shouldRetryError: { $0.hasClientErrors && !$0.isSFUResponseError }
+        )
         log.debug(response, subsystems: .sfu)
         signalService.subject.send(response)
         if response.error.code != .unspecified && !response.error.message.isEmpty {

@@ -57,6 +57,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     @Injected(\.applicationTerminationAdapter) private var applicationTerminationAdapter
 
     private let disposableBag = DisposableBag()
+    private let negotiationFailureHandler: PublisherNegotiationFailureHandler
 
     /// Initializes the `WebRTCCoordinator` with user details, video settings,
     /// and connection handlers.
@@ -106,6 +107,11 @@ final class WebRTCCoordinator: @unchecked Sendable {
         self.stateMachine = stateMachine
         self.clientEventReporter = clientEventReporter
         self.callAuthentication = callAuthentication
+        negotiationFailureHandler = .init(
+            stateMachine: stateMachine,
+            publisherNegotiationPublisher: stateAdapter
+                .publisherNegotiationPublisher
+        )
 
         // Initialize the state machine.
         stateMachine.transition(.idle(.init(coordinator: self)))
@@ -173,6 +179,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// Cleans up the state adapter resources after a call ends.
     func cleanUp() async {
         await stateAdapter.cleanUp()
+        resetNegotiationFailures()
     }
 
     /// Leaves the call and transitions the state machine to the `leaving` stage.
@@ -476,6 +483,22 @@ final class WebRTCCoordinator: @unchecked Sendable {
     func setDisconnectionTimeout(_ timeout: TimeInterval) {
         stateMachine.currentStage.context.disconnectionTimeout = timeout
         log.debug("Disconnection timeout was set to \(timeout).")
+    }
+
+    /// How many consecutive publisher negotiations the SFU may reject before
+    /// the call is left. The value is always at least `1`.
+    var maxConsecutiveNegotiationFailures: Int {
+        negotiationFailureHandler.maxConsecutiveFailures
+    }
+
+    /// Sets the limit. The default is `3`. Values below `1` are clamped to `1`.
+    func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        negotiationFailureHandler.setMaxConsecutiveFailures(count)
+    }
+
+    /// Clears the failure state. The configured limit stays set.
+    func resetNegotiationFailures() {
+        negotiationFailureHandler.reset()
     }
 
     // MARK: - Codec preference
