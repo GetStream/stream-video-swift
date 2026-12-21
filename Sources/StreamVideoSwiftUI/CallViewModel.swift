@@ -842,6 +842,8 @@ open class CallViewModel: ObservableObject {
         self.participantsLayout = participantsLayout
     }
 
+    /// Sets the active call. While a join is in progress, a `nil` call switches
+    /// to `.joining`, or keeps `.outgoing` for a ringing join.
     public func setActiveCall(
         _ call: Call?,
         file: StaticString = #file,
@@ -869,6 +871,18 @@ open class CallViewModel: ObservableObject {
             }
             self.call = call
         } else if call == nil, callingState != .idle {
+            // A pending join keeps its state: `.joining`, or `.outgoing` when
+            // ringing. A replaced call is detached.
+            if let pendingCall {
+                if !skipCallStateUpdates {
+                    setCallingState(.joining)
+                }
+                if self.call !== pendingCall {
+                    self.call = nil
+                }
+                return
+            }
+
             guard case .joining = callKitServiceObserver.value else {
                 setCallingState(.idle)
                 Task { @MainActor in

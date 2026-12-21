@@ -670,6 +670,39 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     func callEntry(for uuid: UUID) -> CallEntry? {
         registry[uuid]
     }
+
+    /// Resolves the leave reason of an ended, answered call.
+    ///
+    /// An End & Accept transaction pairs the end with an answer for another
+    /// tracked call. CallKit keeps it in `pendingTransactions` until all its
+    /// actions are fulfilled.
+    func endCallLeaveReason(
+        for action: CXEndCallAction,
+        in provider: CXProvider
+    ) -> String {
+        let defaultReason = "CXEndCallAction"
+        // Read outside the registry: never hold its lock while calling CallKit.
+        let pairedAnswerUUIDs = provider.pendingTransactions
+            .filter { $0.actions.contains { $0.uuid == action.uuid } }
+            .flatMap(\.actions)
+            .compactMap { $0 as? CXAnswerCallAction }
+            .map(\.callUUID)
+            .filter { $0 != action.callUUID }
+
+        guard let entry = callEntry(for: action.callUUID) else {
+            return defaultReason
+        }
+        if let leaveReason = entry.leaveReason {
+            return leaveReason
+        }
+        if entry.hasBeenAnswered,
+           !entry.isEndedElsewhere,
+           !entry.ringingTimedOut,
+           pairedAnswerUUIDs.contains(where: { callEntry(for: $0) != nil }) {
+            return Call.LeaveReason.activeCallReplaced.rawValue
+        }
+        return defaultReason
+    }
 }
 
 extension CallKitService: InjectionKey {

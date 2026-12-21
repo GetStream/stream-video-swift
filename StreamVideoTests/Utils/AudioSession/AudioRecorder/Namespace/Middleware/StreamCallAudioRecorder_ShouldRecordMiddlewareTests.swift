@@ -294,6 +294,42 @@ final class StreamCallAudioRecorder_ShouldRecordMiddlewareClientTests: StreamVid
         }
     }
 
+    // MARK: - Active call handoff
+
+    /// A call that replaces another one leaves it first, so the active call
+    /// goes `A -> nil -> B`. The next call must record again.
+    func test_activeCallReplaced_nextCallResumesRecording() async throws {
+        let fixture = try await makeRecorderFixture()
+        newClient = StreamVideo.mock(httpClient: HTTPClient_Mock())
+        try await fixture.session.audioStore.dispatch([
+            .setActive(true),
+            .setHasRecordingPermission(true)
+        ]).result()
+        let previousCall = Call.dummy(callType: .default, callId: .unique)
+        await MainActor.run {
+            previousCall.state.callSettings = CallSettings(audioOn: true)
+            newClient.state.activeCall = previousCall
+        }
+        fixture.recorder.startRecording()
+        await fulfillment(timeout: 10) { fixture.store.state.shouldRecord && fixture.spy.isMeteringEnabled }
+
+        await MainActor.run { newClient.state.activeCall = nil }
+        await fulfillment(timeout: 10) { !fixture.store.state.shouldRecord && !fixture.spy.isMeteringEnabled }
+        let recordCallsAtHandoff = fixture.spy.timesCalled(.record)
+
+        let nextCall = Call.dummy(callType: .default, callId: .unique)
+        await MainActor.run {
+            nextCall.state.callSettings = CallSettings(audioOn: true)
+            newClient.state.activeCall = nextCall
+        }
+
+        await fulfillment(timeout: 10) {
+            fixture.store.state.shouldRecord
+                && fixture.spy.isMeteringEnabled
+                && fixture.spy.timesCalled(.record) > recordCallsAtHandoff
+        }
+    }
+
     // MARK: - Private Helpers
 
     /// Builds a recorder with the real middleware. `tearDown` cleans up the

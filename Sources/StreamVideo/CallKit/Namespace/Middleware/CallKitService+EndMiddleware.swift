@@ -120,11 +120,27 @@ extension CallKitService.Namespace {
                 action.fail()
                 return
             }
-            let currentCallWasEnded = action.callUUID == service.active
-
             guard let stackEntry = service.callEntry(for: action.callUUID) else {
                 action.fail()
                 return
+            }
+            // Answer marks `hasBeenAnswered` later on the main actor.
+            // Keep the previous active-UUID check for an end that arrives
+            // in that window. End & Accept can move `active` first, so an
+            // answered call still leaves when its UUID is no longer active.
+            let currentCallWasEnded = stackEntry.hasBeenAnswered
+                || action.callUUID == service.active
+            // Resolve before fulfill. CallKit drops `pendingTransactions`
+            // after the action completes, and the store handles this action
+            // after the delegate returns.
+            if currentCallWasEnded, stackEntry.leaveReason == nil {
+                let leaveReason = service.endCallLeaveReason(
+                    for: action,
+                    in: service.callProvider
+                )
+                if leaveReason != "CXEndCallAction" {
+                    stackEntry.leaveReason = leaveReason
+                }
             }
             let actionCallUUID = action.callUUID
 

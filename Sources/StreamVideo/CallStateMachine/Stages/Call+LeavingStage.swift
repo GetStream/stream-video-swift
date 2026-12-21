@@ -107,7 +107,11 @@ extension Call.StateMachine.Stage {
                     log.error(error)
                 }
 
-                postNotification(with: CallNotification.callEnded, object: call)
+                postNotification(
+                    with: CallNotification.callEnded,
+                    object: call,
+                    userInfo: reason.map { [CallNotification.leaveReasonUserInfoKey: $0] } ?? [:]
+                )
                 // After idle/`callEnded` so an in-flight profile apply cannot
                 // delay teardown. Still queued so a cached Call rejoin is
                 // not a music no-op.
