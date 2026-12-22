@@ -11,7 +11,7 @@ public final class CallStatsReportReadyEvent: Sendable, Event, Decodable, WSCall
     public let createdAt: Date
     /// Call session ID
     public let sessionId: String
-    /// The type of event, "call.report_ready" in this case
+    /// The type of event, "call.stats_report_ready" in this case
     public let type: String
 
     public init(callCid: String, createdAt: Date, sessionId: String, type: String = "call.stats_report_ready") {

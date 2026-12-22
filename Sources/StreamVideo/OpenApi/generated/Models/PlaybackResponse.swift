@@ -41,7 +41,7 @@ public final class PlaybackResponse: Sendable, Decodable {
 
     /// URL of the HLS playlist to play
     public let playlistUrl: String
-    /// Why this mode was chosen. One of: percentage, hint
+    /// Why this mode was chosen. One of: percentage, hint, above_max, platform_capacity
     public let reason: PlaybackResponseReason
     /// Token to send as stats_token on HLS stats reports for this call session
     public let statsToken: String?

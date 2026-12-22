@@ -370,11 +370,20 @@
     "CallResponse": [
       "channelCid"
     ],
+    "CallSettingsRequest": [
+      "transcoding"
+    ],
+    "CallSettingsResponse": [
+      "transcoding"
+    ],
     "CallStatsReportReadyEvent": [
       "counts"
     ],
     "HealthCheckEvent": [
       "custom"
+    ],
+    "JoinCallRequest": [
+      "transcode"
     ],
     "OwnUserResponse": [
       "avgResponseTime",
@@ -403,6 +412,9 @@
     "AudioSettings": {
       "hifiAudioEnabled": "Bool?"
     },
+    "HLSSettingsResponse": {
+      "followRecording": "Bool?"
+    },
     "OwnUserResponse": {
       "blockedUserIds": "[String]?"
     },
@@ -424,7 +436,12 @@
       "startRawRecordCall",
       "stopFrameRecordCall",
       "stopIndividualRecordCall",
-      "stopRawRecordCall"
+      "stopRawRecordCall",
+      "transcodeCall"
+    ],
+    "PlaybackResponse.PlaybackResponseReason": [
+      "aboveMax",
+      "platformCapacity"
     ],
     "TranscriptionSettings.TranscriptionSettingsLanguage": [
       "bg",

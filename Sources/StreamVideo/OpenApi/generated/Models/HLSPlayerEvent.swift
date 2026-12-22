@@ -7,7 +7,7 @@ import StreamCore
 
 public final class HLSPlayerEvent: Sendable, Encodable, JSONEncodable {
     public let data: [String: RawJSON]?
-    /// Unix time in milliseconds when the event happened
+    /// Unix time in milliseconds when the event happened on the client. Not used for dating: the server dates the event at the time it receives the report
     public let timestamp: Int
     /// Event type, e.g. stall_start, stall_end, quality_change, error
     public let type: String
