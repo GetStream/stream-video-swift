@@ -25,6 +25,24 @@ final class CallRingContext {
         self.ringId = ringId
     }
 
-    /// Clears the id on leave or `call.ended`.
+    /// Clears the id when the event ends the ring for the current user.
+    /// In a group call, other members can miss or reject the ring while
+    /// the current user still needs the id.
+    func didReceiveEvent(_ event: VideoEvent, currentUserId: String) {
+        switch event {
+        case .typeCallEndedEvent, .typeCallDeletedEvent:
+            reset()
+        case let .typeCallMissedEvent(event)
+            where event.members.contains { $0.userId == currentUserId }:
+            reset()
+        case let .typeCallRejectedEvent(event)
+            where event.user.id == currentUserId:
+            reset()
+        default:
+            break
+        }
+    }
+
+    /// Clears the id on leave or when the ring ends.
     func reset() { ringId = nil }
 }

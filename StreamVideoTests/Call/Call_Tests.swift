@@ -931,6 +931,100 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertNil(call.ringContext.ringId)
     }
 
+    func test_onEvent_callDeleted_clearsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+
+        await call.onEvent(.coordinatorEvent(.typeCallDeletedEvent(.init(
+            call: .dummy(cid: callCid),
+            callCid: callCid,
+            createdAt: Date()
+        ))))
+
+        XCTAssertNil(call.ringContext.ringId)
+    }
+
+    func test_onEvent_callMissedByCurrentUser_clearsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+
+        await call.onEvent(missedEvent(memberId: streamVideo.user.id))
+
+        XCTAssertNil(call.ringContext.ringId)
+    }
+
+    func test_onEvent_callMissedByOtherMember_keepsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+
+        await call.onEvent(missedEvent(memberId: "other"))
+
+        XCTAssertEqual(call.ringContext.ringId, "ring-1")
+    }
+
+    func test_onEvent_callRejectedByCurrentUser_clearsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+
+        await call.onEvent(rejectedEvent(userId: streamVideo.user.id))
+
+        XCTAssertNil(call.ringContext.ringId)
+    }
+
+    func test_onEvent_callRejectedByOtherMember_keepsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+
+        await call.onEvent(rejectedEvent(userId: "other"))
+
+        XCTAssertEqual(call.ringContext.ringId, "ring-1")
+    }
+
+    func test_ring_withEarlierRingId_clearsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+        streamVideo.state.connection = .connected
+        httpClient.dataResponses = [
+            httpClient.decoder.decodingData(for: GetCallResponse.dummy())
+        ]
+
+        try await call.ring()
+
+        XCTAssertNil(call.ringContext.ringId)
+    }
+
+    func test_get_withoutRing_keepsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+        httpClient.dataResponses = [
+            httpClient.decoder.decodingData(for: GetCallResponse.dummy())
+        ]
+
+        _ = try await call.get()
+
+        XCTAssertEqual(call.ringContext.ringId, "ring-1")
+    }
+
+    private func makeCallWithRingId() throws -> Call {
+        let call = try XCTUnwrap(streamVideo?.call(callType: callType, callId: callId))
+        call.ringContext.didReceiveRing(ringId: "ring-1")
+        return call
+    }
+
+    private func missedEvent(memberId: String) -> WrappedEvent {
+        .coordinatorEvent(.typeCallMissedEvent(.init(
+            call: .dummy(cid: callCid),
+            callCid: callCid,
+            createdAt: Date(),
+            members: [.dummy(userId: memberId)],
+            notifyUser: false,
+            sessionId: "session",
+            user: .dummy(id: "caller")
+        )))
+    }
+
+    private func rejectedEvent(userId: String) -> WrappedEvent {
+        .coordinatorEvent(.typeCallRejectedEvent(.init(
+            call: .dummy(cid: callCid),
+            callCid: callCid,
+            createdAt: Date(),
+            user: .dummy(id: userId)
+        )))
+    }
+
     func test_create_responseWithRingId_storesTheRingId() async throws {
         let coordinator = MockDefaultAPI()
         coordinator.stub(

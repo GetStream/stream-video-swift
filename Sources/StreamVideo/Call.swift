@@ -316,6 +316,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         )
         await state.update(from: response)
         if ring {
+            // The response has no ring id, so an earlier one is stale.
+            await ringContext.didReceiveRing(ringId: nil)
             configureOutgoingRingingController()
 
             Task(disposableBag: disposableBag) { @MainActor [weak self] in
@@ -1870,9 +1872,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         await Task(disposableBag: disposableBag) { @MainActor [weak self] in
             guard let self else { return }
             self.state.updateState(from: videoEvent)
-            if case .typeCallEndedEvent = videoEvent {
-                self.ringContext.reset()
-            }
+            self.ringContext.didReceiveEvent(
+                videoEvent,
+                currentUserId: self.streamVideo.user.id
+            )
         }.value
 
         eventSubject.send(event)
