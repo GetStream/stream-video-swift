@@ -43,7 +43,7 @@ public final class JoinCallRequest: Sendable, Encodable, JSONEncodable {
     public let prefer: JoinCallRequestPrefer?
     /// if true and the call is created, the notification will include ring=true
     public let ring: Bool?
-    /// The ring this join answers, as received in the call.ring event, the push or the ring response
+    /// The ring this join answers, from the ring_id of the call.ring event or of the ring, get-or-create or join response. Recorded against that ring; ignored when it names no ring of this call that rang the user
     public let ringId: String?
     /// SDK session ID for this call, the same value the SDK sends for its WebRTC sessions and HLS stats reports
     public let unifiedSessionId: String?

@@ -451,7 +451,6 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         streamVideo.eventNotificationCenter.process(
             WrappedEvent.coordinatorEvent(.typeCallRingEvent(ringEvent))
         )
-        try await waitForCallEvent()
 
         let call = streamVideo.call(callType: callType, callId: callId)
         await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }

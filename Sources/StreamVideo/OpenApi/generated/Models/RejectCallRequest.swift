@@ -8,7 +8,7 @@ import StreamCore
 public final class RejectCallRequest: Sendable, Encodable, JSONEncodable {
     /// Reason for rejecting the call
     public let reason: String?
-    /// The ring this rejection answers
+    /// The ring this reject answers, from the ring_id of the call.ring event or of the ring, get-or-create or join response. When it names no pending ring of the call that rang the user, the newest such ring is rejected
     public let ringId: String?
 
     public init(reason: String? = nil, ringId: String? = nil) {

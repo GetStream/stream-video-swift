@@ -17,7 +17,7 @@ public final class JoinCallResponse: Sendable, Decodable {
     public let ownCapabilities: [OwnCapability]
     /// How the client should play the call when it is not given SFU credentials
     public let playback: PlaybackResponse?
-    /// The ring this request created, when it rang
+    /// The ring this join sent, when the request had ring: true and a ring went out. Send it back as ring_id on join, accept and reject
     public let ringId: String?
     public let statsOptions: StatsOptions
 

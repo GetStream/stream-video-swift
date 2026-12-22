@@ -5,8 +5,9 @@
 import Foundation
 import StreamCore
 
+/// AcceptCallRequest is the payload for accepting a call.
 public final class AcceptCallRequest: Sendable, Encodable, JSONEncodable {
-    /// The ring this acceptance answers
+    /// The ring this accept answers, from the ring_id of the call.ring event or of the ring, get-or-create or join response. When it names no pending ring of the call that rang the user, the newest such ring is accepted
     public let ringId: String?
 
     public init(ringId: String? = nil) {

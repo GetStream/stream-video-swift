@@ -14,7 +14,7 @@ public final class GetOrCreateCallResponse: Sendable, Decodable {
     /// MemberResponse is the payload for a member of a call.
     public let membership: MemberResponse?
     public let ownCapabilities: [OwnCapability]
-    /// The ring this request created, when it rang
+    /// The ring this request sent, when it had ring: true and a ring went out. Send it back as ring_id on join, accept and reject
     public let ringId: String?
 
     public init(
