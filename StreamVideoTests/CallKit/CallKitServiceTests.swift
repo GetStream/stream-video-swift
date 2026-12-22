@@ -1603,6 +1603,134 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    // MARK: - End & Accept
+
+    @MainActor
+    func test_endAndAcceptTransaction_endThenAnswer_leavesPreviousCallWithActiveCallReplaced() async throws {
+        let (callA, uuidA, callB, uuidB) = try await reportAnsweredAndRingingCalls()
+        let transaction = CXTransaction(actions: [
+            CXEndCallAction(call: uuidA),
+            CXAnswerCallAction(call: uuidB)
+        ])
+
+        perform(transaction)
+
+        await assertPreviousCallWasReplaced(callA, replacedBy: callB)
+    }
+
+    @MainActor
+    func test_endAndAcceptTransaction_answerThenEnd_leavesPreviousCallWithActiveCallReplaced() async throws {
+        let (callA, uuidA, callB, uuidB) = try await reportAnsweredAndRingingCalls()
+        let transaction = CXTransaction(actions: [
+            CXAnswerCallAction(call: uuidB),
+            CXEndCallAction(call: uuidA)
+        ])
+
+        perform(transaction)
+
+        await assertPreviousCallWasReplaced(callA, replacedBy: callB)
+    }
+
+    @MainActor
+    func test_standaloneEndTransaction_whileAnotherCallRings_leavesWithCXEndCallAction() async throws {
+        let (callA, uuidA, callB, _) = try await reportAnsweredAndRingingCalls()
+        let transaction = CXTransaction(action: CXEndCallAction(call: uuidA))
+
+        perform(transaction)
+
+        await fulfillment { callA.timesCalled(.leave) == 1 }
+        XCTAssertEqual(
+            callA.recordedInputPayload(String.self, for: .leave),
+            ["CXEndCallAction"]
+        )
+        XCTAssertEqual(callB.timesCalled(.accept), 0)
+        XCTAssertEqual(callB.timesCalled(.join), 0)
+    }
+
+    @MainActor
+    func test_endAndAnswerSameCallTransaction_leavesWithCXEndCallAction() async throws {
+        let callA = try await acceptIncomingCall()
+        let uuidA = try XCTUnwrap(uuidFactory.getResult)
+        let transaction = CXTransaction(actions: [
+            CXEndCallAction(call: uuidA),
+            CXAnswerCallAction(call: uuidA)
+        ])
+
+        perform(transaction)
+
+        await fulfillment { callA.timesCalled(.leave) == 1 }
+        XCTAssertEqual(
+            callA.recordedInputPayload(String.self, for: .leave),
+            ["CXEndCallAction"]
+        )
+    }
+
+    @MainActor
+    func test_endAndAcceptTransaction_withPriorCallEndedCause_preservesPriorReason() async throws {
+        let (callA, uuidA, _, uuidB) = try await reportAnsweredAndRingingCalls()
+        subject.callEnded(
+            cid,
+            ringingTimedOut: false,
+            leaveReason: StreamRejectionReasonProvider
+                .HandledCallReason
+                .callEventReceived
+                .rawValue
+        )
+        let transaction = CXTransaction(actions: [
+            CXEndCallAction(call: uuidA),
+            CXAnswerCallAction(call: uuidB)
+        ])
+
+        perform(transaction)
+
+        await fulfillment { callA.timesCalled(.leave) == 1 }
+        XCTAssertEqual(
+            callA.recordedInputPayload(String.self, for: .leave),
+            [
+                StreamRejectionReasonProvider
+                    .HandledCallReason
+                    .callEventReceived
+                    .rawValue
+            ]
+        )
+        XCTAssertEqual(callA.leaveInitiators, [.remoteEvent])
+    }
+
+    @MainActor
+    func test_endAndAcceptTransaction_withUntrackedAnswer_leavesWithCXEndCallAction() async throws {
+        let (callA, uuidA, _, _) = try await reportAnsweredAndRingingCalls()
+        let transaction = CXTransaction(actions: [
+            CXEndCallAction(call: uuidA),
+            CXAnswerCallAction(call: UUID())
+        ])
+
+        perform(transaction)
+
+        await fulfillment { callA.timesCalled(.leave) == 1 }
+        XCTAssertEqual(
+            callA.recordedInputPayload(String.self, for: .leave),
+            ["CXEndCallAction"]
+        )
+    }
+
+    @MainActor
+    func test_endAndAcceptTransaction_withPriorEndedElsewhere_leavesWithCXEndCallAction() async throws {
+        let (callA, uuidA, _, uuidB) = try await reportAnsweredAndRingingCalls()
+        subject.callEnded(cid, ringingTimedOut: false, leaveReason: nil)
+        let transaction = CXTransaction(actions: [
+            CXEndCallAction(call: uuidA),
+            CXAnswerCallAction(call: uuidB)
+        ])
+
+        perform(transaction)
+
+        await fulfillment { callA.timesCalled(.leave) == 1 }
+        XCTAssertEqual(
+            callA.recordedInputPayload(String.self, for: .leave),
+            ["CXEndCallAction"]
+        )
+    }
+
     // MARK: - didActivate
 
     @MainActor
@@ -2113,6 +2241,64 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         await fulfillment { call.recordedJoinInterceptors.count == 1 }
 
         return call
+    }
+
+    /// Reports call A (answered) and call B (still ringing).
+    @MainActor
+    private func reportAnsweredAndRingingCalls() async throws
+        -> (MockCall, UUID, MockCall, UUID) {
+        let callA = try await acceptIncomingCall()
+        let uuidA = try XCTUnwrap(uuidFactory.getResult)
+        let callIdB = "default:test-call-2"
+        let uuidB = UUID()
+        uuidFactory.getResult = uuidB
+        let callB = stubCall(overrideCallId: callIdB, response: .dummy(
+            call: .dummy(
+                cid: callCid(from: callIdB, callType: .default),
+                id: callIdB,
+                settings: .dummy(ring: .dummy(autoCancelTimeoutMs: 10 * 1000)),
+                type: .default
+            )
+        ))
+        subject.reportIncomingCall(
+            callIdB,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+        XCTAssertEqual(subject.callCount, 2)
+        // Task identifiers come from the same factory. Keep them unique.
+        uuidFactory.getResult = nil
+        return (callA, uuidA, callB, uuidB)
+    }
+
+    /// Performs the actions in order. CallKit keeps the transaction in
+    /// `pendingTransactions` until all of its actions are fulfilled.
+    private func perform(_ transaction: CXTransaction) {
+        callProvider.stubbedPendingTransactions = [transaction]
+        for action in transaction.actions {
+            if let action = action as? CXEndCallAction {
+                subject.provider(callProvider, perform: action)
+            } else if let action = action as? CXAnswerCallAction {
+                subject.provider(callProvider, perform: action)
+            }
+        }
+        callProvider.stubbedPendingTransactions = []
+    }
+
+    private func assertPreviousCallWasReplaced(
+        _ previous: MockCall,
+        replacedBy next: MockCall
+    ) async {
+        await fulfillment {
+            previous.timesCalled(.leave) == 1 && next.timesCalled(.join) == 1
+        }
+        XCTAssertEqual(
+            previous.recordedInputPayload(String.self, for: .leave),
+            [Call.LeaveReason.activeCallReplaced.rawValue]
+        )
+        XCTAssertEqual(previous.leaveInitiators, [.callkit])
+        XCTAssertEqual(previous.timesCalled(.reject), 0)
     }
 
     private func makeGetCallResponse(acceptedBy: [String: Date]) -> GetCallResponse {

@@ -807,6 +807,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         case disconnected
         case rejoinAttemptLimitExceeded = "rejoin_attempt_limit_exceeded"
         case appTerminated = "app_terminated"
+        case repeatedNegotiationFailures = "repeated_negotiation_failures"
     }
 
     /// Starts noise cancellation asynchronously.
@@ -1620,6 +1621,29 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ///              but long-term disconnections result in the user being removed from the call.
     public func setDisconnectionTimeout(_ timeout: TimeInterval) {
         callController.setDisconnectionTimeout(timeout)
+    }
+
+    /// Sets how many consecutive publisher negotiations the SFU may reject
+    /// before the SDK leaves the call.
+    ///
+    /// The SDK requests a rejoin after each rejection below the limit. At the
+    /// limit, it leaves the call with the reason
+    /// `repeated_negotiation_failures`. An accepted negotiation resets the
+    /// streak. A rejection that finishes during join applies once the call
+    /// reaches `joined`. Clean-up resets the failure count, but the limit
+    /// you set stays on this `Call` instance.
+    ///
+    /// A high value may never be reached. The SDK also limits rejoins in a
+    /// short time window. If rejections reach that limit first, the call ends
+    /// with the reason `rejoin_attempt_limit_exceeded`.
+    ///
+    /// - Note: Unlike the JS SDK, `camera.enable()`, `microphone.enable()` and
+    ///   `startScreensharing()` do not throw for a rejection.
+    ///
+    /// - Parameter count: The maximum number of consecutive rejections.
+    ///   Defaults to `3`. Values below `1` are clamped to `1`.
+    public func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        callController.setMaxConsecutiveNegotiationFailures(count)
     }
 
     /// Updates video publishing options with the preferred video codec and max bitrate for video

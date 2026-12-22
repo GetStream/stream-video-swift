@@ -72,6 +72,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
     private let processingQueue = OperationQueue(maxConcurrentOperationCount: 1)
     private let backgroundMuteAdapter: ApplicationLifecycleVideoMuteAdapter
     private var hasRegisteredPrimaryTrack: Bool = false
+    /// Whether this adapter published the track. Other components can enable
+    /// or disable `primaryTrack`, so its state does not show publication.
+    private var isPublished = false
     private var ownCapabilities: [OwnCapability] = []
 
     /// Initializes a new instance of the `LocalVideoMediaAdapter`.
@@ -190,7 +193,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
             guard let self else { return }
 
             let isMuted = !settings.videoOn
-            let isLocalMuted = primaryTrack.isEnabled == false
+            let isLocalMuted = !isPublished
 
             if isMuted, !isLocalMuted {
                 try await unpublish()
@@ -241,7 +244,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
     /// consumers.
     func publish() async throws {
         guard
-            !primaryTrack.isEnabled
+            !isPublished
         else {
             return
         }
@@ -269,6 +272,8 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                     }
                 }
 
+            isPublished = true
+
             log.debug(
                 """
                 Local videoTracks are now published
@@ -291,7 +296,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
     /// consumers.
     func unpublish() async throws {
         guard
-            primaryTrack.isEnabled
+            isPublished
         else {
             return
         }
@@ -302,6 +307,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
 
         transceiverStorage
             .forEach { $0.value.track.isEnabled = false }
+        isPublished = false
 
         log.debug(
             """
@@ -325,7 +331,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
             self.publishOptions = publishOptions.video
 
             guard
-                primaryTrack.isEnabled
+                isPublished
             else {
                 return
             }

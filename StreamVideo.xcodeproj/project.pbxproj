@@ -420,6 +420,7 @@
 				CallView/CallControls/Stateless/StatelessToggleCameraIconView_Tests.swift,
 				CallView/CallControls/Stateless/StatelessVideoIconView_Tests.swift,
 				CallView/CallDurationView_Tests.swift,
+				CallView/CallEndedViewModifier_Tests.swift,
 				CallView/ControlBadgeView_Tests.swift,
 				CallView/LayoutComponents/HorizontalParticipantsListView_Tests.swift,
 				"CallView/LayoutComponents/mock-profile-image.jpg",
@@ -3365,7 +3366,7 @@
 			repositoryURL = "https://github.com/GetStream/stream-video-swift-webrtc.git";
 			requirement = {
 				kind = exactVersion;
-				version = 156.0.7;
+				version = 156.0.10;
 			};
 		};
 		40F445C32A9E1D91004BE3DA /* XCRemoteSwiftPackageReference "stream-chat-swift-test-helpers" */ = {
