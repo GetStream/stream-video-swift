@@ -262,6 +262,7 @@ extension Call.StateMachine.Stage {
             try Task.checkCancellation()
             call.state.sessionId = sessionID
             call.state.update(from: response)
+            call.ringContext.didReceiveResponse(ringId: response.ringId)
         }
 
         /// Runs the optional join interceptor without letting it block the join

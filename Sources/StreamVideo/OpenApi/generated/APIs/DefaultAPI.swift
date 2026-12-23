@@ -204,7 +204,7 @@ open class DefaultAPI: DefaultAPIEndpoints, @unchecked Sendable {
         }
     }
 
-    open func acceptCall(type: String, id: String) async throws -> AcceptCallResponse {
+    open func acceptCall(type: String, id: String, acceptCallRequest: AcceptCallRequest) async throws -> AcceptCallResponse {
         var path = "/video/call/{type}/{id}/accept"
 
         let typePreEscape = "\(APIHelper.mapValueToPathItem(type))"
@@ -216,7 +216,8 @@ open class DefaultAPI: DefaultAPIEndpoints, @unchecked Sendable {
 
         let urlRequest = try makeRequest(
             uriPath: path,
-            httpMethod: "POST"
+            httpMethod: "POST",
+            request: acceptCallRequest
         )
         return try await send(request: urlRequest) {
             try self.jsonDecoder.decode(AcceptCallResponse.self, from: $0)
@@ -1232,7 +1233,7 @@ protocol DefaultAPIEndpoints {
     func getOrCreateCall(type: String, id: String, getOrCreateCallRequest: GetOrCreateCallRequest) async throws
         -> GetOrCreateCallResponse
 
-    func acceptCall(type: String, id: String) async throws -> AcceptCallResponse
+    func acceptCall(type: String, id: String, acceptCallRequest: AcceptCallRequest) async throws -> AcceptCallResponse
 
     func blockUser(type: String, id: String, blockUserRequest: BlockUserRequest) async throws -> BlockUserResponse
 

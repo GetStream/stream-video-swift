@@ -15,14 +15,14 @@ final class MockDefaultAPI: DefaultAPI, Mockable, @unchecked Sendable {
     }
 
     enum MockFunctionInputKey: Payloadable {
-        case acceptCall(type: String, id: String)
+        case acceptCall(type: String, id: String, request: AcceptCallRequest)
         case rejectCall(type: String, id: String, request: RejectCallRequest)
         case getOrCreateCall(type: String, id: String, getOrCreateCallRequest: GetOrCreateCallRequest)
 
         var payload: Any {
             switch self {
-            case let .acceptCall(type, id):
-                return (type, id)
+            case let .acceptCall(type, id, request):
+                return (type, id, request)
 
             case let .rejectCall(type, id, request):
                 return (type, id, request)
@@ -36,6 +36,7 @@ final class MockDefaultAPI: DefaultAPI, Mockable, @unchecked Sendable {
     var stubbedProperty: [String: Any] = [:]
     var stubbedFunction: [FunctionKey: Any] = [:]
     var onRejectCall: (@Sendable () async throws -> Void)?
+    var onGetCall: (@Sendable () async throws -> GetCallResponse)?
     @Atomic var stubbedFunctionInput: [FunctionKey: [MockFunctionInputKey]] = FunctionKey
         .allCases
         .reduce(into: [FunctionKey: [MockFunctionInputKey]]()) { $0[$1] = [] }
@@ -57,6 +58,27 @@ final class MockDefaultAPI: DefaultAPI, Mockable, @unchecked Sendable {
     }
 
     // MARK: - Mocks
+
+    override func getCall(
+        type: String,
+        id: String,
+        membersLimit: Int?,
+        ring: Bool?,
+        notify: Bool?,
+        video: Bool?
+    ) async throws -> GetCallResponse {
+        if let onGetCall {
+            return try await onGetCall()
+        }
+        return try await super.getCall(
+            type: type,
+            id: id,
+            membersLimit: membersLimit,
+            ring: ring,
+            notify: notify,
+            video: video
+        )
+    }
 
     override func getOrCreateCall(
         type: String,
@@ -85,15 +107,26 @@ final class MockDefaultAPI: DefaultAPI, Mockable, @unchecked Sendable {
 
     override func acceptCall(
         type: String,
-        id: String
+        id: String,
+        acceptCallRequest: AcceptCallRequest
     ) async throws -> AcceptCallResponse {
-        stubbedFunctionInput[.acceptCall]?.append(.acceptCall(type: type, id: id))
+        stubbedFunctionInput[.acceptCall]?.append(
+            .acceptCall(
+                type: type,
+                id: id,
+                request: acceptCallRequest
+            )
+        )
         if let response = stubbedFunction[.acceptCall] as? AcceptCallResponse {
             return response
         } else if let error = stubbedFunction[.acceptCall] as? Error {
             throw error
         } else {
-            return try await super.acceptCall(type: type, id: id)
+            return try await super.acceptCall(
+                type: type,
+                id: id,
+                acceptCallRequest: acceptCallRequest
+            )
         }
     }
 

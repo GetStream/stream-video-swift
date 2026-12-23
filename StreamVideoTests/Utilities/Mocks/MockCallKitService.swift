@@ -15,7 +15,13 @@ final class MockCallKitService: CallKitService, @unchecked Sendable {
         completion: (Error?) -> Void
     )?
 
+    private(set) var storeRingIdWasCalled: (ringId: String?, cid: String)?
+
     override init() { super.init() }
+
+    override func storeRingId(_ ringId: String?, forCallCid cid: String) {
+        storeRingIdWasCalled = (ringId, cid)
+    }
 
     override func reportIncomingCall(
         _ cid: String,

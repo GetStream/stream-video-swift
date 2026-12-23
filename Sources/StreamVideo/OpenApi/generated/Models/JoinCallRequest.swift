@@ -43,6 +43,8 @@ public final class JoinCallRequest: Sendable, Encodable, JSONEncodable {
     public let prefer: JoinCallRequestPrefer?
     /// if true and the call is created, the notification will include ring=true
     public let ring: Bool?
+    /// The ring this join answers, from the ring_id of the call.ring event or of the ring, get-or-create or join response. Recorded against that ring; ignored when it names no ring of this call that rang the user
+    public let ringId: String?
     /// SDK session ID for this call, the same value the SDK sends for its WebRTC sessions and HLS stats reports
     public let unifiedSessionId: String?
     public let video: Bool?
@@ -60,6 +62,7 @@ public final class JoinCallRequest: Sendable, Encodable, JSONEncodable {
         playbackCapabilities: [String]? = nil,
         prefer: JoinCallRequestPrefer? = nil,
         ring: Bool? = nil,
+        ringId: String? = nil,
         unifiedSessionId: String? = nil,
         video: Bool? = nil
     ) {
@@ -75,6 +78,7 @@ public final class JoinCallRequest: Sendable, Encodable, JSONEncodable {
         self.playbackCapabilities = playbackCapabilities
         self.prefer = prefer
         self.ring = ring
+        self.ringId = ringId
         self.unifiedSessionId = unifiedSessionId
         self.video = video
     }
@@ -93,6 +97,7 @@ public final class JoinCallRequest: Sendable, Encodable, JSONEncodable {
         try container.encodeIfPresent(playbackCapabilities, forKey: .playbackCapabilities)
         try container.encodeIfPresent(prefer, forKey: .prefer)
         try container.encodeIfPresent(ring, forKey: .ring)
+        try container.encodeIfPresent(ringId, forKey: .ringId)
         try container.encodeIfPresent(unifiedSessionId, forKey: .unifiedSessionId)
         try container.encodeIfPresent(video, forKey: .video)
     }
@@ -112,6 +117,7 @@ extension JoinCallRequest: Hashable {
             lhs.playbackCapabilities == rhs.playbackCapabilities &&
             lhs.prefer == rhs.prefer &&
             lhs.ring == rhs.ring &&
+            lhs.ringId == rhs.ringId &&
             lhs.unifiedSessionId == rhs.unifiedSessionId &&
             lhs.video == rhs.video
     }
@@ -129,6 +135,7 @@ extension JoinCallRequest: Hashable {
         hasher.combine(playbackCapabilities)
         hasher.combine(prefer)
         hasher.combine(ring)
+        hasher.combine(ringId)
         hasher.combine(unifiedSessionId)
         hasher.combine(video)
     }

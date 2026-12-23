@@ -14,6 +14,8 @@ public final class GetOrCreateCallResponse: Sendable, Decodable {
     /// MemberResponse is the payload for a member of a call.
     public let membership: MemberResponse?
     public let ownCapabilities: [OwnCapability]
+    /// The ring this request sent, when it had ring: true and a ring went out. Send it back as ring_id on join, accept and reject
+    public let ringId: String?
 
     public init(
         call: CallResponse,
@@ -21,7 +23,8 @@ public final class GetOrCreateCallResponse: Sendable, Decodable {
         duration: String,
         members: [MemberResponse],
         membership: MemberResponse? = nil,
-        ownCapabilities: [OwnCapability]
+        ownCapabilities: [OwnCapability],
+        ringId: String? = nil
     ) {
         self.call = call
         self.created = created
@@ -29,6 +32,7 @@ public final class GetOrCreateCallResponse: Sendable, Decodable {
         self.members = members
         self.membership = membership
         self.ownCapabilities = ownCapabilities
+        self.ringId = ringId
     }
 
     public init(from decoder: Decoder) throws {
@@ -39,6 +43,7 @@ public final class GetOrCreateCallResponse: Sendable, Decodable {
         self.members = try container.decode([MemberResponse].self, forKey: .members)
         self.membership = try container.decodeIfPresent(MemberResponse.self, forKey: .membership)
         self.ownCapabilities = try container.decode([OwnCapability].self, forKey: .ownCapabilities)
+        self.ringId = try container.decodeIfPresent(String.self, forKey: .ringId)
     }
 }
 
@@ -49,7 +54,8 @@ extension GetOrCreateCallResponse: Hashable {
             lhs.duration == rhs.duration &&
             lhs.members == rhs.members &&
             lhs.membership == rhs.membership &&
-            lhs.ownCapabilities == rhs.ownCapabilities
+            lhs.ownCapabilities == rhs.ownCapabilities &&
+            lhs.ringId == rhs.ringId
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -59,5 +65,6 @@ extension GetOrCreateCallResponse: Hashable {
         hasher.combine(members)
         hasher.combine(membership)
         hasher.combine(ownCapabilities)
+        hasher.combine(ringId)
     }
 }
