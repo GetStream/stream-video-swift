@@ -975,6 +975,29 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(call.ringContext.ringId, "ring-1")
     }
 
+    func test_onEvent_callRejectedByCaller_clearsTheRingId() async throws {
+        let call = try makeCallWithRingId()
+
+        await call.onEvent(rejectedEvent(userId: "caller"))
+
+        XCTAssertNil(call.ringContext.ringId)
+    }
+
+    func test_ring_ringEventBeforeTheResponse_keepsTheNewRingId() async throws {
+        let coordinator = MockDefaultAPI()
+        let call = Call.dummy(coordinatorClient: coordinator)
+        call.ringContext.didReceiveRing(ringId: "ring-1")
+        streamVideo.state.connection = .connected
+        coordinator.onGetCall = { @MainActor in
+            call.ringContext.didReceiveRing(ringId: "ring-2")
+            return .dummy()
+        }
+
+        try await call.ring()
+
+        XCTAssertEqual(call.ringContext.ringId, "ring-2")
+    }
+
     func test_ring_withEarlierRingId_clearsTheRingId() async throws {
         let call = try makeCallWithRingId()
         streamVideo.state.connection = .connected
@@ -1018,7 +1041,7 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     private func rejectedEvent(userId: String) -> WrappedEvent {
         .coordinatorEvent(.typeCallRejectedEvent(.init(
-            call: .dummy(cid: callCid),
+            call: .dummy(cid: callCid, createdBy: .dummy(id: "caller")),
             callCid: callCid,
             createdAt: Date(),
             user: .dummy(id: userId)

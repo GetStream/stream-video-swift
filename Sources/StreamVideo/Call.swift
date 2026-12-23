@@ -305,6 +305,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ) async throws -> GetCallResponse {
         if ring {
             try await streamVideo.requireCoordinatorConnection()
+            // The response has no ring id. Clear a stale one before the
+            // request, so that an id from the new ring event stays.
+            await ringContext.didReceiveRing(ringId: nil)
         }
         let response = try await coordinatorClient.getCall(
             type: callType,
@@ -316,8 +319,6 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         )
         await state.update(from: response)
         if ring {
-            // The response has no ring id, so an earlier one is stale.
-            await ringContext.didReceiveRing(ringId: nil)
             configureOutgoingRingingController()
 
             Task(disposableBag: disposableBag) { @MainActor [weak self] in

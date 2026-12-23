@@ -26,8 +26,8 @@ final class CallRingContext {
     }
 
     /// Clears the id when the event ends the ring for the current user.
-    /// In a group call, other members can miss or reject the ring while
-    /// the current user still needs the id.
+    /// A reject by the call creator cancels the ring. In a group call,
+    /// other members can miss or reject it while the id is still needed.
     func didReceiveEvent(_ event: VideoEvent, currentUserId: String) {
         switch event {
         case .typeCallEndedEvent, .typeCallDeletedEvent:
@@ -36,7 +36,8 @@ final class CallRingContext {
             where event.members.contains { $0.userId == currentUserId }:
             reset()
         case let .typeCallRejectedEvent(event)
-            where event.user.id == currentUserId:
+            where event.user.id == currentUserId
+            || event.user.id == event.call.createdBy.id:
             reset()
         default:
             break
