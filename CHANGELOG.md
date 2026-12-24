@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add `CallNotification.leaveReasonUserInfoKey` and `CallNotification.activeCallReplacedReason` for `CallNotification.callEnded`. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - Accepting, rejecting and joining a ringing call now send the ring id, so the backend can match each answer to its ring. [#1512](https://github.com/GetStream/stream-video-swift/pull/1512)
+- Add `followRecording` to the HLS settings, `qualityGrade` to `CallStatsReportSummaryResponse` and `model` to `CallTranscription`. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
 
 ### 🐞 Fixed
 - Joining another call now leaves the current call before starting the new join. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
@@ -17,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### 🔄 Changed
 - `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
+- Deprecate `ReportHLSStatsRequest.timestamp`, which the backend ignores. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
 
 # [1.59.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.59.0)
 _December 18, 2026_
