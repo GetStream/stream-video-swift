@@ -28,7 +28,7 @@ enum AuthenticationProvider {
         callIds: [String] = []
     ) async throws -> UserToken {
         if case let .custom(_, apiKey, token) = AppEnvironment.baseURL {
-            log.debug("Authentication info userId:\(userId) apiKey:\(apiKey) token:\(token)")
+            log.debug("Authentication info userId:\(userId) apiKey:\(apiKey)")
             return .init(stringLiteral: token)
         }
 
@@ -101,7 +101,7 @@ enum AuthenticationProvider {
                 return UserToken(rawValue: tokenResponse.token)
             }
         }()
-        log.debug("Authentication response: \(tokenResponse)")
+        log.debug("Authentication response userId:\(tokenResponse.userId) apiKey:\(tokenResponse.apiKey)")
         return token
     }
 }
