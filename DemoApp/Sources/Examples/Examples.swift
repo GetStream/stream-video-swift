@@ -52,7 +52,6 @@ struct FBCallControlsView: View {
 
 struct BackgroundModifier: ViewModifier {
     
-    @Injected(\.colors) private var colors
     @Injected(\.layout) private var layout
 
     func body(content: Content) -> some View {
