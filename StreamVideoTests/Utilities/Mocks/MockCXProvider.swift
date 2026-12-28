@@ -13,6 +13,11 @@ final class MockCXProvider: CXProvider {
 
     private(set) var invocations: [Invocation] = []
     var reportNewIncomingCallError: Error?
+    var stubbedPendingTransactions: [CXTransaction] = []
+
+    override var pendingTransactions: [CXTransaction] {
+        stubbedPendingTransactions
+    }
 
     convenience init() {
         self.init(configuration: .init(localizedName: "test"))
@@ -49,5 +54,6 @@ final class MockCXProvider: CXProvider {
 
     func reset() {
         invocations = []
+        stubbedPendingTransactions = []
     }
 }

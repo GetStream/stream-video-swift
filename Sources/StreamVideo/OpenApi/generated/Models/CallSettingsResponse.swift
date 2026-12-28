@@ -5,37 +5,42 @@
 import Foundation
 import StreamCore
 
-public final class CallSettingsResponse: @unchecked Sendable, Decodable {
-    public var audio: AudioSettings
-    public var backstage: BackstageSettings
+public final class CallSettingsResponse: Sendable, Decodable {
+    public let audio: AudioSettings
+    public let backstage: BackstageSettings
     /// BroadcastSettingsResponse is the payload for broadcasting settings
-    public var broadcasting: BroadcastSettingsResponse
+    public let broadcasting: BroadcastSettingsResponse
     /// EncryptionSettings is the payload for end-to-end encryption settings
-    public var encryption: EncryptionSettingsResponse
-    public var frameRecording: FrameRecordingSettingsResponse
-    public var geofencing: GeofenceSettings
-    public var individualRecording: IndividualRecordingSettingsResponse
-    public var ingress: IngressSettingsResponse?
-    public var limits: LimitsSettingsResponse
-    public var rawRecording: RawRecordingSettingsResponse
+    public let encryption: EncryptionSettingsResponse
+    public let extraOpts: [String: RawJSON]?
+    public let frameRecording: FrameRecordingSettingsResponse
+    public let geofencing: GeofenceSettings
+    public let individualRecording: IndividualRecordingSettingsResponse
+    public let ingress: IngressSettingsResponse?
+    /// LifecycleSettings is the payload for call lifecycle settings
+    public let lifecycle: LifecycleSettingsResponse
+    public let limits: LimitsSettingsResponse
+    public let rawRecording: RawRecordingSettingsResponse
     /// RecordSettings is the payload for recording settings
-    public var recording: RecordSettingsResponse
-    public var ring: RingSettings
-    public var screensharing: ScreensharingSettings
-    public var session: SessionSettingsResponse
-    public var thumbnails: ThumbnailsSettings
-    public var transcription: TranscriptionSettings
-    public var video: VideoSettings
+    public let recording: RecordSettingsResponse
+    public let ring: RingSettings
+    public let screensharing: ScreensharingSettings
+    public let session: SessionSettingsResponse
+    public let thumbnails: ThumbnailsSettings
+    public let transcription: TranscriptionSettings
+    public let video: VideoSettings
 
     public init(
         audio: AudioSettings,
         backstage: BackstageSettings,
         broadcasting: BroadcastSettingsResponse,
         encryption: EncryptionSettingsResponse,
+        extraOpts: [String: RawJSON]? = nil,
         frameRecording: FrameRecordingSettingsResponse,
         geofencing: GeofenceSettings,
         individualRecording: IndividualRecordingSettingsResponse,
         ingress: IngressSettingsResponse? = nil,
+        lifecycle: LifecycleSettingsResponse,
         limits: LimitsSettingsResponse,
         rawRecording: RawRecordingSettingsResponse,
         recording: RecordSettingsResponse,
@@ -50,10 +55,12 @@ public final class CallSettingsResponse: @unchecked Sendable, Decodable {
         self.backstage = backstage
         self.broadcasting = broadcasting
         self.encryption = encryption
+        self.extraOpts = extraOpts
         self.frameRecording = frameRecording
         self.geofencing = geofencing
         self.individualRecording = individualRecording
         self.ingress = ingress
+        self.lifecycle = lifecycle
         self.limits = limits
         self.rawRecording = rawRecording
         self.recording = recording
@@ -71,10 +78,12 @@ public final class CallSettingsResponse: @unchecked Sendable, Decodable {
         self.backstage = try container.decode(BackstageSettings.self, forKey: .backstage)
         self.broadcasting = try container.decode(BroadcastSettingsResponse.self, forKey: .broadcasting)
         self.encryption = try container.decode(EncryptionSettingsResponse.self, forKey: .encryption)
+        self.extraOpts = try container.decodeIfPresent([String: RawJSON].self, forKey: .extraOpts)
         self.frameRecording = try container.decode(FrameRecordingSettingsResponse.self, forKey: .frameRecording)
         self.geofencing = try container.decode(GeofenceSettings.self, forKey: .geofencing)
         self.individualRecording = try container.decode(IndividualRecordingSettingsResponse.self, forKey: .individualRecording)
         self.ingress = try container.decodeIfPresent(IngressSettingsResponse.self, forKey: .ingress)
+        self.lifecycle = try container.decode(LifecycleSettingsResponse.self, forKey: .lifecycle)
         self.limits = try container.decode(LimitsSettingsResponse.self, forKey: .limits)
         self.rawRecording = try container.decode(RawRecordingSettingsResponse.self, forKey: .rawRecording)
         self.recording = try container.decode(RecordSettingsResponse.self, forKey: .recording)
@@ -93,10 +102,12 @@ extension CallSettingsResponse: Hashable {
             lhs.backstage == rhs.backstage &&
             lhs.broadcasting == rhs.broadcasting &&
             lhs.encryption == rhs.encryption &&
+            lhs.extraOpts == rhs.extraOpts &&
             lhs.frameRecording == rhs.frameRecording &&
             lhs.geofencing == rhs.geofencing &&
             lhs.individualRecording == rhs.individualRecording &&
             lhs.ingress == rhs.ingress &&
+            lhs.lifecycle == rhs.lifecycle &&
             lhs.limits == rhs.limits &&
             lhs.rawRecording == rhs.rawRecording &&
             lhs.recording == rhs.recording &&
@@ -113,10 +124,12 @@ extension CallSettingsResponse: Hashable {
         hasher.combine(backstage)
         hasher.combine(broadcasting)
         hasher.combine(encryption)
+        hasher.combine(extraOpts)
         hasher.combine(frameRecording)
         hasher.combine(geofencing)
         hasher.combine(individualRecording)
         hasher.combine(ingress)
+        hasher.combine(lifecycle)
         hasher.combine(limits)
         hasher.combine(rawRecording)
         hasher.combine(recording)

@@ -19,6 +19,8 @@ extension AppEnvironment {
         .init { .init(DebugMenu.VideoRenderingMenuView()) },
         .init { .init(DebugMenu.CallJoinInterceptorSelector()) },
         .init { .init(DebugMenu.HighScaleLivestreamPublisherHintToggleView()) },
+        .init { .init(DebugMenu.HLSPlaybackToggleView()) },
+        .init { .init(DebugMenu.LivestreamJoinPolicyToggleView()) },
         .init { .init(DebugMenu.EncryptionKeyMenuView()) }
     ]
 }

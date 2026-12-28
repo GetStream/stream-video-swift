@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Combine
 import Foundation
 import StreamVideo
@@ -15,12 +16,20 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
     /// The active call instance.
     public var call: Call? {
         willSet { store?.dispatch(.setCall(newValue)) }
+        didSet { callDidChange.send(call) }
     }
+
+    /// Sends the call each time it is set.
+    let callDidChange = PassthroughSubject<Call?, Never>()
 
     /// The view used as an anchor for Picture-in-Picture display.
     public var sourceView: UIView? { willSet { store?.dispatch(.setSourceView(newValue)) } }
 
     private(set) var store: PictureInPictureStore?
+
+    /// The HLS view set before the store existed. The store gets it when it
+    /// is created, like the call.
+    @MainActor private var pendingPlayerView: (view: HLSPlayerView, callId: String)?
 
     private let disposableBag = DisposableBag()
     private var pictureInPictureController: Any?
@@ -46,6 +55,10 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
                 store.dispatch(.setCall(call))
             }
 
+            if let pendingPlayerView {
+                store.dispatch(.setPlayerView(pendingPlayerView.view, callId: pendingPlayerView.callId))
+            }
+            pendingPlayerView = nil
             self.store = store
             self.pictureInPictureController = PictureInPictureController(store: store)
 
@@ -84,6 +97,24 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
     }
 
     // MARK: - State updaters
+
+    /// Lets Picture in Picture show the layer of an HLS player for the call
+    /// with `callId`.
+    @MainActor
+    func setPlayerView(_ view: HLSPlayerView, callId: String) {
+        guard let store else {
+            pendingPlayerView = (view, callId)
+            return
+        }
+        store.dispatch(.setPlayerView(view, callId: callId))
+    }
+
+    /// Clears the layer, unless Picture in Picture shows another one now.
+    @MainActor
+    func removePlayerView(_ view: HLSPlayerView) {
+        if pendingPlayerView?.view === view { pendingPlayerView = nil }
+        store?.dispatch(.removePlayerView(view))
+    }
 
     /// Updates the ViewFactory instance the will be used by Picture-in-Picture to create UI components.
     @MainActor

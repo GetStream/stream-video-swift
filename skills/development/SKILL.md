@@ -30,6 +30,7 @@ For prose-only changes, use structural and link checks.
 3. Make the smallest change that passes the test.
    Rerun the same test without weakening its assertions.
    Reuse existing helpers and dependencies. Fix the shared owner once.
+   Follow the [antislop rules](references/antislop.md) for scope, reuse, types, concurrency, and names.
    Enforce request preconditions in the owning public method, such as
    `Call.ring()`. Do not classify encoded requests in middleware.
    Check cancellation, stale completions, teardown, and error paths when
@@ -39,6 +40,7 @@ For prose-only changes, use structural and link checks.
    Check `Package.swift` for package resources and module changes.
    Follow the [documentation decision](#public-interface-documentation) for public interface changes.
 5. Refactor only while the relevant tests pass. Rerun them after refactoring.
+   Before handoff, run the [antislop review pass](references/antislop.md#review-pass) on your own diff.
    Use the [test skill](../test/SKILL.md) for repeated runs and broader checks.
 
 ## Public interface documentation
@@ -54,10 +56,15 @@ Otherwise, report pending updates and continue independent work, including TDD c
 
 Update `CHANGELOG.md` only for added or updated public interfaces or bugs fixed in this change.
 Internal refactors, tests, tooling, and documentation alone do not qualify.
+Keep each entry to one short sentence about the user-visible change.
+Leave causes and implementation details to the pull request.
 Place every entry under `# Upcoming`, before the first released version heading.
 Never add or edit entries under a released version.
-Include a real, relevant URL in every entry, preferably its pull request or issue.
-If no URL is available, ask the user and leave the entry pending. Never invent links or use placeholders.
+Include a pull request link when one exists.
+Do not cite a ticket number or a ticket URL.
+If no pull request exists yet, leave the entry without a link. Never invent links or use placeholders.
+Add the link as soon as the pull request exists. Reviewers request it when it is missing.
+After you merge the base branch, check again that the entry is under `# Upcoming` and has no duplicate.
 Describe the user-visible change briefly.
 
 ## Binary size
@@ -77,6 +84,16 @@ If measurement cannot run, report size impact as unverified.
 - Preserve deployment targets, media quality, and public API compatibility.
   Follow semantic versioning and deprecate breaking APIs with a transition path.
   Discuss new dependencies or breaking changes before implementation.
+- Keep sources and tests building with the old Xcode in the `build-old-xcode`
+  job of `.github/workflows/smoke-checks.yml`.
+  Avoid newer Swift syntax, such as `weak let` from Swift 6.2.
+  Unwrap an implicitly unwrapped optional before you capture it in a closure.
+  The old compiler captures it as a plain optional, and the code fails to compile.
+- Keep the content of a SwiftUI modifier in one branch.
+  An `if`/`else` around the content gives it a new identity when the condition flips.
+  SwiftUI then rebuilds it and runs `onDisappear` and `onAppear`.
+  Switch the input instead, for example to `Empty()` for a missing publisher.
+- Follow the [antislop rules](references/antislop.md) for all new Swift code.
 
 ## Result
 

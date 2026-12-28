@@ -618,6 +618,43 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func test_publisherNegotiationPublisher_forwardsAcrossReconnection() async throws {
+        let sfuStack = MockSFUStack()
+        let outcomes = Atomic<[Bool]>(wrappedValue: [])
+        let cancellable = subject.publisherNegotiationPublisher.sink { accepted in
+            outcomes.mutate { $0.append(accepted) }
+        }
+        defer { cancellable.cancel() }
+        try await prepare(sfuStack: sfuStack)
+        let oldPublisher = try await XCTAsyncUnwrap(await subject!.publisher as? MockRTCPeerConnectionCoordinator)
+
+        await subject.cleanUpForReconnection()
+        oldPublisher.stubPublisherNegotiationSubject.send(false)
+        XCTAssertTrue(outcomes.wrappedValue.isEmpty)
+
+        try await prepare(sfuStack: sfuStack)
+        let newPublisher = try await XCTAsyncUnwrap(await subject!.publisher as? MockRTCPeerConnectionCoordinator)
+        newPublisher.stubPublisherNegotiationSubject.send(false)
+        newPublisher.stubPublisherNegotiationSubject.send(true)
+
+        XCTAssertEqual(outcomes.wrappedValue, [false, true])
+    }
+
+    func test_publisherNegotiationPublisher_cleanUp_stopsForwarding() async throws {
+        let outcomes = Atomic<[Bool]>(wrappedValue: [])
+        let cancellable = subject.publisherNegotiationPublisher.sink { accepted in
+            outcomes.mutate { $0.append(accepted) }
+        }
+        defer { cancellable.cancel() }
+        try await prepare(sfuStack: MockSFUStack())
+        let publisher = try await XCTAsyncUnwrap(await subject!.publisher as? MockRTCPeerConnectionCoordinator)
+
+        await subject.cleanUp()
+        publisher.stubPublisherNegotiationSubject.send(false)
+
+        XCTAssertTrue(outcomes.wrappedValue.isEmpty)
+    }
+
     func test_configurePeerConnections_shouldTracePeerConnectionCreateEvents() async throws {
         let mockStatsAdapter = MockWebRTCStatsAdapter()
         await subject.set(statsAdapter: mockStatsAdapter)
@@ -820,7 +857,7 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(availability?.1, false)
     }
 
-    func test_configureAudioSession_activeCallKitSource_makesAudioEngineAvailable() async throws {
+    func test_configureAudioSession_callKitSource_activeStore_keepsAudioEngineUnavailable() async throws {
         try await mockAudioStore.audioStore.dispatch(.setActive(true)).result()
 
         try await subject.configureAudioSession(source: .callKit(.init {}))
@@ -829,8 +866,67 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
             (Bool, Bool).self,
             for: .setEngineAvailability
         )?.last
-        XCTAssertEqual(availability?.0, true)
-        XCTAssertEqual(availability?.1, true)
+        XCTAssertEqual(availability?.0, false)
+        XCTAssertEqual(availability?.1, false)
+    }
+
+    func test_configureAudioSession_callKitSource_secondConfigureBeforeActivation_keepsAudioEngineUnavailable() async throws {
+        try await mockAudioStore.audioStore.dispatch(.setActive(true)).result()
+
+        try await subject.configureAudioSession(source: .callKit(.init {}))
+        try await subject.configureAudioSession(source: .callKit(.init {}))
+
+        let availability = mockAudioDeviceModuleSource.recordedInputPayload(
+            (Bool, Bool).self,
+            for: .setEngineAvailability
+        )?.last
+        XCTAssertEqual(availability?.0, false)
+        XCTAssertEqual(availability?.1, false)
+    }
+
+    func test_configureAudioSession_whenAnHLSSessionOwnsAudio_appliesTheCallConfigurationBeforeTakingTheStore() async throws {
+        let hls = HLSAudioSession()
+        try await hls.activate()
+        let audioStore = mockAudioStore.audioStore
+        XCTAssertEqual(audioStore.state.audioSessionConfiguration.category, .playback)
+
+        try await subject.configureAudioSession(source: .callKit(.init {}))
+
+        let state = audioStore.state
+        XCTAssertEqual(state.audioSessionConfiguration.category, .playAndRecord)
+        XCTAssertEqual(state.audioSessionConfiguration.mode, .voiceChat)
+        XCTAssertEqual(
+            state.audioSessionConfiguration.options,
+            [.allowBluetoothHFP, .allowBluetoothA2DP]
+        )
+        let audioSession = await subject.audioSession
+        XCTAssertEqual(state.activeSessionIdentifier, audioSession.identifier)
+        await hls.deactivate()
+    }
+
+    func test_configureAudioSession_callKitSource_otherActiveSession_doesNotTakeAudio_() async throws {
+        try await configureActiveCallKitAudio()
+        let otherModule = AudioDeviceModule(MockRTCAudioDeviceModule())
+        let otherIdentifier = String.unique
+        try await mockAudioStore.audioStore.dispatch(
+            [
+                .setActiveSessionIdentifier(otherIdentifier),
+                .setAudioDeviceModule(otherModule)
+            ]
+        ).result()
+
+        try await subject.configureAudioSession(source: .callKit(.init {}))
+
+        let state = mockAudioStore.audioStore.state
+        XCTAssertEqual(state.activeSessionIdentifier, otherIdentifier)
+        XCTAssertTrue(state.audioDeviceModule === otherModule)
+        XCTAssertTrue(state.isActive)
+        let availability = mockAudioDeviceModuleSource.recordedInputPayload(
+            (Bool, Bool).self,
+            for: .setEngineAvailability
+        )?.last
+        XCTAssertEqual(availability?.0, false)
+        XCTAssertEqual(availability?.1, false)
     }
 
     // MARK: - cleanUp
@@ -861,6 +957,18 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(statsAdapter.sfuAdapter)
         XCTAssertNil(reporter.sfuAdapter)
         XCTAssertEqual(providerCallsCount, 0)
+    }
+
+    // MARK: - hlsAudioSession
+
+    func test_cleanUp_afterHLSAudioSessionActivated_deactivatesAndReleasesTheStore() async throws {
+        try await subject.hlsAudioSession.activate()
+
+        await subject.cleanUp()
+
+        let state = mockAudioStore.audioStore.state
+        XCTAssertFalse(state.isActive)
+        XCTAssertEqual(state.activeSessionIdentifier, "")
     }
 
     func test_cleanUp_shouldResetProperties() async throws {
@@ -1033,6 +1141,17 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
             )?.last
             XCTAssertEqual(availability?.0, true)
             XCTAssertEqual(availability?.1, true)
+        }
+
+        let muteCalls = mockAudioDeviceModuleSource.timesCalled(.setMicrophoneMuted)
+        mockAudioDeviceModuleSource.stub(for: \.isMicrophoneMuted, with: false)
+        await subject.enqueueCallSettings { _ in CallSettings(audioOn: false, videoOn: false) }
+        await fulfillment {
+            let payloads = self.mockAudioDeviceModuleSource.recordedInputPayload(
+                Bool.self,
+                for: .setMicrophoneMuted
+            )
+            return (payloads?.count ?? 0) > muteCalls && payloads?.last == true
         }
     }
 

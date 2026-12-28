@@ -136,6 +136,7 @@ final class MockRTCPeerConnectionCoordinator:
     var stubbedTrack: [TrackType: RTCMediaStreamTrack] = [:]
     var stubbedTrackInfo: [TrackType: [Stream_Video_Sfu_Models_TrackInfo]] = [:]
     let stubEventSubject: PassthroughSubject<RTCPeerConnectionEvent, Never> = .init()
+    let stubPublisherNegotiationSubject: PassthroughSubject<Bool, Never> = .init()
 
     override var disconnectedPublisher: AnyPublisher<Void, Never> {
         if let stub = stubbedProperty[propertyKey(for: \.disconnectedPublisher)] as? AnyPublisher<Void, Never> {
@@ -147,6 +148,10 @@ final class MockRTCPeerConnectionCoordinator:
 
     override var eventPublisher: AnyPublisher<RTCPeerConnectionEvent, Never> {
         stubEventSubject.eraseToAnyPublisher()
+    }
+
+    override var publisherNegotiationPublisher: AnyPublisher<Bool, Never> {
+        stubPublisherNegotiationSubject.eraseToAnyPublisher()
     }
 
     override var connectionStatePublisher: AnyPublisher<RTCPeerConnectionState, Never> {

@@ -26,6 +26,13 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     private lazy var mockWebRTCCoordinatorFactory: MockWebRTCCoordinatorFactory! = .init(
         videoConfig: Self.videoConfig
     )
+    private let madeHLSPlayers = MadePlayers()
+    private lazy var hlsStateAdapter: HLSStateAdapter! = .init { [madeHLSPlayers] _ in
+        let player = HLSPlayerHarness()
+        madeHLSPlayers.players.append(player)
+        return player.player
+    }
+
     private lazy var subject: CallController! = .init(
         defaultAPI: defaultAPI,
         user: user,
@@ -35,7 +42,8 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         videoConfig: Self.videoConfig,
         initialCallSettings: initialCallSettings,
         cachedLocation: cachedLocation,
-        webRTCCoordinatorFactory: mockWebRTCCoordinatorFactory
+        webRTCCoordinatorFactory: mockWebRTCCoordinatorFactory,
+        hlsStateAdapter: hlsStateAdapter
     )
 
     // MARK: - Lifecycle
@@ -54,6 +62,8 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         mockPermissions.dismantle()
 
         subject = nil
+        hlsStateAdapter = nil
+        madeHLSPlayers.players = []
         mockWebRTCCoordinatorFactory = nil
         cachedLocation = nil
         apiKey = nil
@@ -143,6 +153,103 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             .set(isSpeakingWhileMuted: true)
 
         await fulfilmentInMainActor { call.state.isSpeakingWhileMuted }
+    }
+
+    func test_sfuCallEndedLiveEnded_marksCallBackstage() async throws {
+        let call = await prepareCallForSFUEvents()
+        var event = Stream_Video_Sfu_Event_CallEnded()
+        event.reason = .liveEnded
+
+        // The publisher drops events that arrive before subscription.
+        await fulfilmentInMainActor {
+            self.mockWebRTCCoordinatorFactory
+                .mockCoordinatorStack
+                .sfuStack
+                .receiveEvent(.callEnded(event))
+            return call.state.backstage
+        }
+    }
+
+    func test_sfuErrorLiveEnded_marksCallBackstage() async throws {
+        let call = await prepareCallForSFUEvents()
+        var event = Stream_Video_Sfu_Event_Error()
+        event.error.code = .liveEnded
+
+        // The publisher drops events that arrive before subscription.
+        await fulfilmentInMainActor {
+            self.mockWebRTCCoordinatorFactory
+                .mockCoordinatorStack
+                .sfuStack
+                .receiveEvent(.error(event))
+            return call.state.backstage
+        }
+    }
+
+    func test_sfuAdapterReplaced_liveEndedStillMarksBackstage() async throws {
+        let call = await prepareCallForSFUEvents()
+        var event = Stream_Video_Sfu_Event_CallEnded()
+        event.reason = .liveEnded
+        await fulfilmentInMainActor {
+            self.mockWebRTCCoordinatorFactory
+                .mockCoordinatorStack
+                .sfuStack
+                .receiveEvent(.callEnded(event))
+            return call.state.backstage
+        }
+        await MainActor.run { call.state.backstage = false }
+        let replacement = MockSFUStack()
+        await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .set(sfuAdapter: replacement.adapter)
+
+        await fulfilmentInMainActor {
+            replacement.receiveEvent(.callEnded(event))
+            return call.state.backstage
+        }
+    }
+
+    func test_sfuRefresh_liveEndedStillMarksBackstage() async throws {
+        let call = await prepareCallForSFUEvents()
+        var event = Stream_Video_Sfu_Event_CallEnded()
+        event.reason = .liveEnded
+        await fulfilmentInMainActor {
+            self.mockWebRTCCoordinatorFactory
+                .mockCoordinatorStack
+                .sfuStack
+                .receiveEvent(.callEnded(event))
+            return call.state.backstage
+        }
+        await MainActor.run { call.state.backstage = false }
+        let stack = mockWebRTCCoordinatorFactory.mockCoordinatorStack.sfuStack
+        let refreshed = MockSFUWebSocket()
+        stack.nextWebSocket = refreshed
+        stack.adapter.refresh(
+            webSocketConfiguration: .init(url: stack.adapter.connectURL)
+        )
+
+        await fulfilmentInMainActor {
+            refreshed.inject(.callEnded(event))
+            return call.state.backstage
+        }
+    }
+
+    func test_backstageSetting_reachesWebRTCStage() async throws {
+        let call = await MockCall(.dummy())
+        _ = subject
+        subject.call = call
+        await MainActor.run {
+            call.state.settings = .dummy(backstage: .dummy(enabled: true))
+        }
+
+        await fulfillment {
+            await self.mockWebRTCCoordinatorFactory
+                .mockCoordinatorStack
+                .coordinator
+                .stateAdapter
+                .isBackstageEnabled
+        }
     }
 
     func test_setCall_ownCapabilitiesUpdatedOnStateAdapter_updatesCallState() async throws {
@@ -445,6 +552,568 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
 
         XCTAssertEqual(request.e2ee, true)
+    }
+
+    func test_joinCall_withHLSPlaybackEnabled_declaresHlsInTheJoinRequest() async throws {
+        let request = try await fullJoinRequest(enableHLSPlayback: true)
+
+        XCTAssertEqual(request.playbackCapabilities, ["hls"])
+    }
+
+    func test_joinCall_byDefault_doesNotDeclareHlsInTheJoinRequest() async throws {
+        let request = try await fullJoinRequest(enableHLSPlayback: false)
+
+        XCTAssertNil(request.playbackCapabilities)
+    }
+
+    func test_joinCall_setsJoinRequestUnifiedSessionIdOfTheCoordinator() async throws {
+        let defaultAPI = MockDefaultAPIEndpoints()
+        let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
+            videoConfig: Self.videoConfig
+        )
+        let subject = CallController(
+            defaultAPI: defaultAPI,
+            user: user,
+            callId: callId,
+            callType: callType,
+            apiKey: apiKey,
+            videoConfig: Self.videoConfig,
+            initialCallSettings: initialCallSettings,
+            cachedLocation: cachedLocation,
+            webRTCCoordinatorFactory: webRTCCoordinatorFactory
+        )
+        let expectedResponse = JoinCallResponse.dummy()
+        defaultAPI.stub(for: .joinCall, with: expectedResponse)
+        webRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
+            .currentStage
+            .context
+            .authenticator = CallAuthenticationBackedWebRTCAuthenticator(
+                sfuAdapter: webRTCCoordinatorFactory
+                    .mockCoordinatorStack
+                    .sfuStack
+                    .adapter
+            )
+
+        let joinTask = Task {
+            try await subject.joinCall(
+                create: true,
+                callSettings: nil,
+                options: nil,
+                ring: false,
+                notify: false,
+                source: .inApp
+            )
+        }
+
+        await fulfillment {
+            defaultAPI.timesCalled(.joinCall) == 1
+        }
+
+        await fulfillment {
+            webRTCCoordinatorFactory
+                .mockCoordinatorStack
+                .coordinator
+                .stateMachine
+                .currentStage
+                .id == .joining
+        }
+        webRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .sfuStack
+            .setConnectionState(to: .connected(healthCheckInfo: .init()))
+        webRTCCoordinatorFactory.mockCoordinatorStack.joinResponse([])
+
+        _ = try await joinTask.value
+
+        let request = try XCTUnwrap(
+            defaultAPI.recordedInputPayload(
+                (String, String, JoinCallRequest).self,
+                for: .joinCall
+            )?.first?.2
+        )
+
+        let unifiedSessionId = await webRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .unifiedSessionId
+        XCTAssertFalse(unifiedSessionId.isEmpty)
+        XCTAssertEqual(request.unifiedSessionId, unifiedSessionId)
+    }
+
+    // MARK: - playbackType reset
+
+    @MainActor
+    func test_leave_afterHLSPlayback_resetsPlaybackTypeToWebRTC() async throws {
+        let call = Call.dummy(callController: subject)
+        call.state.playbackType = .hls(try XCTUnwrap(URL(string: "https://example.com/live.m3u8")))
+
+        subject.leave(reason: nil)
+
+        await fulfilmentInMainActor { call.state.playbackType == .webRTC }
+    }
+
+    @MainActor
+    func test_cleanUp_afterHLSPlayback_resetsPlaybackTypeToWebRTC() async throws {
+        let call = Call.dummy(callController: subject)
+        call.state.playbackType = .hls(try XCTUnwrap(URL(string: "https://example.com/live.m3u8")))
+
+        subject.cleanUp()
+
+        await fulfilmentInMainActor { call.state.playbackType == .webRTC }
+    }
+
+    @MainActor
+    func test_idleStage_afterHLSPlayback_resetsPlaybackTypeToWebRTC() async throws {
+        let call = Call.dummy(callController: subject)
+        call.state.playbackType = .hls(try XCTUnwrap(URL(string: "https://example.com/live.m3u8")))
+        subject.observeWebRTCStateUpdated()
+
+        mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
+            .transition(MockTestOnlyStage(id: .idle, context: .init()))
+
+        await fulfilmentInMainActor { call.state.playbackType == .webRTC }
+    }
+
+    // MARK: - HLS player
+
+    @MainActor
+    func test_hlsPlayer_whenTheCallPlaysHLS_returnsOnePlayerForEveryRequest() async throws {
+        let call = try makeHLSPlayerCall()
+
+        let first = await call.hlsPlayer()
+        let second = await call.hlsPlayer()
+
+        XCTAssertNotNil(first)
+        XCTAssertTrue(first === second)
+        XCTAssertEqual(madeHLSPlayers.players.count, 1)
+    }
+
+    @MainActor
+    func test_hlsPlayer_whenTheCallDoesNotPlayHLS_returnsNil() async throws {
+        let call = try makeHLSPlayerCall()
+        call.state.playbackType = .webRTC
+
+        let player = await call.hlsPlayer()
+
+        XCTAssertNil(player)
+        XCTAssertTrue(madeHLSPlayers.players.isEmpty)
+    }
+
+    @MainActor
+    func test_hlsPlayer_afterTheCallLeft_returnsNil() async throws {
+        let call = try makeHLSPlayerCall()
+        _ = await call.hlsPlayer()
+
+        subject.leave(reason: nil)
+        await fulfilmentInMainActor { call.state.playbackType == .webRTC }
+        let player = await call.hlsPlayer()
+
+        XCTAssertNil(player)
+    }
+
+    @MainActor
+    func test_leave_afterHLSPlayer_freesThePlayer() async throws {
+        let call = try makeHLSPlayerCall()
+        _ = await call.hlsPlayer()
+
+        subject.leave(reason: nil)
+
+        await fulfillment { [madeHLSPlayers] in madeHLSPlayers.players.first?.pauseCount == 1 }
+    }
+
+    @MainActor
+    func test_cleanUp_afterHLSPlayer_freesThePlayer() async throws {
+        let call = try makeHLSPlayerCall()
+        _ = await call.hlsPlayer()
+
+        subject.cleanUp()
+
+        await fulfillment { [madeHLSPlayers] in madeHLSPlayers.players.first?.pauseCount == 1 }
+    }
+
+    // MARK: - joinCall (HLS grant)
+
+    func test_joinCall_hlsGrant_returnsTheGrantAndEntersHLSPlayback() async throws {
+        let grant = JoinCallResponse.dummyHLSGrant()
+        let (subject, stack) = makeHLSJoinSubject(response: grant)
+
+        let response = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+
+        XCTAssertEqual(response, grant)
+        XCTAssertEqual(stack.coordinator.stateMachine.currentStage.id, .hlsPlayback)
+    }
+
+    func test_joinCall_hlsGrant_doesNotConnectToSFUOrStartMedia() async throws {
+        let (subject, stack) = makeHLSJoinSubject(response: .dummyHLSGrant())
+
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+
+        let stateAdapter = stack.coordinator.stateAdapter
+        let sfuAdapter = await stateAdapter.sfuAdapter
+        let publisher = await stateAdapter.publisher
+        let subscriber = await stateAdapter.subscriber
+        let statsAdapter = await stateAdapter.statsAdapter
+        let didActivateAudioSession = await stateAdapter.audioSession.didPerformActivation
+        XCTAssertNil(sfuAdapter)
+        XCTAssertNil(publisher)
+        XCTAssertNil(subscriber)
+        XCTAssertNil(statsAdapter)
+        XCTAssertFalse(didActivateAudioSession)
+    }
+
+    func test_joinCall_hlsGrant_configuresAndActivatesThePlaybackAudioSession() async throws {
+        let mockAudioStore = MockRTCAudioStore()
+        mockAudioStore.makeShared()
+        addTeardownBlock { try await mockAudioStore.dismantle() }
+        let (subject, stack) = makeHLSJoinSubject(
+            response: .dummyHLSGrant(),
+            audioStore: mockAudioStore
+        )
+
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+
+        let identifier = await stack.coordinator.stateAdapter.hlsAudioSession.identifier
+        let state = mockAudioStore.audioStore.state
+        XCTAssertEqual(state.audioSessionConfiguration.category, .playback)
+        XCTAssertEqual(state.audioSessionConfiguration.mode, .moviePlayback)
+        XCTAssertEqual(state.activeSessionIdentifier, identifier)
+        XCTAssertTrue(state.isActive)
+    }
+
+    func test_leave_afterHLSJoin_deactivatesThePlaybackAudioSession() async throws {
+        let mockAudioStore = MockRTCAudioStore()
+        mockAudioStore.makeShared()
+        addTeardownBlock { try await mockAudioStore.dismantle() }
+        let (subject, stack) = makeHLSJoinSubject(
+            response: .dummyHLSGrant(),
+            audioStore: mockAudioStore
+        )
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+
+        stack.coordinator.leave(reason: nil)
+        await fulfillment { stack.coordinator.stateMachine.currentStage.id == .idle }
+
+        let state = mockAudioStore.audioStore.state
+        XCTAssertFalse(state.isActive)
+        XCTAssertEqual(state.activeSessionIdentifier, "")
+    }
+
+    func test_leave_afterHLSJoinTookTheStoreFromAnotherCall_releasesTheStore() async throws {
+        let mockAudioStore = MockRTCAudioStore()
+        mockAudioStore.makeShared()
+        addTeardownBlock { try await mockAudioStore.dismantle() }
+        try await mockAudioStore.audioStore
+            .dispatch(.setActiveSessionIdentifier("other-call"))
+            .result()
+        let (subject, stack) = makeHLSJoinSubject(
+            response: .dummyHLSGrant(),
+            audioStore: mockAudioStore
+        )
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+
+        stack.coordinator.leave(reason: nil)
+        await fulfillment { stack.coordinator.stateMachine.currentStage.id == .idle }
+
+        let state = mockAudioStore.audioStore.state
+        XCTAssertEqual(state.activeSessionIdentifier, "")
+        XCTAssertFalse(state.isActive)
+    }
+
+    func test_joinCall_hlsGrant_reachesTheCallStateWithAudioAndVideoOff() async throws {
+        let (subject, _) = makeHLSJoinSubject(
+            response: .dummyHLSGrant(ownCapabilities: [.sendAudio, .sendVideo])
+        )
+        let call = Call.dummy(callController: subject)
+
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+
+        await fulfilmentInMainActor {
+            !call.state.callSettings.audioOn && !call.state.callSettings.videoOn
+        }
+    }
+
+    func test_joinCall_hlsGrant_speakerAudioOutputUpdatesTheCallState() async throws {
+        let (subject, _) = makeHLSJoinSubject(response: .dummyHLSGrant())
+        let call = Call.dummy(callController: subject)
+        _ = try await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+
+        try await call.speaker.disableAudioOutput()
+        await fulfilmentInMainActor { !call.state.callSettings.audioOutputOn }
+
+        try await call.speaker.enableAudioOutput()
+        await fulfilmentInMainActor { call.state.callSettings.audioOutputOn }
+    }
+
+    func test_joinCall_withHLSPlaybackEnabled_afterAFailedFirstAttempt_declaresPlaybackCapabilitiesAgain() async throws {
+        let stack = mockWebRTCCoordinatorFactory.mockCoordinatorStack
+        let authenticator = stack.webRTCAuthenticator
+        authenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter, JoinCallResponse), Error>
+                .failure(ClientError("auth failed"))
+        )
+
+        for _ in 0..<2 {
+            stack.coordinator.stateMachine.currentStage.context.authenticator = authenticator
+            _ = try? await subject.joinCall(callSettings: nil, source: .inApp, enableHLSPlayback: true)
+            await fulfillment { stack.coordinator.stateMachine.currentStage.id == .idle }
+        }
+
+        XCTAssertEqual(authenticator.declaredPlaybackCapabilities, [true, true])
+    }
+
+    // MARK: - HLS call ended
+
+    @MainActor
+    func test_hlsPlaybackStage_callEndedEventForTheCall_leavesWithRemoteEventInitiator() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        await call.onEvent(callEndedEvent(for: call.cId))
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+    }
+
+    @MainActor
+    func test_hlsPlaybackStage_callEndedBeforeTheStageStarts_leavesWithRemoteEventInitiator() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await call.onEvent(callEndedEvent(for: call.cId))
+
+        await enterStage(.hlsPlayback)
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+    }
+
+    @MainActor
+    func test_hlsPlaybackStage_callEndedEventForAnotherCall_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        await call.onEvent(callEndedEvent(for: "default:\(String.unique)"))
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    /// A join response can carry an `endedAt` that the viewer did not cause.
+    /// The call state still holds the previous join when the stage arrives.
+    @MainActor
+    func test_hlsPlaybackStage_endedAtFromTheJoinResponse_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(cid: call.cId, endedAt: Date(timeIntervalSince1970: 100))
+        )
+        await enterHLSPlayback(joining: response)
+        await drainMainQueue()
+        call.state.update(from: response)
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    @MainActor
+    func test_hlsPlaybackStage_callEndedAfterAStaleEndedAt_leavesWithRemoteEventInitiator() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(cid: call.cId, endedAt: Date(timeIntervalSince1970: 100))
+        )
+        await enterHLSPlayback(joining: response)
+        await drainMainQueue()
+        call.state.update(from: response)
+
+        await call.onEvent(callEndedEvent(for: call.cId))
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+    }
+
+    // MARK: - HLS backstage
+
+    @MainActor
+    func test_hlsPlaybackStage_backstageWithoutJoinBackstage_leavesWithRemoteEventInitiator() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.sendAudio], of: call)
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        call.state.backstage = true
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+    }
+
+    @MainActor
+    func test_hlsPlaybackStage_joinResponseWasBackstage_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.sendAudio], of: call)
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(backstage: true, cid: call.cId)
+        )
+        call.state.update(from: response)
+
+        await enterHLSPlayback(joining: response)
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    /// The call can go backstage between the join response and the stage.
+    @MainActor
+    func test_hlsPlaybackStage_wentBackstageAfterTheJoinResponse_leaves() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.sendAudio], of: call)
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(backstage: false, cid: call.cId)
+        )
+        call.state.backstage = true
+
+        await enterHLSPlayback(joining: response)
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+    }
+
+    /// A republished `true` is not a new change of the call.
+    @MainActor
+    func test_hlsPlaybackStage_backstageRepublished_leavesOnlyForTheRealChange() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.sendAudio], of: call)
+        let response = JoinCallResponse.dummyHLSGrant(
+            call: .dummy(backstage: true, cid: call.cId)
+        )
+        call.state.update(from: response)
+        await enterHLSPlayback(joining: response)
+        await drainMainQueue()
+
+        call.state.backstage = true
+        call.state.backstage = false
+        call.state.backstage = true
+
+        // Only the change from `false` to `true` leaves, one time.
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+        await drainMainQueue()
+        XCTAssertEqual(call.leaveInitiators, [.remoteEvent])
+    }
+
+    @MainActor
+    func test_hlsPlaybackStage_backstageWithJoinBackstage_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.joinBackstage], of: call)
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        call.state.backstage = true
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    /// The leave runs in a task, so the stage can end before it runs.
+    @MainActor
+    func test_hlsPlaybackStage_callEndedThenPlaybackEndsBeforeTheLeaveRuns_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        call.state.endedAt = Date()
+        call.state.playbackType = .webRTC
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    /// An end that arrives while the call is not on HLS must not use up the
+    /// subscription.
+    @MainActor
+    func test_hlsPlaybackStage_endedAtWhileNotPlayingHLS_thenHLSCallEnds_leavesWithRemoteEventInitiator() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+        call.state.playbackType = .webRTC
+        call.state.endedAt = Date()
+        await drainMainQueue()
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+
+        markCallAsPlayingHLS()
+        call.state.endedAt = Date().addingTimeInterval(10)
+
+        await fulfilmentInMainActor { call.leaveInitiators == [.remoteEvent] }
+    }
+
+    @MainActor
+    func test_hlsPlaybackStage_backstageThenPlaybackEndsBeforeTheLeaveRuns_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await setOwnCapabilities([.sendAudio], of: call)
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        call.state.backstage = true
+        call.state.playbackType = .webRTC
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    @MainActor
+    func test_joinedStage_callEndedEvent_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await enterStage(.joined)
+        await drainMainQueue()
+
+        await call.onEvent(callEndedEvent(for: call.cId))
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    @MainActor
+    func test_hlsPlaybackStageLeft_callEndedEvent_doesNotLeave() async throws {
+        let call = MockCall(.dummy(callController: subject))
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+        await enterStage(.joined)
+        await drainMainQueue()
+
+        await call.onEvent(callEndedEvent(for: call.cId))
+        await drainMainQueue()
+
+        XCTAssertTrue(call.leaveInitiators.isEmpty)
+    }
+
+    @MainActor
+    func test_hlsPlaybackStage_participantCountsEvent_updatesParticipantCount() async throws {
+        let call = Call.dummy(callController: subject)
+        await enterStage(.hlsPlayback)
+        await drainMainQueue()
+
+        await call.onEvent(
+            .coordinatorEvent(
+                .typeCallSessionParticipantCountsUpdatedEvent(
+                    .init(
+                        anonymousParticipantCount: 0,
+                        callCid: call.cId,
+                        createdAt: .init(),
+                        participantsCountByRole: ["user": 5, "admin": 2],
+                        sessionId: call.state.sessionId
+                    )
+                )
+            )
+        )
+
+        await fulfilmentInMainActor { call.state.participantCount == 7 }
+    }
+
+    func test_authenticateCall_declaringPlaybackCapabilities_setsJoinRequestPlaybackCapabilities() async throws {
+        let request = try await joinRequest(declaresPlaybackCapabilities: true)
+
+        XCTAssertEqual(request.playbackCapabilities, ["hls"])
+        XCTAssertNil(request.prefer)
     }
 
     func test_joinCall_withoutHighScaleHint_clearsRequestHint() async throws {
@@ -789,6 +1458,76 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
                 expectedError.localizedDescription
             )
         }
+    }
+
+    // MARK: - joinCall (replacing the active call)
+
+    @MainActor
+    func test_webRTCActiveCall_joinDifferentCall_leavesActiveCallBeforeJoinCompletes() async throws {
+        extendJoinTimeouts()
+        let audioStore = MockRTCAudioStore()
+        audioStore.makeShared()
+        addTeardownBlock { try await audioStore.dismantle() }
+        let (previousCall, previousStack) = makeWebRTCCall()
+        let (nextCall, nextStack) = makeWebRTCCall()
+        try await join(previousCall, stack: previousStack)
+        await assertAudioOwner(of: previousStack, in: audioStore)
+        let previousCallEnded = expectCallEnded(
+            previousCall,
+            reason: CallNotification.activeCallReplacedReason
+        )
+
+        let nextJoin = await beginJoin(nextCall, stack: nextStack)
+
+        await fulfillment(of: [previousCallEnded], timeout: defaultTimeout)
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall == nil }
+        await fulfilmentInMainActor { audioStore.audioStore.state.activeSessionIdentifier.isEmpty }
+        releaseJoinResponse(of: nextStack)
+        _ = try await nextJoin.value
+
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall === nextCall }
+        await assertAudioOwner(of: nextStack, in: audioStore)
+    }
+
+    @MainActor
+    func test_hlsActiveCall_joinWebRTCCall_stopsPlaybackBeforeJoinCompletes() async throws {
+        extendJoinTimeouts()
+        let audioStore = MockRTCAudioStore()
+        audioStore.makeShared()
+        addTeardownBlock { try await audioStore.dismantle() }
+        let madePlayers = MadePlayers()
+        let hlsAdapter = HLSStateAdapter { _ in
+            let player = HLSPlayerHarness()
+            madePlayers.players.append(player)
+            return player.player
+        }
+        let (hlsController, hlsStack) = makeHLSJoinSubject(
+            response: .dummyHLSGrant(),
+            audioStore: audioStore,
+            hlsStateAdapter: hlsAdapter
+        )
+        let hlsCall = Call.dummy(callType: callType, callId: callId, callController: hlsController)
+        let (nextCall, nextStack) = makeWebRTCCall()
+        _ = try await hlsCall.join(create: false, enableHLSPlayback: true)
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall === hlsCall }
+        _ = await hlsCall.hlsPlayer()
+        await assertAudioOwner(of: hlsStack, in: audioStore, isPlayback: true)
+        let hlsCallEnded = expectCallEnded(
+            hlsCall,
+            reason: CallNotification.activeCallReplacedReason
+        )
+
+        let nextJoin = await beginJoin(nextCall, stack: nextStack)
+
+        await fulfillment(of: [hlsCallEnded], timeout: defaultTimeout)
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall == nil }
+        await fulfilmentInMainActor { madePlayers.players.first?.pauseCount == 1 }
+        await fulfilmentInMainActor { audioStore.audioStore.state.activeSessionIdentifier.isEmpty }
+        releaseJoinResponse(of: nextStack)
+        _ = try await nextJoin.value
+
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall === nextCall }
+        await assertAudioOwner(of: nextStack, in: audioStore)
     }
 
     // MARK: - collectUserFeedback
@@ -1484,6 +2223,62 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(call.state.anonymousParticipantCount, 0)
     }
 
+    // MARK: - call settings mirror
+
+    @MainActor
+    func test_callSettingsUpdates_inARow_endWithTheLastValueOnTheCallState() async throws {
+        mockPermissions.stubMicrophonePermission(.granted)
+        mockPermissions.stubCameraPermission(.granted)
+        let call = Call.dummy(callController: subject)
+        subject.call = call
+        await wait(for: 0.5)
+        let stateAdapter = mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+        await stateAdapter.enqueueOwnCapabilities { [.sendAudio, .sendVideo] }
+        let toggles = 40
+        let lastIndex = toggles - 1
+        let expectedSpeakerOn = lastIndex % 2 == 1
+        let terminalAudioOutputOn = false
+
+        for index in 0..<lastIndex {
+            let speakerOn = index % 2 == 1
+            await stateAdapter.enqueueCallSettings {
+                $0.withUpdatedSpeakerState(speakerOn)
+            }
+        }
+        await stateAdapter.enqueueCallSettings {
+            $0
+                .withUpdatedSpeakerState(expectedSpeakerOn)
+                .withUpdatedAudioOutputState(terminalAudioOutputOn)
+        }
+
+        await fulfillment(timeout: 60) {
+            let adapterSettings = await stateAdapter.callSettings
+            return adapterSettings.speakerOn == expectedSpeakerOn
+                && adapterSettings.audioOutputOn == terminalAudioOutputOn
+        }
+        await fulfillment {
+            let adapterSettings = await stateAdapter.callSettings
+            return await MainActor.run { call.state.callSettings == adapterSettings }
+        }
+    }
+
+    // MARK: - setMaxConsecutiveNegotiationFailures
+
+    func test_setMaxConsecutiveNegotiationFailures_updatesWebRTCCoordinator() {
+        subject.setMaxConsecutiveNegotiationFailures(5)
+
+        XCTAssertEqual(
+            mockWebRTCCoordinatorFactory
+                .mockCoordinatorStack
+                .coordinator
+                .maxConsecutiveNegotiationFailures,
+            5
+        )
+    }
+
     // MARK: - enableClientCapabilities
 
     func test_enableClientCapabilities_correctlyUpdatesStateAdapter() async throws {
@@ -1506,7 +2301,410 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
+    // MARK: - makeHLSStatsAdapter
+
+    @MainActor
+    func test_makeHLSStatsAdapter_withHLSStatsAndSession_returnsAnAdapter() {
+        let call = makeHLSStatsCall(statsToken: "token-1", sessionId: "session-1")
+
+        let adapter = subject.makeHLSStatsAdapter(player: AVPlayer(), call: call)
+
+        XCTAssertNotNil(adapter)
+    }
+
+    @MainActor
+    func test_makeHLSStatsAdapter_withoutHLSStats_returnsNil() {
+        let call = makeHLSStatsCall(statsToken: nil, sessionId: "session-1")
+
+        let adapter = subject.makeHLSStatsAdapter(player: AVPlayer(), call: call)
+
+        XCTAssertNil(adapter)
+    }
+
+    @MainActor
+    func test_makeHLSStatsAdapter_withBlankCallSessionId_returnsNil() {
+        let call = makeHLSStatsCall(statsToken: "token-1", sessionId: "")
+
+        let adapter = subject.makeHLSStatsAdapter(player: AVPlayer(), call: call)
+
+        XCTAssertNil(adapter)
+    }
+
     // MARK: - Private helpers
+
+    /// Joins through the controller, up to the join request, and returns
+    /// the request that reached the API.
+    private func fullJoinRequest(enableHLSPlayback: Bool) async throws -> JoinCallRequest {
+        let defaultAPI = MockDefaultAPIEndpoints()
+        let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
+            videoConfig: Self.videoConfig
+        )
+        let subject = CallController(
+            defaultAPI: defaultAPI,
+            user: user,
+            callId: callId,
+            callType: callType,
+            apiKey: apiKey,
+            videoConfig: Self.videoConfig,
+            initialCallSettings: initialCallSettings,
+            cachedLocation: cachedLocation,
+            webRTCCoordinatorFactory: webRTCCoordinatorFactory
+        )
+        defaultAPI.stub(for: .joinCall, with: JoinCallResponse.dummy())
+        let stack = webRTCCoordinatorFactory.mockCoordinatorStack
+        stack.coordinator.stateMachine.currentStage.context.authenticator =
+            CallAuthenticationBackedWebRTCAuthenticator(sfuAdapter: stack.sfuStack.adapter)
+
+        let joinTask = Task {
+            try await subject.joinCall(
+                create: true,
+                callSettings: nil,
+                options: nil,
+                ring: false,
+                notify: false,
+                source: .inApp,
+                enableHLSPlayback: enableHLSPlayback
+            )
+        }
+        await fulfillment { defaultAPI.timesCalled(.joinCall) == 1 }
+        await fulfillment { stack.coordinator.stateMachine.currentStage.id == .joining }
+        stack.sfuStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        stack.joinResponse([])
+        _ = try await joinTask.value
+
+        return try XCTUnwrap(
+            defaultAPI.recordedInputPayload(
+                (String, String, JoinCallRequest).self,
+                for: .joinCall
+            )?.first?.2
+        )
+    }
+
+    /// Sends a join request through the coordinator's authentication closure
+    /// and returns the request that reached the API.
+    private func joinRequest(
+        declaresPlaybackCapabilities: Bool
+    ) async throws -> JoinCallRequest {
+        let defaultAPI = MockDefaultAPIEndpoints()
+        defaultAPI.stub(for: .joinCall, with: JoinCallResponse.dummy())
+        let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
+            videoConfig: Self.videoConfig
+        )
+        let subject = CallController(
+            defaultAPI: defaultAPI,
+            user: user,
+            callId: callId,
+            callType: callType,
+            apiKey: apiKey,
+            videoConfig: Self.videoConfig,
+            initialCallSettings: initialCallSettings,
+            cachedLocation: cachedLocation,
+            webRTCCoordinatorFactory: webRTCCoordinatorFactory
+        )
+        _ = await subject.sessionID()
+
+        _ = try await webRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .callAuthentication(
+                false,
+                false,
+                nil,
+                nil,
+                false,
+                nil,
+                declaresPlaybackCapabilities
+            )
+
+        return try XCTUnwrap(
+            defaultAPI.recordedInputPayload(
+                (String, String, JoinCallRequest).self,
+                for: .joinCall
+            )?.first?.2
+        )
+    }
+
+    @MainActor
+    private func makeHLSStatsCall(
+        statsToken: String?,
+        sessionId: String
+    ) -> MockCall {
+        let call = MockCall(.dummy(callController: subject))
+        call.state.update(
+            from: JoinCallResponse.dummy(
+                playback: statsToken.map { .dummy(statsToken: $0) }
+            )
+        )
+        call.state.session = CallSessionResponse(
+            acceptedBy: [:],
+            anonymousParticipantCount: 0,
+            id: sessionId,
+            missedBy: [:],
+            participants: [],
+            participantsCountByRole: [:],
+            rejectedBy: [:]
+        )
+        return call
+    }
+
+    /// Puts the coordinator in a stage that the controller observes.
+    @MainActor
+    private func enterStage(_ id: WebRTCCoordinator.StateMachine.Stage.ID) async {
+        leaveIdleStage()
+        subject.observeWebRTCStateUpdated()
+        if id == .hlsPlayback { markCallAsPlayingHLS() }
+        mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
+            .transition(MockTestOnlyStage(id: id, context: .init()))
+    }
+
+    /// Observing replays the current stage. The idle stage resets the
+    /// playback type in a task that nothing awaits, and it can run after the
+    /// test sets the type. Leaving idle first keeps the replay harmless.
+    private func leaveIdleStage() {
+        mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
+            .transition(MockTestOnlyStage(id: .connecting, context: .init()))
+    }
+
+    /// An HLS join sets the playback type before the stage starts.
+    @MainActor
+    private func markCallAsPlayingHLS() {
+        subject.call?.state.playbackType = .hls(
+            URL(string: "https://example.com/live.m3u8")!
+        )
+    }
+
+    /// Sets the capabilities where the call state takes them from, and waits
+    /// until the call state has them. The controller applies the capabilities
+    /// of the state adapter to the call state, so a value that the test sets on
+    /// the call state directly can be replaced by an older one.
+    @MainActor
+    private func setOwnCapabilities(
+        _ capabilities: Set<OwnCapability>,
+        of call: MockCall
+    ) async {
+        await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .enqueueOwnCapabilities { capabilities }
+        await fulfilmentInMainActor { Set(call.state.ownCapabilities) == capabilities }
+    }
+
+    /// Enters a real HLS stage, which carries the join response.
+    @MainActor
+    private func enterHLSPlayback(joining response: JoinCallResponse) async {
+        leaveIdleStage()
+        subject.observeWebRTCStateUpdated()
+        markCallAsPlayingHLS()
+        let stateMachine = mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
+        var context = WebRTCCoordinator.StateMachine.Stage.Context()
+        context.initialJoinCallResponse = response
+        stateMachine.transition(.hlsPlayback(context))
+    }
+
+    private func callEndedEvent(for cid: String) -> WrappedEvent {
+        .coordinatorEvent(
+            .typeCallEndedEvent(
+                .init(
+                    call: .dummy(cid: cid, endedAt: Date()),
+                    callCid: cid,
+                    createdAt: .init()
+                )
+            )
+        )
+    }
+
+    /// Waits until the main queue ran the work queued before this call.
+    private func drainMainQueue() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    /// A call on the lazy `subject` that plays HLS, with mock players.
+    @MainActor
+    private func makeHLSPlayerCall() throws -> Call {
+        let call = Call.dummy(callController: subject)
+        call.state.playbackType = .hls(try XCTUnwrap(URL(string: "https://example.com/live.m3u8")))
+        return call
+    }
+
+    /// Builds a controller whose join API returns `response`. Its coordinator
+    /// uses the real authenticator, so the response decides the playback route.
+    ///
+    /// An HLS join configures the shared audio store, so the test gets its own
+    /// unless it passes one that is already shared.
+    private func makeHLSJoinSubject(
+        response: JoinCallResponse,
+        audioStore: MockRTCAudioStore? = nil,
+        hlsStateAdapter: HLSStateAdapter? = nil
+    ) -> (CallController, MockWebRTCCoordinatorStack) {
+        if audioStore == nil {
+            let store = MockRTCAudioStore()
+            store.makeShared()
+            addTeardownBlock { try await store.dismantle() }
+        }
+        let defaultAPI = MockDefaultAPIEndpoints()
+        defaultAPI.stub(for: .joinCall, with: response)
+        let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
+            videoConfig: Self.videoConfig
+        )
+        let subject = CallController(
+            defaultAPI: defaultAPI,
+            user: user,
+            callId: callId,
+            callType: callType,
+            apiKey: apiKey,
+            videoConfig: Self.videoConfig,
+            initialCallSettings: initialCallSettings,
+            cachedLocation: cachedLocation,
+            webRTCCoordinatorFactory: webRTCCoordinatorFactory,
+            hlsStateAdapter: hlsStateAdapter ?? .init()
+        )
+        let stack = webRTCCoordinatorFactory.mockCoordinatorStack
+        stack.coordinator.stateMachine.currentStage.context.authenticator = WebRTCAuthenticator()
+        // Runs before the store is dismantled: teardown blocks run in reverse.
+        addTeardownBlock { await stack.coordinator.stateAdapter.cleanUp() }
+        return (subject, stack)
+    }
+
+    /// The test holds the SFU response longer than the test timeouts allow.
+    private func extendJoinTimeouts() {
+        let webRTCTimeout = WebRTCConfiguration.timeout
+        let callTimeout = CallConfiguration.timeout
+        WebRTCConfiguration.timeout.join = 30
+        CallConfiguration.timeout.join = 30
+        addTeardownBlock {
+            WebRTCConfiguration.timeout = webRTCTimeout
+            CallConfiguration.timeout = callTimeout
+        }
+    }
+
+    /// A call on its own mock WebRTC stack. The join API answers with a
+    /// response for the call, and the SFU answers when the test says so.
+    @MainActor
+    private func makeWebRTCCall() -> (call: Call, stack: MockWebRTCCoordinatorStack) {
+        let callId = String.unique
+        let defaultAPI = MockDefaultAPIEndpoints()
+        let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
+            videoConfig: Self.videoConfig
+        )
+        let controller = CallController(
+            defaultAPI: defaultAPI,
+            user: user,
+            callId: callId,
+            callType: callType,
+            apiKey: apiKey,
+            videoConfig: Self.videoConfig,
+            initialCallSettings: initialCallSettings,
+            cachedLocation: cachedLocation,
+            webRTCCoordinatorFactory: webRTCCoordinatorFactory
+        )
+        let call = Call(
+            callType: callType,
+            callId: callId,
+            coordinatorClient: defaultAPI,
+            callController: controller
+        )
+        defaultAPI.stub(
+            for: .joinCall,
+            with: JoinCallResponse.dummy(
+                call: .dummy(cid: call.cId, id: callId, type: callType),
+                credentials: .dummy(server: .dummy(edgeName: "test-sfu")),
+                ownCapabilities: [.sendAudio, .sendVideo]
+            )
+        )
+        let stack = webRTCCoordinatorFactory.mockCoordinatorStack
+        stack.coordinator.stateMachine.currentStage.context.authenticator =
+            CallAuthenticationBackedWebRTCAuthenticator(sfuAdapter: stack.sfuStack.adapter)
+        // Runs before the store is dismantled: teardown blocks run in reverse.
+        addTeardownBlock { await stack.coordinator.stateAdapter.cleanUp() }
+        return (call, stack)
+    }
+
+    /// Starts a join and waits until the stack waits for the SFU response.
+    @MainActor
+    private func beginJoin(
+        _ call: Call,
+        stack: MockWebRTCCoordinatorStack
+    ) async -> Task<JoinCallResponse, Error> {
+        let joinTask = Task {
+            try await call.join(
+                create: false,
+                callSettings: .init(audioOn: false, videoOn: false)
+            )
+        }
+        await fulfilmentInMainActor { stack.sfuStack.webSocket.timesCalled(.connect) == 1 }
+        stack.sfuStack.setConnectionState(to: .authenticating)
+        await fulfilmentInMainActor {
+            stack.coordinator.stateMachine.currentStage.id == .joining
+                && stack.coordinator.stateMachine.currentStage.context.sfuEventObserver != nil
+        }
+        await fulfilmentInMainActor { stack.sfuStack.webSocket.timesCalled(.send) >= 1 }
+        return joinTask
+    }
+
+    private func releaseJoinResponse(of stack: MockWebRTCCoordinatorStack) {
+        stack.sfuStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        stack.joinResponse([])
+    }
+
+    @MainActor
+    private func join(
+        _ call: Call,
+        stack: MockWebRTCCoordinatorStack
+    ) async throws {
+        let joinTask = await beginJoin(call, stack: stack)
+        releaseJoinResponse(of: stack)
+        _ = try await joinTask.value
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall === call }
+    }
+
+    /// Expects the end of `call` with the given leave reason.
+    private func expectCallEnded(
+        _ call: Call,
+        reason: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCTNSNotificationExpectation {
+        let callEnded = XCTNSNotificationExpectation(
+            name: NSNotification.Name(CallNotification.callEnded)
+        )
+        callEnded.handler = { notification in
+            guard (notification.object as? Call) === call else { return false }
+            XCTAssertEqual(
+                notification.userInfo?[CallNotification.leaveReasonUserInfoKey] as? String,
+                reason,
+                file: file,
+                line: line
+            )
+            return true
+        }
+        return callEnded
+    }
+
+    private func assertAudioOwner(
+        of stack: MockWebRTCCoordinatorStack,
+        in audioStore: MockRTCAudioStore,
+        isPlayback: Bool = false
+    ) async {
+        let stateAdapter = stack.coordinator.stateAdapter
+        let identifier = await isPlayback
+            ? stateAdapter.hlsAudioSession.identifier
+            : stateAdapter.audioSession.identifier
+        await fulfillment {
+            audioStore.audioStore.state.activeSessionIdentifier == identifier
+        }
+    }
 
     private func makeSubjectWithMockAPI() -> (
         CallController,
@@ -1596,15 +2794,22 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     ) async rethrows {
         let transitionExpectation = expectation(description: "WebRTCCoordinator is expected to transition to stage id:\(id).")
 
+        // Subscribe before the operation starts, so a fast transition cannot
+        // pass the stage before anyone observes it.
+        let stages = CurrentValueSubject<WebRTCCoordinator.StateMachine.Stage?, Never>(nil)
+        let cancellable = mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
+            .publisher
+            .filter { $0.id == id }
+            .sink { stages.send($0) }
+        defer { cancellable.cancel() }
+
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
-                let target = try await self
-                    .mockWebRTCCoordinatorFactory
-                    .mockCoordinatorStack
-                    .coordinator
-                    .stateMachine
-                    .publisher
-                    .filter { $0.id == id }
+                let target = try await stages
+                    .compactMap { $0 }
                     .nextValue(timeout: defaultTimeout)
 
                 await self.assertNoThrowAsync(
@@ -1615,7 +2820,6 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
                 transitionExpectation.fulfill()
             }
             group.addTask {
-                await self.wait(for: 0.1)
                 try await operation()
             }
             group.addTask {
@@ -1637,6 +2841,32 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             let thrower = { throw error }
             XCTAssertNoThrow(try thrower(), file: file, line: line)
         }
+    }
+
+    private func prepareCallForSFUEvents() async -> MockCall {
+        let call = await MockCall(.dummy())
+        _ = subject
+        subject.call = call
+        await MainActor.run {
+            call.state.settings = .dummy(backstage: .dummy(enabled: true))
+        }
+        await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .set(
+                sfuAdapter: mockWebRTCCoordinatorFactory
+                    .mockCoordinatorStack
+                    .sfuStack
+                    .adapter
+            )
+        await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .enqueueOwnCapabilities { [.sendAudio] }
+        await fulfilmentInMainActor { call.state.ownCapabilities == [.sendAudio] }
+        return call
     }
 
     private func assertEqualAsync<T: Equatable>(

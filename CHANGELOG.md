@@ -2,32 +2,112 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-# 2.0.0
+# Upcoming
 
 ### ✅ Added
-- UI has been redesigned with the Stream Design System
+- Add `CallNotification.leaveReasonUserInfoKey` and `CallNotification.activeCallReplacedReason` for `CallNotification.callEnded`. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
+- Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
+- Add the `OwnCapability` values `sendClosedCaptionsCall`, `startFrameRecordCall`, `stopFrameRecordCall`, `startIndividualRecordCall`, `stopIndividualRecordCall`, `startRawRecordCall` and `stopRawRecordCall`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- Add the `TranscriptionSettingsLanguage` and `TranscriptionSettingsRequestLanguage` values `bg`, `et`, `sk` and `sl`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+
+### 🐞 Fixed
+- Joining another call now leaves the current call before starting the new join. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
+- A call now leaves with the reason `repeated_negotiation_failures` when the SFU keeps rejecting published tracks, instead of staying joined without outgoing media. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
+- A second call answered through CallKit now uses the speaker when requested. [#1518](https://github.com/GetStream/stream-video-swift/pull/1518)
+- Local video now starts when a call is joined after Picture-in-Picture was used, without a camera toggle. [#1510](https://github.com/GetStream/stream-video-swift/pull/1510)
 
 ### 🔄 Changed
-- The `Appearance` object has been replaced with `VideoAppearance` object
-- `ViewFactory` methods now take an `options` argument
+- `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
+- String enums in the API models, such as `OwnCapability`, are now `RawRepresentable` classes with a static property for each value. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- Unknown server values keep their `rawValue` and no longer decode as `.unknown`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- `IngressAudioEncodingOptionsRequestChannels` and `IngressSourceRequestFps` are deprecated. Use `Int` values instead. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 
-# Upcoming
+# [1.59.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.59.0)
+_December 18, 2026_
+
+### ✅ Added
+- Add `LivestreamPlayer.JoinPolicy.live`, which joins when the livestream goes live and again after each restart, and `onDismiss` to close the player screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
+
+### 🐞 Fixed
+- Keep the content of `onReceive` with an optional publisher when the publisher appears or goes. Before, SwiftUI rebuilt the content, for example the call screen under `onCallEnded`. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
+- Publishing simulcast video no longer fails when the SFU rejects layers with duplicate quality. [#1496](https://github.com/GetStream/stream-video-swift/pull/1496)
+- Remote video is requested in pixels instead of points, so the SFU sends sharper video. [#1490](https://github.com/GetStream/stream-video-swift/pull/1490)
+- A call answered from the lock screen now sends video muted until the app is in the foreground. [#1491](https://github.com/GetStream/stream-video-swift/pull/1491)
+- Leaving a call no longer sends ICE restart and subscription update requests to the closed session. [#1492](https://github.com/GetStream/stream-video-swift/pull/1492)
+- Other participants now see the user leave when the app is terminated during a call. [#1493](https://github.com/GetStream/stream-video-swift/pull/1493)
+- Picture-in-Picture now starts and stays open when the app goes to the background. [#1495](https://github.com/GetStream/stream-video-swift/pull/1495)
+- Local video now starts when a call is joined after Picture-in-Picture was used, without a camera toggle. [#1510](https://github.com/GetStream/stream-video-swift/pull/1510)
+
+### 🔄 Changed
+- Updated WebRTC to 156.0.10. [#1520](https://github.com/GetStream/stream-video-swift/pull/1520)
+- `LivestreamPlayer` no longer shows its controls on the error view. Give the viewer your own way to leave the screen. [#1481](https://github.com/GetStream/stream-video-swift/pull/1481)
+
+# [1.58.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.1)
+_December 09, 2026_
+
+### 🐞 Fixed
+- Stop joining a call from CallKit when accepting it fails or the call ends before it is accepted. [#1476](https://github.com/GetStream/stream-video-swift/pull/1476)
+- Leaving a call while it reconnects now ends the call and releases media. [#1475](https://github.com/GetStream/stream-video-swift/pull/1475)
+- Audio session policy updates made before CallKit activates the call now wait for the activation. [#1474](https://github.com/GetStream/stream-video-swift/pull/1474)
+- A call joined in the app keeps its audio when an earlier CallKit call ends. [#1477](https://github.com/GetStream/stream-video-swift/pull/1477)
+
+### 🔄 Changed
+
+# [1.58.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.58.0)
+_December 04, 2026_
+
+### ✅ Added
+- Audio session policies can set other-audio ducking on `AudioSessionConfiguration`. The default matches the current voice-processing ducking. [#1441](https://github.com/GetStream/stream-video-swift/pull/1441)
+- Add HLS playback for livestreams. Opt in with `enableHLSPlayback` when you join. [#1408](https://github.com/GetStream/stream-video-swift/pull/1408), [#1409](https://github.com/GetStream/stream-video-swift/pull/1409), [#1445](https://github.com/GetStream/stream-video-swift/pull/1445), [#1448](https://github.com/GetStream/stream-video-swift/pull/1448), [#1463](https://github.com/GetStream/stream-video-swift/pull/1463), [#1465](https://github.com/GetStream/stream-video-swift/pull/1465)
+
+### 🐞 Fixed
+- Report the microphone level to VoiceOver as one value. [#1444](https://github.com/GetStream/stream-video-swift/pull/1444)
+- Turning the camera off now stops outgoing video even if the server rejects the request or video permission has been revoked. [#1452](https://github.com/GetStream/stream-video-swift/pull/1452)
+- Failed API requests no longer write the user token to the logs. [#1451](https://github.com/GetStream/stream-video-swift/pull/1451)
+- Keep the lobby microphone level meter running when a new client or the audio device module reports its initial state. [#1412](https://github.com/GetStream/stream-video-swift/pull/1412)
+- Keep recording when other audio session state changes and the audio session category stays the same. [#1434](https://github.com/GetStream/stream-video-swift/pull/1434)
+- Stop the microphone level meter when a call ends right after it starts. [#1436](https://github.com/GetStream/stream-video-swift/pull/1436)
+- Keep the microphone off after the lobby closes without a call. [#1437](https://github.com/GetStream/stream-video-swift/pull/1437)
+- Stop restarting an active recording when other audio session state changes. [#1439](https://github.com/GetStream/stream-video-swift/pull/1439)
+- Fix a rare crash or missed SFU connection state update when a call joins. [#1416](https://github.com/GetStream/stream-video-swift/pull/1416)
+- Stop reading the audio session state after a call ends. [#1462](https://github.com/GetStream/stream-video-swift/pull/1462)
+- Fix a rare hang when a call sets up or tears down its audio session. [#1467](https://github.com/GetStream/stream-video-swift/pull/1467)
+
+### 🔄 Changed
+
+# [1.57.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.57.0)
+_November 18, 2026_
 
 ### ✅ Added
 - `String.audioCall`, the identifier of the built-in `audio_call` call type, for 1:1 and group voice calls that ring and can't be reused once they have ended. [#1385](https://github.com/GetStream/stream-video-swift/pull/1385)
 - `String.agent`, the identifier of the built-in `agent` call type, for conversations between a user and an AI agent. [#1385](https://github.com/GetStream/stream-video-swift/pull/1385)
-- Add the `OwnCapability` values `sendClosedCaptionsCall`, `startFrameRecordCall`, `stopFrameRecordCall`, `startIndividualRecordCall`, `stopIndividualRecordCall`, `startRawRecordCall` and `stopRawRecordCall`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
-- Add the `TranscriptionSettingsLanguage` and `TranscriptionSettingsRequestLanguage` values `bg`, `et`, `sk` and `sl`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- Add 51 properties to 33 API models. For example: `CallResponse.translating`, `CallSettingsResponse.lifecycle`, `CallIngressResponse.srt` and `whip`, `translation` and `speechSegmentConfig` on `TranscriptionSettings`, and the composite, individual and raw recording options on `GoLiveRequest` and `StopLiveRequest`. [#1397](https://github.com/GetStream/stream-video-swift/pull/1397)
+
+### 🐞 Fixed
+
+- Restore the microphone after a background interruption, and after an interruption that ends while the app is in the foreground. [#1430](https://github.com/GetStream/stream-video-swift/pull/1430)
+- Restart the microphone when another part of the app deactivates the audio session during a call. [#1406](https://github.com/GetStream/stream-video-swift/pull/1406)
+- Leave a livestream when the SFU reports that the live segment ended, unless the user can join backstage. A user who can join backstage follows the SFU reconnect strategy. [#1400](https://github.com/GetStream/stream-video-swift/pull/1400)
+- Mark the call as backstage when the SFU reports that the live segment ended. [#1400](https://github.com/GetStream/stream-video-swift/pull/1400)
+- Record `liveEndedAt` when the SFU reports that the live segment ended. [#1400](https://github.com/GetStream/stream-video-swift/pull/1400)
+- Leave a livestream when backstage is disabled, even if the user can join backstage. [#1400](https://github.com/GetStream/stream-video-swift/pull/1400)
+- Apply and clear a video background after reconnection. The rebuilt publisher uses the capture session that stayed open. [#1402](https://github.com/GetStream/stream-video-swift/pull/1402)
+- Apply the loudspeaker when call settings request it, after an idle route already reported Speaker. [#1395](https://github.com/GetStream/stream-video-swift/pull/1395)
 
 ### 🔄 Changed
 
+- Updated WebRTC to 156.0.7. [#1425](https://github.com/GetStream/stream-video-swift/pull/1425)
 - Deprecate `GoLiveRequest.startRtmpBroadcasts`, `OwnUserResponse.pushNotifications`, `PushNotificationSettingsResponse`, and `revokeTokensIssuedBefore` on `OwnUserResponse`, `UserResponse` and `UserEventPayload`. The video API no longer has them. The response fields are always `nil`, and the API ignores `startRtmpBroadcasts`. Deprecate `Call.goLive(startRtmpBroadcasts:)`; use `goLive(startHls:startRecording:startTranscription:)` instead. [#1378](https://github.com/GetStream/stream-video-swift/pull/1378)
 - Remove 20 unused API models that no endpoint or event returns, for example `AggregatedStats`, `UserStats` and `VideoResolution`. [#1378](https://github.com/GetStream/stream-video-swift/pull/1378)
 - Remove the public `CodingKeys` enums from the API models to reduce binary size. The models encode and decode the same JSON as before. [#1379](https://github.com/GetStream/stream-video-swift/pull/1379)
 - API models now conform only to the coding direction the API uses, to reduce binary size. Request models are `Encodable`, and response and event models are `Decodable`. [#1381](https://github.com/GetStream/stream-video-swift/pull/1381)
-- String enums in the API models, such as `OwnCapability`, are now `RawRepresentable` classes with a static property for each value. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
-- Unknown server values keep their `rawValue` and no longer decode as `.unknown`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
-- `IngressAudioEncodingOptionsRequestChannels` and `IngressSourceRequestFps` are deprecated. Use `Int` values instead. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- The public initializers of some API models take new required arguments, for example `CallRecording` and `CallResponse`. [#1397](https://github.com/GetStream/stream-video-swift/pull/1397)
+- `IngressAudioEncodingOptionsRequest.channels` and `IngressSourceRequest.fps` are now `Int`, and the `IngressAudioEncodingOptionsRequestChannels` and `IngressSourceRequestFps` enums are deprecated. [#1397](https://github.com/GetStream/stream-video-swift/pull/1397)
+- API model properties are now `let` constants, and the models are `Sendable` without `@unchecked`. To change a value, create a new model. [#1390](https://github.com/GetStream/stream-video-swift/pull/1390)
+
+### 🐞 Fixed
+
+- Start the microphone when CallKit activates a call that was accepted while another call still owned audio. [#1394](https://github.com/GetStream/stream-video-swift/pull/1394)
 
 # [1.56.1](https://github.com/GetStream/stream-video-swift/releases/tag/1.56.1)
 _October 28, 2026_

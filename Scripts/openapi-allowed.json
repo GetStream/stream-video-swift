@@ -27,6 +27,7 @@
     "queryCalls",
     "rejectCall",
     "reportClientCallEvent",
+    "reportHLSStats",
     "requestPermission",
     "ringCall",
     "sendCallEvent",
@@ -115,7 +116,9 @@
   ],
   "codableModels": [
     "NoiseCancellationSettingsRequest",
-    "TargetResolution"
+    "SpeechSegmentConfig",
+    "TargetResolution",
+    "TranslationSettings"
   ],
   "decodableModels": [
     "AcceptCallResponse",
@@ -221,6 +224,7 @@
     "JoinCallResponse",
     "KickUserResponse",
     "KickedUserEvent",
+    "LifecycleSettingsResponse",
     "LimitsSettingsResponse",
     "ListRecordingsResponse",
     "ListTranscriptionsResponse",
@@ -230,10 +234,14 @@
     "OwnUserResponse",
     "PermissionRequestEvent",
     "PinResponse",
+    "PlaybackResponse",
+    "PushPreferencesResponse",
+    "PushScheduleResponse",
     "QueryCallParticipantsResponse",
     "QueryCallStatsResponse",
     "QueryCallsResponse",
     "QueryMembersResponse",
+    "QuietHoursRuleResponse",
     "RTMPIngress",
     "RTMPSettingsResponse",
     "RawRecordingResponse",
@@ -242,10 +250,12 @@
     "RecordSettingsResponse",
     "RejectCallResponse",
     "ReportClientEventResponse",
+    "ReportHLSStatsResponse",
     "RequestPermissionResponse",
     "RingCallResponse",
     "RingSettings",
     "SFUResponse",
+    "SRTIngress",
     "ScreensharingSettings",
     "SendEventResponse",
     "SendReactionResponse",
@@ -279,7 +289,8 @@
     "UserResponse",
     "UserUpdatedEvent",
     "VideoEvent",
-    "VideoSettings"
+    "VideoSettings",
+    "WHIPIngress"
   ],
   "encodableModels": [
     "AudioSettingsRequest",
@@ -297,6 +308,8 @@
     "GeofenceSettingsRequest",
     "GetOrCreateCallRequest",
     "GoLiveRequest",
+    "HLSPlaybackStats",
+    "HLSPlayerEvent",
     "HLSSettingsRequest",
     "IndividualRecordingSettingsRequest",
     "IngressAudioEncodingOptionsRequest",
@@ -307,6 +320,7 @@
     "JoinCallRequest",
     "KickUserRequest",
     "LayoutSettings",
+    "LifecycleSettingsRequest",
     "LimitsSettingsRequest",
     "MemberRequest",
     "MuteUsersRequest",
@@ -321,6 +335,7 @@
     "RecordSettingsRequest",
     "RejectCallRequest",
     "ReportClientEventRequest",
+    "ReportHLSStatsRequest",
     "RequestPermissionRequest",
     "RingCallRequest",
     "RingSettingsRequest",
@@ -348,139 +363,28 @@
     "VideoSettingsRequest"
   ],
   "removedProperties": {
-    "CallClosedCaption": [
-      "id",
-      "language",
-      "service",
-      "translated"
-    ],
-    "CallEndedEvent": [
-      "members",
-      "reason"
-    ],
-    "CallHLSBroadcastingStartedEvent": [
-      "call"
-    ],
-    "CallIngressResponse": [
-      "srt",
-      "whip"
-    ],
-    "CallRecording": [
-      "recordingType",
-      "sessionId"
-    ],
-    "CallRecordingFailedEvent": [
-      "egressId",
-      "recordingType"
-    ],
-    "CallRecordingReadyEvent": [
-      "egressId",
-      "recordingType"
-    ],
     "CallRequest": [
       "channelCid"
     ],
     "CallResponse": [
-      "channelCid",
-      "routingNumber",
-      "translating"
-    ],
-    "CallRingEvent": [
-      "ringId"
-    ],
-    "CallSessionParticipantLeftEvent": [
-      "reason"
-    ],
-    "CallSettingsRequest": [
-      "lifecycle"
-    ],
-    "CallSettingsResponse": [
-      "lifecycle"
+      "channelCid"
     ],
     "CallStatsReportReadyEvent": [
-      "counts",
-      "isTrimmed",
-      "participantsOverview"
-    ],
-    "CallTranscription": [
-      "sessionId"
-    ],
-    "CallTranscriptionFailedEvent": [
-      "egressId",
-      "error"
-    ],
-    "CallTranscriptionReadyEvent": [
-      "egressId"
-    ],
-    "CallTranscriptionStartedEvent": [
-      "egressId"
-    ],
-    "CallTranscriptionStoppedEvent": [
-      "egressId"
-    ],
-    "CallUserMutedEvent": [
-      "reason"
-    ],
-    "EgressHLSResponse": [
-      "status"
-    ],
-    "GoLiveRequest": [
-      "startCompositeRecording",
-      "startIndividualRecording",
-      "startRawRecording"
+      "counts"
     ],
     "HealthCheckEvent": [
       "custom"
     ],
-    "IndividualRecordingSettingsRequest": [
-      "outputTypes"
-    ],
-    "IndividualRecordingSettingsResponse": [
-      "outputTypes"
-    ],
-    "LimitsSettingsRequest": [
-      "maxParticipantsExcludeOwner",
-      "maxParticipantsExcludeRoles"
-    ],
-    "LimitsSettingsResponse": [
-      "maxParticipantsExcludeOwner",
-      "maxParticipantsExcludeRoles"
-    ],
     "OwnUserResponse": [
       "avgResponseTime",
-      "pushPreferences",
       "teamsRole"
     ],
-    "RawRecordingSettingsRequest": [
-      "audioOnly"
-    ],
-    "RawRecordingSettingsResponse": [
-      "audioOnly"
-    ],
-    "RingCallRequest": [
-      "custom"
-    ],
-    "RingCallResponse": [
-      "ringId"
+    "PushPreferencesResponse": [
+      "chatLevel",
+      "chatPreferences"
     ],
     "SortParamRequest": [
       "type"
-    ],
-    "StartClosedCaptionsRequest": [
-      "speechSegmentConfig"
-    ],
-    "StopLiveRequest": [
-      "continueCompositeRecording",
-      "continueIndividualRecording",
-      "continueRawRecording"
-    ],
-    "TranscriptionSettings": [
-      "speechSegmentConfig",
-      "translation"
-    ],
-    "TranscriptionSettingsRequest": [
-      "speechSegmentConfig",
-      "translation"
     ],
     "UserEventPayload": [
       "avgResponseTime",

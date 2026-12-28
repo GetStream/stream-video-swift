@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import Combine
 @testable import StreamVideo
 import XCTest
 
@@ -55,6 +56,36 @@ final class WebRTCCoordinatorStateMachine_MigratedStageTests: XCTestCase, @unche
         }
     }
 
+    func test_willTransitionAway_completingAuthentication_doesNotSetSFUAdapter() async throws {
+        let subject = try XCTUnwrap(subject)
+        let completed = expectation(description: "Coordinator join completed")
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter, JoinCallResponse), Error>
+                .success((mockCoordinatorStack.sfuStack.adapter, .dummy()))
+        )
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .waitForAuthentication,
+            with: Result<Void, Error>.success(())
+        )
+        await mockCoordinatorStack.clientEventReporter.setCompleteStageHandler { [weak subject] in
+            subject?.willTransitionAway()
+            completed.fulfill()
+        }
+        let transitions = CurrentValueSubject<WebRTCCoordinator.StateMachine.Stage?, Never>(nil)
+        subject.transition = { transitions.send($0) }
+
+        _ = subject.transition(from: .init(id: .migrating, context: subject.context))
+        await fulfillment(of: [completed], timeout: defaultTimeout)
+        await wait(for: 0.5)
+
+        XCTAssertNil(transitions.value)
+        let sfuAdapter = await mockCoordinatorStack.coordinator.stateAdapter.sfuAdapter
+        XCTAssertNil(sfuAdapter)
+    }
+
     func test_transition_withoutCoordinator_transitionsToDisconnected() async throws {
         try await assertTransition(
             from: .migrating,
@@ -83,7 +114,8 @@ final class WebRTCCoordinatorStateMachine_MigratedStageTests: XCTestCase, @unche
                 create: Bool,
                 ring: Bool,
                 notify: Bool,
-                options: CreateCallOptions?
+                options: CreateCallOptions?,
+                declaresPlaybackCapabilities: Bool
             ).self
             let input = try XCTUnwrap(
                 mockCoordinatorStack?.webRTCAuthenticator.recordedInputPayload(
@@ -99,6 +131,23 @@ final class WebRTCCoordinatorStateMachine_MigratedStageTests: XCTestCase, @unche
             XCTAssertFalse(input.notify)
             XCTAssertNil(input.options)
             XCTAssertTrue(target.context.flowError is ClientError)
+        }
+    }
+
+    func test_transition_authentication_doesNotDeclarePlaybackCapabilities() async throws {
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        subject.context.migratingFromSFU = String.unique
+
+        try await assertTransition(
+            from: .migrating,
+            expectedTarget: .disconnected,
+            subject: subject
+        ) { [mockCoordinatorStack] _ in
+            XCTAssertEqual(
+                mockCoordinatorStack?.webRTCAuthenticator.declaredPlaybackCapabilities,
+                [false]
+            )
         }
     }
 
@@ -120,7 +169,8 @@ final class WebRTCCoordinatorStateMachine_MigratedStageTests: XCTestCase, @unche
                 create: Bool,
                 ring: Bool,
                 notify: Bool,
-                options: CreateCallOptions?
+                options: CreateCallOptions?,
+                declaresPlaybackCapabilities: Bool
             ).self
             let input = try XCTUnwrap(
                 mockCoordinatorStack?.webRTCAuthenticator.recordedInputPayload(
@@ -129,6 +179,28 @@ final class WebRTCCoordinatorStateMachine_MigratedStageTests: XCTestCase, @unche
                 )?.first
             )
             XCTAssertEqual(input.migratingFromList, self.subject.context.migratingFromList)
+        }
+    }
+
+    func test_transition_authenticationReturnsNoSFUAdapter_transitionsToDisconnected() async throws {
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter?, JoinCallResponse), Error>
+                .success((nil, .dummyHLSGrant()))
+        )
+
+        try await assertTransition(
+            from: .migrating,
+            expectedTarget: .disconnected,
+            subject: subject
+        ) { [mockCoordinatorStack] target in
+            XCTAssertTrue(target.context.flowError is ClientError)
+            XCTAssertEqual(
+                mockCoordinatorStack?.webRTCAuthenticator.timesCalled(.waitForAuthentication),
+                0
+            )
         }
     }
 
@@ -327,11 +399,12 @@ final class WebRTCCoordinatorStateMachine_MigratedStageTests: XCTestCase, @unche
     ) async throws {
         let transitionExpectation =
             expectation(description: "Stage id:\(subject.id) is expected to transition to id:\(expectedTarget).")
+        let subjectID = subject.id
         subject.transition = { [validator] target in
             guard target.id == expectedTarget else {
                 transitionExpectation
                     .expectationDescription =
-                    "Stage id:\(subject.id) is expected to transition to id:\(expectedTarget) but landed on id:\(target.id)"
+                    "Stage id:\(subjectID) is expected to transition to id:\(expectedTarget) but landed on id:\(target.id)"
                 return
             }
             Task {

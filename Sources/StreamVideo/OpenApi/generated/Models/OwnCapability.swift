@@ -32,6 +32,7 @@ public final class OwnCapability: RawRepresentable, Decodable, CustomStringConve
     public static let screenshare = OwnCapability(rawValue: "screenshare")
     public static let sendAudio = OwnCapability(rawValue: "send-audio")
     public static let sendClosedCaptionsCall = OwnCapability(rawValue: "send-closed-captions-call")
+    public static let sendData = OwnCapability(rawValue: "send-data")
     public static let sendVideo = OwnCapability(rawValue: "send-video")
     public static let startBroadcastCall = OwnCapability(rawValue: "start-broadcast-call")
     public static let startClosedCaptionsCall = OwnCapability(rawValue: "start-closed-captions-call")

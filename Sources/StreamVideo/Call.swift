@@ -163,6 +163,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ///  - notify: whether the participants should be notified about the call.
     ///  - callSettings: optional call settings.
     ///  - policy: controls when the join request is considered complete.
+    ///  - enableHLSPlayback: Whether the viewer opts in to HLS playback. When
+    ///    `true`, the first join tells the backend that the client can play
+    ///    HLS, and the backend may send the viewer to HLS instead of WebRTC.
+    ///    A rejoin or a migration never opts in again. The default is `false`.
     ///  - joinInterceptor: An optional interceptor that can delay or abort the
     ///    final joined transition after the join response has been received and
     ///    applied to local state.
@@ -177,6 +181,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         notify: Bool = false,
         callSettings: CallSettings? = nil,
         policy: WebRTCJoinPolicy = .default,
+        enableHLSPlayback: Bool = false,
         joinInterceptor: CallJoinIntercepting? = nil
     ) async throws -> JoinCallResponse {
         if ring {
@@ -251,6 +256,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
                                 source: joinSource,
                                 deliverySubject: deliverySubject,
                                 policy: policy,
+                                enableHLSPlayback: enableHLSPlayback,
                                 joinInterceptor: joinInterceptor
                             )
                         )
@@ -622,7 +628,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
 
     /// Updates the track size for the provided participant.
     /// - Parameters:
-    ///  - trackSize: the size of the track.
+    ///  - trackSize: the size of the track in points. The SDK converts it
+    ///    to pixels before it requests the video from the SFU.
     ///  - participant: the call participant.
     public func updateTrackSize(_ trackSize: CGSize, for participant: CallParticipant) async {
         await callController.updateTrackSize(trackSize, for: participant)
@@ -787,9 +794,13 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         case callkitAnswerFailed = "CXAnswerCallAction.failed"
         case callkitJoinTimeout = "callkit.join.timeout"
         case blockedUser = "call.blocked_user"
+        case callEnded = "call.ended"
+        case liveEnded = "call.live_ended"
         case error
         case disconnected
         case rejoinAttemptLimitExceeded = "rejoin_attempt_limit_exceeded"
+        case appTerminated = "app_terminated"
+        case repeatedNegotiationFailures = "repeated_negotiation_failures"
     }
 
     /// Starts noise cancellation asynchronously.
@@ -1605,6 +1616,29 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         callController.setDisconnectionTimeout(timeout)
     }
 
+    /// Sets how many consecutive publisher negotiations the SFU may reject
+    /// before the SDK leaves the call.
+    ///
+    /// The SDK requests a rejoin after each rejection below the limit. At the
+    /// limit, it leaves the call with the reason
+    /// `repeated_negotiation_failures`. An accepted negotiation resets the
+    /// streak. A rejection that finishes during join applies once the call
+    /// reaches `joined`. Clean-up resets the failure count, but the limit
+    /// you set stays on this `Call` instance.
+    ///
+    /// A high value may never be reached. The SDK also limits rejoins in a
+    /// short time window. If rejections reach that limit first, the call ends
+    /// with the reason `rejoin_attempt_limit_exceeded`.
+    ///
+    /// - Note: Unlike the JS SDK, `camera.enable()`, `microphone.enable()` and
+    ///   `startScreensharing()` do not throw for a rejection.
+    ///
+    /// - Parameter count: The maximum number of consecutive rejections.
+    ///   Defaults to `3`. Values below `1` are clamped to `1`.
+    public func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        callController.setMaxConsecutiveNegotiationFailures(count)
+    }
+
     /// Updates video publishing options with the preferred video codec and max bitrate for video
     /// streaming.
     ///
@@ -1650,7 +1684,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
 
         // We update the closedCaptions & transcription language to the provided
         // one.
-        await state.settings?.transcription.language = .init(rawValue: request.language ?? "")
+        await state.update(
+            transcriptionLanguage: .init(rawValue: request.language ?? "")
+        )
 
         return response
     }
@@ -1730,6 +1766,17 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// - Parameter policy: Policy to remove
     public func removeProximityPolicy(_ policy: any ProximityPolicy) {
         proximity.remove(policy)
+    }
+
+    // MARK: - HLS playback
+
+    /// The player of the call while it plays HLS.
+    ///
+    /// Use it when ``CallState/playbackType`` is ``PlaybackType/hls(_:)``.
+    ///
+    /// - Returns: The player, or `nil` while the call does not play HLS.
+    public func hlsPlayer() async -> HLSPlayer? {
+        await callController.hlsPlayer()
     }
 
     // MARK: - Client Capabilities

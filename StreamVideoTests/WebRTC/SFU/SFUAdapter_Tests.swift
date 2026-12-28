@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import Combine
 import StreamCore
 @testable import StreamVideo
 import XCTest
@@ -402,6 +403,53 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func test_setPublisher_responseHasError_throwsSFUResponseError() async throws {
+        mockWebSocket.simulate(state: connectedState)
+        var response = Stream_Video_Sfu_Signal_SetPublisherResponse()
+        response.error.code = .requestValidationFailed
+        response.error.message = "rejected"
+        mockService.stub(for: .setPublisher, with: response)
+
+        do {
+            _ = try await subject.setPublisher(sessionDescription: .unique, tracks: [], for: .unique)
+            XCTFail("Expected setPublisher to throw.")
+        } catch {
+            XCTAssertTrue(error is Stream_Video_Sfu_Models_Error)
+            XCTAssertTrue(error.isSFUResponseError)
+        }
+    }
+
+    func test_setPublisher_serviceThrowsSFUResponseError_doesNotRetry() async throws {
+        let calls = try await setPublisherCalls(
+            failingWith: NSError(domain: "stream", code: 1, userInfo: ["message": "rejected"])
+        )
+
+        XCTAssertEqual(calls, 1)
+    }
+
+    func test_setPublisher_serviceThrowsTransportOrMessagelessStreamError_retries() async throws {
+        for error in [ClientError("transport") as Error, NSError(domain: "stream", code: 123)] {
+            let calls = try await setPublisherCalls(failingWith: error)
+
+            XCTAssertEqual(calls, 2, "\(error)")
+        }
+    }
+
+    private func setPublisherCalls(failingWith error: Error) async throws -> Int {
+        mockWebSocket.simulate(state: connectedState)
+        let calls = Atomic(wrappedValue: 0)
+        let operation: @Sendable (Stream_Video_Sfu_Signal_SetPublisherRequest)
+            async throws -> Stream_Video_Sfu_Signal_SetPublisherResponse = { _ in
+                calls.mutate { $0 += 1 }
+                if calls.wrappedValue == 1 { throw error }
+                return Stream_Video_Sfu_Signal_SetPublisherResponse()
+            }
+        mockService.stub(for: .setPublisher, with: operation)
+
+        _ = try? await subject.setPublisher(sessionDescription: .unique, tracks: [], for: .unique)
+        return calls.wrappedValue
+    }
+
     // MARK: - updateSubscriptions
 
     func test_updateSubscriptions_serviceWasCalledWithCorrectRequest() async throws {
@@ -417,6 +465,45 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
         // Then
         let request = try XCTUnwrap(mockService.updateSubscriptionsWasCalledWithRequest)
         XCTAssertEqual(request.sessionID, sessionID)
+    }
+
+    func test_updateSubscriptions_whenDisconnected_doesNotCallService() async {
+        do {
+            try await subject.updateSubscriptions(tracks: [], for: .unique)
+            XCTFail("Expected updateSubscriptions to throw.")
+        } catch {
+            XCTAssertNil(mockService.updateSubscriptionsWasCalledWithRequest)
+        }
+    }
+
+    func test_updateSubscriptions_whenSocketDisconnectsDuringRetries_stopsRetrying() async {
+        mockWebSocket.simulate(state: connectedState)
+        mockService.stub(
+            for: .updateSubscriptions,
+            with: { @Sendable [mockWebSocket, mockService] _ async throws
+                -> Stream_Video_Sfu_Signal_UpdateSubscriptionsResponse in
+                let callCount = mockService?
+                    .stubbedFunctionInput[.updateSubscriptions]?.count ?? 0
+                guard callCount > 1 else {
+                    mockWebSocket?.simulate(
+                        state: .disconnected(source: .systemInitiated)
+                    )
+                    throw ClientError("Failed.")
+                }
+                return .init()
+            } as @Sendable (Stream_Video_Sfu_Signal_UpdateSubscriptionsRequest)
+                async throws -> Stream_Video_Sfu_Signal_UpdateSubscriptionsResponse
+        )
+
+        do {
+            try await subject.updateSubscriptions(tracks: [], for: .unique)
+            XCTFail("Expected updateSubscriptions to throw.")
+        } catch {
+            XCTAssertEqual(
+                mockService.stubbedFunctionInput[.updateSubscriptions]?.count,
+                1
+            )
+        }
     }
 
     func test_updateSubscriptions_eventWasPublished() async throws {
@@ -697,6 +784,26 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_connectionState_subscribedConcurrently_everySubscriberReceivesLaterChange() {
+        let count = 4
+        for _ in 0..<1000 {
+            let webSocket = MockSFUWebSocket()
+            let adapter = SFUAdapter(signalService: mockService, webSocket: webSocket)
+            let recorders = (0..<count).map { _ in StateRecorder() }
+
+            DispatchQueue.concurrentPerform(iterations: count) {
+                recorders[$0].observe(adapter.connectionStatePublisher)
+            }
+            webSocket.simulate(state: .connecting)
+
+            XCTAssertEqual(
+                recorders.map(\.latest),
+                Array(repeating: .connecting, count: count)
+            )
+            recorders.forEach { $0.cancel() }
+        }
+    }
+
     // MARK: - Private Helpers
 
     private func assertEventWasPublished<Event: SFUAdapterEvent & Equatable>(
@@ -719,4 +826,21 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
 
         await safeFulfillment(of: [expectation], file: file, line: line)
     }
+}
+
+private final class StateRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _latest: WebSocketConnectionState?
+    private var cancellable: AnyCancellable?
+
+    var latest: WebSocketConnectionState? { lock.withLock { _latest } }
+
+    func observe(_ publisher: AnyPublisher<WebSocketConnectionState, Never>) {
+        let subscription = publisher.sink { [self] state in
+            lock.withLock { _latest = state }
+        }
+        lock.withLock { cancellable = subscription }
+    }
+
+    func cancel() { lock.withLock { cancellable = nil } }
 }

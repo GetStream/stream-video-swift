@@ -52,7 +52,17 @@ The formatting lane can edit files. Inspect its implementation and resulting dif
 For focused execution, use `xcodebuild` with `-only-testing:Target/TestCase`.
 Select the project, scheme, test plan, and destination from current metadata.
 Preserve the command's exit status when filtering its output.
+The console log can omit XCTest assertion messages. Read them from the result bundle
+with `xcrun xcresulttool get test-results tests --path <bundle>.xcresult`.
 Fastlane can skip suites or retry failures. Check actual test execution.
+After a runner error, a passing failed-only retry proves only the methods executed on the retry.
+Check the original result for the requested methods before reporting suite coverage.
+
+The DemoApp prints SDK logs to the console only when `STREAM_VIDEO_TERMINAL_LOGS=1`.
+Otherwise the console shows only WebRTC logs.
+On a device, launch it with `xcrun devicectl device process launch --console`
+and `--environment-variables '{"STREAM_VIDEO_TERMINAL_LOGS":"1"}'`.
+Collecting the device log archive with `log collect` needs root.
 
 ## Documentation tests
 
@@ -77,17 +87,29 @@ Resolve failures or cancellations before repeating the full check.
 Report the command, iteration counts, failures, and process mode. Mark unavailable repetition as unverified.
 Passing repetitions provide evidence only for the tested conditions.
 
+A test outside the change can fail once and then pass when run alone.
+Record its name, the command, and the conditions. Do not investigate it further.
+This replaces the base comparison in step 5 for that test.
+One failure cannot show a difference from the base.
+Do not add stress runs, load, or ordering experiments without user approval.
+
 ## Test design
 
 - Add tests for Swift behavior through public or internal APIs.
   Do not expose private methods for tests.
-- Use `Type_Tests.swift` and `test_scenario_action_result_()` names.
+- Use `Type_Tests.swift` and `test_scenario_action_result()` names.
+  Do not add an underscore before `()`.
+- Unwrap an implicitly unwrapped `subject` before you read a property named
+  `publisher`. Otherwise Swift picks Combine's `Optional.publisher`, which emits
+  once on subscribe.
 - Centralize setup reused across test functions or test cases in existing fixtures
   or small named helpers. Keep scenario-specific inputs and assertions visible.
   Keep test bodies short and readable. Split unrelated scenarios into separate tests.
   Avoid large helpers with flags that hide the behavior under test.
 - Use a distinct observable effect to prove timer cancellation.
   Duplicate state assignments can hide a timer that still fires.
+- Mark each override of an AVFoundation member in a test double `nonisolated`.
+  Without it, the test target fails to compile with main-actor isolation errors.
 - Change snapshot references only for an intended visual change.
   Inspect visual differences before accepting new references.
   Run snapshot tests on the simulator model and Xcode version CI uses.

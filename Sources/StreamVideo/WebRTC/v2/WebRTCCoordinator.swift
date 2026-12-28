@@ -21,6 +21,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
     ///     capacity-related errors during the same join flow.
     ///   - notify: Whether users should receive notification side effects.
     ///   - options: Additional call creation options.
+    ///   - declaresPlaybackCapabilities: Whether the join request tells the
+    ///     backend that the client can play HLS. Only a first join declares it.
     /// - Returns: A `JoinCallResponse` wrapped in an async throw.
     typealias AuthenticationHandler = (
         Bool,
@@ -28,7 +30,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
         String?,
         [String]?,
         Bool,
-        CreateCallOptions?
+        CreateCallOptions?,
+        Bool
     ) async throws -> JoinCallResponse
 
     private static let recordingUserId = "recording-egress"
@@ -51,7 +54,10 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// passed to `WebRTCStateAdapter` during initialization.
     let stateMachine: StateMachine
 
+    @Injected(\.applicationTerminationAdapter) private var applicationTerminationAdapter
+
     private let disposableBag = DisposableBag()
+    private let negotiationFailureHandler: PublisherNegotiationFailureHandler
 
     /// Initializes the `WebRTCCoordinator` with user details, video settings,
     /// and connection handlers.
@@ -101,10 +107,17 @@ final class WebRTCCoordinator: @unchecked Sendable {
         self.stateMachine = stateMachine
         self.clientEventReporter = clientEventReporter
         self.callAuthentication = callAuthentication
+        negotiationFailureHandler = .init(
+            stateMachine: stateMachine,
+            publisherNegotiationPublisher: stateAdapter
+                .publisherNegotiationPublisher
+        )
 
         // Initialize the state machine.
         stateMachine.transition(.idle(.init(coordinator: self)))
         stateMachine.currentStage.context.authenticator = webRTCAuthenticator
+
+        observeApplicationWillTerminate()
 
         #if OBSERVE_RECONNECTION_NOTIFICATIONS
         observeForceReconnectionRequests()
@@ -124,6 +137,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     ///   - ringJoinSource: Acceptance source for the caller's outgoing ring.
     ///   - joinResponseHandler: A subject that receives the join completion
     ///     result once the flow finishes.
+    ///   - enableHLSPlayback: Whether the first join opts in to HLS playback.
     ///   - coordinatorJoinAttemptCount: Zero-based retry index of the
     ///     coordinator join attempt.
     func connect(
@@ -136,6 +150,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
         ringJoinSource: ClientEventJoinSource? = nil,
         joinResponseHandler: PassthroughSubject<JoinCallResponse, Error>,
         policy: WebRTCJoinPolicy = .default,
+        enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws {
         // We update the initial CallSettings so that we have a reference
@@ -155,7 +170,8 @@ final class WebRTCCoordinator: @unchecked Sendable {
                 create: create,
                 options: options,
                 ring: ring,
-                notify: notify
+                notify: notify,
+                enableHLSPlayback: enableHLSPlayback
             )
         )
     }
@@ -163,6 +179,7 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// Cleans up the state adapter resources after a call ends.
     func cleanUp() async {
         await stateAdapter.cleanUp()
+        resetNegotiationFailures()
     }
 
     /// Leaves the call and transitions the state machine to the `leaving` stage.
@@ -468,6 +485,22 @@ final class WebRTCCoordinator: @unchecked Sendable {
         log.debug("Disconnection timeout was set to \(timeout).")
     }
 
+    /// How many consecutive publisher negotiations the SFU may reject before
+    /// the call is left. The value is always at least `1`.
+    var maxConsecutiveNegotiationFailures: Int {
+        negotiationFailureHandler.maxConsecutiveFailures
+    }
+
+    /// Sets the limit. The default is `3`. Values below `1` are clamped to `1`.
+    func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        negotiationFailureHandler.setMaxConsecutiveFailures(count)
+    }
+
+    /// Clears the failure state. The configured limit stays set.
+    func resetNegotiationFailures() {
+        negotiationFailureHandler.reset()
+    }
+
     // MARK: - Codec preference
 
     /// Updates video publishing options asynchronously.
@@ -544,6 +577,28 @@ final class WebRTCCoordinator: @unchecked Sendable {
     /// - Returns: The newly created state machine.
     private func makeStateMachine() async -> WebRTCCoordinator.StateMachine {
         .init(.init(coordinator: self))
+    }
+
+    private func observeApplicationWillTerminate() {
+        applicationTerminationAdapter
+            .publisher
+            .sink { [weak self] in self?.didReceiveApplicationWillTerminate($0) }
+            .store(in: disposableBag)
+    }
+
+    /// Leaves the call through the leaving stage, and asks the adapter to
+    /// wait until the stage is no longer `leaving`.
+    private func didReceiveApplicationWillTerminate(
+        _ addWork: (@escaping ApplicationTerminationAdapter.Work) -> Void
+    ) {
+        leave(reason: Call.LeaveReason.appTerminated.rawValue)
+        addWork { [weak self] in
+            _ = try await self?
+                .stateMachine
+                .publisher
+                .filter { $0.id != .leaving }
+                .nextValue()
+        }
     }
 
     #if OBSERVE_RECONNECTION_NOTIFICATIONS

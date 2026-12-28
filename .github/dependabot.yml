@@ -1,0 +1,33 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 4
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Version updates are off for Ruby gems: only security updates are proposed.
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 4
+    ignore:
+      # Pinned exactly on purpose in Package.swift.
+      - dependency-name: "*stream-video-swift-webrtc"
+      # Package.swift and the Xcode project cap it differently on purpose.
+      - dependency-name: "*swift-protobuf"

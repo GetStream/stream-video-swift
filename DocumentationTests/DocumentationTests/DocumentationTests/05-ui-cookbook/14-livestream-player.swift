@@ -20,4 +20,8 @@ private func content() {
             Text("Join stream")
         }
     }
+
+    viewContainer {
+        LivestreamPlayer(type: "livestream", id: "some_id", enableHLSPlayback: true)
+    }
 }

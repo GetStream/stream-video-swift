@@ -50,6 +50,16 @@ final class StoreTask_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.state.counter, 0)
     }
 
+    func test_result_awaitedWhileTaskRuns_neverHangs() async throws {
+        for _ in 0..<5000 {
+            let task = subject.dispatch([TaskTestAction]())
+
+            try await Task(timeoutInSeconds: 1) {
+                try await task.result()
+            }.value
+        }
+    }
+
     // MARK: - Fire-and-forget
 
     func test_fireAndForget_withoutAwait_stillProcessesAction() async {

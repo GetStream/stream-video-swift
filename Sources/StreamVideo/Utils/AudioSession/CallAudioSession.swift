@@ -72,6 +72,8 @@ final class CallAudioSession: @unchecked Sendable {
     /// Play-and-record uses `.default` instead of VoiceChat while this is a
     /// music profile, so Apple Voice Processing can actually be disabled.
     private var audioBitrateProfile: AudioBitrateProfile = .voiceStandard
+    /// True after this session has applied its configuration once.
+    private(set) var didPerformActivation = false
 
     init(policy: AudioSessionPolicy = DefaultAudioSessionPolicy()) {
         self.policy = policy
@@ -81,19 +83,34 @@ final class CallAudioSession: @unchecked Sendable {
         ///   CallKit because it will not activate the audio session unless the
         ///   category and mode are already aligned with call audio.
         /// - Important: We only apply this bootstrap configuration when the
-        ///   shared audio store is currently unowned.
-        audioStore.dispatch(
-            .conditioned(
-                .activeSessionIdentifier(""),
-                action: .avAudioSession(
-                    .setCategoryAndModeAndCategoryOptions(
-                        .playAndRecord,
-                        mode: .voiceChat,
-                        categoryOptions: [.allowBluetoothHFP, .allowBluetoothA2DP]
-                    )
-                )
+        ///   shared audio store is unowned and has no audio device module.
+        ///   A call sets both together, so the module check is a safeguard:
+        ///   a running call's configuration must never be overridden.
+        ///   A call object that exists while an HLS session plays, for
+        ///   example a ringing call, must not change the HLS audio. See
+        ///   ``prepareToTakeOver()``.
+        audioStore.dispatch(bootstrap(owner: .activeSessionIdentifier("")))
+    }
+
+    /// Applies the call configuration when an HLS session owns the store.
+    ///
+    /// Call it right before this session takes the store, while the call
+    /// joins. CallKit activates the audio session with the category it finds,
+    /// and the HLS playback leaves the category on `playback`. The HLS
+    /// session cannot restore the call configuration, because the call takes
+    /// the store before the HLS session leaves. A session that has an audio
+    /// device module is a running call and keeps its configuration.
+    func prepareToTakeOver() async {
+        do {
+            try await audioStore
+                .dispatch(bootstrap(owner: .activeSessionIsHLS))
+                .result()
+        } catch {
+            log.error(
+                "Failed to prepare the audio session for the call: \(error).",
+                subsystems: .audioSession
             )
-        )
+        }
     }
 
     func activate(
@@ -103,6 +120,12 @@ final class CallAudioSession: @unchecked Sendable {
         statsAdapter: WebRTCStatsAdapting?,
         shouldSetActive: Bool
     ) {
+        // Rejoin configures this session again without a new CallKit
+        // activation. Apply now. A session that has not activated yet waits.
+        let resumeActiveSession = didPerformActivation
+            && audioStore.state.isActive
+            && audioStore.state.activeSessionIdentifier == identifier
+
         disposableBag.removeAll()
 
         processingPipeline
@@ -114,7 +137,7 @@ final class CallAudioSession: @unchecked Sendable {
         self.delegate = delegate
         self.statsAdapter = statsAdapter
 
-        guard shouldSetActive else {
+        guard shouldSetActive || resumeActiveSession else {
             scheduleDeferredActivation(
                 callSettingsPublisher: callSettingsPublisher,
                 ownCapabilitiesPublisher: ownCapabilitiesPublisher
@@ -126,9 +149,14 @@ final class CallAudioSession: @unchecked Sendable {
             callSettingsPublisher: callSettingsPublisher,
             ownCapabilitiesPublisher: ownCapabilitiesPublisher
         )
+
+        if shouldSetActive {
+            configureForeignDeactivationObservation()
+        }
     }
 
     func deactivate() async {
+        didPerformActivation = false
         let statsAdapter = statsAdapter
         self.statsAdapter = nil
         guard delegate != nil else {
@@ -163,7 +191,7 @@ final class CallAudioSession: @unchecked Sendable {
     ) {
         self.policy = policy
 
-        guard delegate != nil else {
+        guard didPerformActivation else {
             return
         }
 
@@ -228,6 +256,26 @@ final class CallAudioSession: @unchecked Sendable {
 
     // MARK: - Private Helpers
 
+    /// The call configuration, applied while the store has no audio device
+    /// module and `owner` holds it.
+    private func bootstrap(
+        owner: RTCAudioStore.Namespace.Action.Condition
+    ) -> RTCAudioStore.StoreAction {
+        .conditioned(
+            .audioDeviceModuleIsNil,
+            action: .conditioned(
+                owner,
+                action: .avAudioSession(
+                    .setCategoryAndModeAndCategoryOptions(
+                        .playAndRecord,
+                        mode: .voiceChat,
+                        categoryOptions: [.allowBluetoothHFP, .allowBluetoothA2DP]
+                    )
+                )
+            )
+        )
+    }
+
     private func applyAudioBitrateProfile(
         _ profile: AudioBitrateProfile,
         callSettings: CallSettings,
@@ -275,17 +323,22 @@ final class CallAudioSession: @unchecked Sendable {
         ownCapabilitiesPublisher: AnyPublisher<Set<OwnCapability>, Never>
     ) {
         disposableBag.remove(DisposableKey.deferredActivation.rawValue)
-        audioStore
-            .publisher(\.isActive)
-            /// Make the current value part of the sequence so a stale
-            /// `isActive == true` left behind by a previous call we are
-            /// taking over from still wakes us up. By the time this
-            /// subscription is installed we have already claimed ownership
-            /// of the shared audio store, so a current `true` means we
-            /// inherited an already-active session and should proceed.
-            .prepend(audioStore.state.isActive)
-            .removeDuplicates()
-            .first(where: { $0 })
+        let ready: AnyPublisher<Void, Never>
+        if audioStore.state.isActive {
+            let activationCount = audioStore.state.callKitActivationCount
+            ready = audioStore
+                .publisher(\.callKitActivationCount)
+                .first(where: { $0 != activationCount })
+                .map { _ in () }
+                .eraseToAnyPublisher()
+        } else {
+            ready = audioStore
+                .publisher(\.isActive)
+                .first(where: { $0 })
+                .map { _ in () }
+                .eraseToAnyPublisher()
+        }
+        ready
             .receive(on: processingQueue)
             .sink { [weak self] _ in
                 self?.performActivation(
@@ -300,6 +353,7 @@ final class CallAudioSession: @unchecked Sendable {
         callSettingsPublisher: AnyPublisher<CallSettings, Never>,
         ownCapabilitiesPublisher: AnyPublisher<Set<OwnCapability>, Never>
     ) {
+        didPerformActivation = true
         disposableBag.remove(DisposableKey.deferredActivation.rawValue)
 
         // Expose the policy's stereo preference so the audio device module can
@@ -318,6 +372,7 @@ final class CallAudioSession: @unchecked Sendable {
         configureCurrentRouteObservation()
         configureCallOptionsObservation()
         configureMutedSpeechDetectionObservation()
+        observeCallKitActivation()
 
         statsAdapter?.trace(.init(audioSession: traceRepresentation))
     }
@@ -398,6 +453,11 @@ final class CallAudioSession: @unchecked Sendable {
             return
         }
 
+        if audioStore.state.activeSessionIdentifier == identifier,
+           let otherAudioDucking = lastAppliedConfiguration?.otherAudioDucking {
+            audioDeviceModule.setOtherAudioDucking(otherAudioDucking)
+        }
+
         audioDeviceModule
             .publisher
             .receive(on: processingQueue)
@@ -421,6 +481,39 @@ final class CallAudioSession: @unchecked Sendable {
         }
     }
 
+    /// Applies the last speaker override again after a later CallKit
+    /// activation, because CallKit can change the route. Only
+    /// play-and-record uses a route-only override.
+    private func observeCallKitActivation() {
+        audioStore
+            .publisher(\.callKitActivationCount)
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: processingQueue)
+            .sink { [weak self] _ in self?.didActivateCallKitAudioSession() }
+            .store(in: disposableBag)
+    }
+
+    private func didActivateCallKitAudioSession() {
+        guard
+            let lastAppliedConfiguration,
+            lastAppliedConfiguration.category == .playAndRecord
+        else {
+            return
+        }
+
+        audioStore.dispatch(
+            .conditioned(
+                .activeSessionIdentifier(identifier),
+                action: .avAudioSession(
+                    .setOverrideOutputAudioPort(
+                        lastAppliedConfiguration.overrideOutputAudioPort ?? .none
+                    )
+                )
+            )
+        )
+    }
+
     private func reevaluateMutedSpeechDetection() {
         guard let lastCallSettings, let lastOwnCapabilities else {
             setSpeakingWhileMuted(false)
@@ -434,6 +527,56 @@ final class CallAudioSession: @unchecked Sendable {
                 currentRoute: audioStore.state.currentRoute
             )
         )
+    }
+
+    /// Restores the activation this session made when the system deactivates
+    /// the audio session later.
+    ///
+    /// A session that activates the audio session itself can take the store
+    /// while an earlier CallKit call is still active. When that call ends,
+    /// CallKit deactivates the session and no CallKit activation follows.
+    /// CallKit-managed sessions are not observed. CallKit activates them again.
+    private func configureForeignDeactivationObservation() {
+        audioStore
+            .publisher(\.isActive)
+            .removeDuplicates()
+            .dropFirst()
+            .filter { !$0 }
+            .sinkTask(queue: processingQueue) { [weak self] _ in
+                await self?.restoreActivation()
+            }
+            .store(in: disposableBag)
+    }
+
+    private func restoreActivation() async {
+        guard
+            audioStore.state.activeSessionIdentifier == identifier,
+            let lastAppliedConfiguration,
+            lastAppliedConfiguration.isActive,
+            let lastCallSettings,
+            let lastOwnCapabilities
+        else {
+            return
+        }
+
+        do {
+            try await applyConfiguration(
+                lastAppliedConfiguration,
+                callSettings: lastCallSettings,
+                ownCapabilities: lastOwnCapabilities
+            ).result()
+            // Another session can take the store while the restore runs.
+            guard audioStore.state.activeSessionIdentifier == identifier else {
+                return
+            }
+            // CallKit made the engine unavailable. Open it after activation.
+            try audioStore.state.audioDeviceModule?.setEngineAvailability(true)
+        } catch {
+            log.error(
+                "Failed to restore the audio session: \(error).",
+                subsystems: .audioSession
+            )
+        }
     }
 
     /// Reapplies the last known category options when the system clears them,
@@ -637,12 +780,26 @@ final class CallAudioSession: @unchecked Sendable {
         lastAppliedConfiguration = configuration
         lastCallSettings = callSettings
         lastOwnCapabilities = ownCapabilities
+        applyOtherAudioDucking(configuration.otherAudioDucking)
 
         if !mutedSpeechDetectionEnabled {
             setSpeakingWhileMuted(false)
         }
 
         return task
+    }
+
+    /// Pushes the policy's ducking onto the current audio device module.
+    ///
+    /// Another session can own the shared module. This session applies
+    /// ducking only while it owns the store.
+    private func applyOtherAudioDucking(
+        _ configuration: OtherAudioDuckingConfiguration
+    ) {
+        guard audioStore.state.activeSessionIdentifier == identifier else {
+            return
+        }
+        audioStore.state.audioDeviceModule?.setOtherAudioDucking(configuration)
     }
 
     private func shouldEnableMutedSpeechDetection(

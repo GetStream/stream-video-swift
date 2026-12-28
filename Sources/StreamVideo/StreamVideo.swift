@@ -55,7 +55,9 @@ public class StreamVideo: ObservableObject, @unchecked Sendable {
                 )
             }
 
-            if ringingCall != nil {
+            // Replacing a call sets `activeCall` to nil first. Keep the
+            // incoming ringing call until the new active call is set.
+            if activeCall != nil, ringingCall != nil {
                 Task(disposableBag: disposableBag) { @MainActor [weak self] in
                     self?.ringingCall = nil
                 }
@@ -209,6 +211,9 @@ public class StreamVideo: ObservableObject, @unchecked Sendable {
         // Update the streamVideo instance on the noiseCancellationFilter
         // to allow it to observe the activeCall state.
         videoConfig.noiseCancellationFilter?.streamVideo = self
+
+        // Start the screen adapter early so its scale is ready before a join.
+        _ = screenProperties
 
         // Clear up the call cache to avoid stale call objects.
         callCache.removeAll()

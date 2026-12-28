@@ -35,7 +35,7 @@ permissions:
 
 env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1 # Disable cleanup for homebrew, we don't need it on CI
-  IOS_SIMULATOR_DEVICE: "iPhone 17 Pro (26.2)"
+  IOS_SIMULATOR_DEVICE: "iPhone 17 Pro (26.5)"
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   GITHUB_PR_NUM: ${{ github.event.pull_request.number }}
   VERBOSE: ${{ github.event.inputs.verbose == 'true' && '--verbose' || '' }}
@@ -43,49 +43,53 @@ env:
 jobs:
   guard:
     name: Guard
-    runs-on: ubuntu-latest
+    runs-on: { group: github-public-amd64 }
+    permissions:
+      actions: write # to cancel skip-ci runs
+      contents: read
+      pull-requests: read
+    outputs:
+      checks: ${{ steps.guard.outputs.checks }}
     steps:
-      - uses: actions/checkout@v4.1.1
-      - uses: ./.github/actions/ci-guard
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: guard
+        uses: ./.github/actions/ci-guard
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
   test-llc-debug:
     name: Test LLC (Debug)
-    runs-on: macos-15
+    runs-on: { group: scaleway-macos }
     needs: guard
-    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' }}
+    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' && fromJSON(needs.guard.outputs.checks).llc }}
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - uses: ./.github/actions/bootstrap
       env:
         INSTALL_YEETD: true
-        INSTALL_SONAR: true
     - name: Run LLC Tests (Debug)
       run: bundle exec fastlane test device:"${{ env.IOS_SIMULATOR_DEVICE }}" ${{ env.VERBOSE }}
       timeout-minutes: 40
-    - name: Run Sonar analysis
-      run: bundle exec fastlane sonar_upload
-      env:
-        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-    - uses: 8398a7/action-slack@v3
-      with:
-        status: ${{ job.status }}
-        text: "You shall not pass!"
-        job_name: "Test LLC (Debug)"
-        fields: repo,commit,author,workflow
-      env:
-        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    - uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
       if: ${{ github.event_name == 'push' && failure() }}
+      with:
+        webhook: ${{ secrets.SLACK_WEBHOOK_IOS_BOTS }}
+        webhook-type: incoming-webhook
+        payload: |
+          text: ${{ toJSON('You shall not pass!') }}
+          attachments:
+            - color: danger
+              title: ${{ toJSON(format('{0}: {1} ({2})', github.workflow, 'Test LLC (Debug)', job.status)) }}
+              text: ${{ toJSON(format('Repository: {0} | Commit: {1} | Actor: {2}', github.repository, github.sha, github.actor)) }}
+              footer: ${{ toJSON(format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id)) }}
     - name: Parse xcresult
       if: failure()
       run: |
         brew install chargepoint/xcparse/xcparse
         xcparse logs fastlane/test_output/StreamVideo.xcresult fastlane/test_output/logs/
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: Test Data LLC
@@ -93,36 +97,72 @@ jobs:
           fastlane/test_output/logs/*/Diagnostics/**/*.txt
           fastlane/test_output/logs/*/Diagnostics/simctl_diagnostics/DiagnosticReports/*
     - name: Upload Test Coverage
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-coverage-${{ github.event.pull_request.number }}
         path: reports/sonarqube-generic-coverage.xml
 
+  # Disabled until IOS-2326 replaces Sonar: SonarCloud can no longer read our PRs.
+  sonar:
+    name: Sonar Analysis
+    runs-on: { group: github-public-amd64 }
+    needs: test-llc-debug
+    continue-on-error: true
+    if: false
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/ruby-cache
+    - run: ./Scripts/bootstrap.sh
+      env:
+        INSTALL_SONAR: true
+        SKIP_SWIFT_BOOTSTRAP: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: test-coverage-${{ github.event.pull_request.number }}
+        path: reports
+    - name: Run Sonar analysis
+      run: bundle exec fastlane sonar_upload
+      env:
+        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_IOS_BOTS }}
+        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
   test-swiftui-debug:
     name: Test SwiftUI (Debug)
-    runs-on: macos-15
+    runs-on: { group: scaleway-macos }
     needs: guard
-    if: ${{ github.event.inputs.record_snapshots_uikit != 'true' || github.event.inputs.record_snapshots_swiftui == 'true' }}
+    if: ${{ (github.event.inputs.record_snapshots_uikit != 'true' || github.event.inputs.record_snapshots_swiftui == 'true') && fromJSON(needs.guard.outputs.checks).swiftui }}
     permissions:
       contents: write # to push the snapshots branch
       pull-requests: write
-    env:
-      GITHUB_TOKEN: ${{ secrets.CI_BOT_GITHUB_TOKEN }} # to open a PR
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/bootstrap
       env:
         INSTALL_YEETD: true
         SKIP_SWIFT_BOOTSTRAP: true
+    # The automatic token is not allowed to open pull requests.
+    - name: Generate release bot token
+      id: app-token
+      if: ${{ github.event.inputs.record_snapshots_swiftui == 'true' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.IOS_RELEASE_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.IOS_RELEASE_BOT_PRIVATE_KEY }}
+        permission-contents: read
+        permission-pull-requests: write
     - name: Run UI Tests (Debug)
       run: bundle exec fastlane test_swiftui device:"${{ env.IOS_SIMULATOR_DEVICE }}" record:"${{ github.event.inputs.record_snapshots_swiftui }}" ${{ env.VERBOSE }}
       timeout-minutes: 120
+      env:
+        GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
     - name: Parse xcresult
       if: failure()
       run: |
         brew install chargepoint/xcparse/xcparse
         xcparse screenshots fastlane/test_output/StreamVideoSwiftUI.xcresult fastlane/test_output/snapshots --test
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: SwiftUI Test Data
@@ -130,29 +170,39 @@ jobs:
 
   test-uikit-debug:
     name: Test UIKit (Debug)
-    runs-on: macos-15
+    runs-on: { group: scaleway-macos }
     needs: guard
-    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' || github.event.inputs.record_snapshots_uikit == 'true' }}
+    if: ${{ (github.event.inputs.record_snapshots_swiftui != 'true' || github.event.inputs.record_snapshots_uikit == 'true') && fromJSON(needs.guard.outputs.checks).uikit }}
     permissions:
       contents: write # to push the snapshots branch
       pull-requests: write
-    env:
-      GITHUB_TOKEN: ${{ secrets.CI_BOT_GITHUB_TOKEN }} # to open a PR
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/bootstrap
       env:
         INSTALL_YEETD: true
         SKIP_SWIFT_BOOTSTRAP: true
+    # The automatic token is not allowed to open pull requests.
+    - name: Generate release bot token
+      id: app-token
+      if: ${{ github.event.inputs.record_snapshots_uikit == 'true' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ vars.IOS_RELEASE_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.IOS_RELEASE_BOT_PRIVATE_KEY }}
+        permission-contents: read
+        permission-pull-requests: write
     - name: Run UI Tests (Debug)
       run: bundle exec fastlane test_uikit device:"${{ env.IOS_SIMULATOR_DEVICE }}" record:"${{ github.event.inputs.record_snapshots_uikit }}" ${{ env.VERBOSE }}
       timeout-minutes: 120
+      env:
+        GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
     - name: Parse xcresult
       if: failure()
       run: |
         brew install chargepoint/xcparse/xcparse
         xcparse screenshots fastlane/test_output/StreamVideoUIKit.xcresult fastlane/test_output/snapshots --test
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: UIKit Test Data
@@ -160,67 +210,66 @@ jobs:
 
   automated-code-review:
     name: Automated Code Review
-    runs-on: macos-15
+    runs-on: { group: github-public-amd64 }
     needs: guard
-    env:
-      XCODE_VERSION: "16.4"
     if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' }}
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-    - uses: ./.github/actions/bootstrap
+    - uses: ./.github/actions/ruby-cache
+    - run: ./Scripts/bootstrap.sh
       env:
         INSTALL_INTERFACE_ANALYZER: true
     - run: bundle exec fastlane lint_pr
     - run: bundle exec fastlane rubocop
+      if: ${{ fromJSON(needs.guard.outputs.checks).ruby }}
     - run: bundle exec fastlane run_swift_format strict:true
     - run: bundle exec fastlane validate_public_interface
-      if: startsWith(github.event.pull_request.head.ref, 'release/')
+      if: ${{ startsWith(github.event.pull_request.head.ref, 'release/') && fromJSON(needs.guard.outputs.checks).public_interface }}
 
   build-old-xcode:
     name: Build SDKs (Old Xcode)
-    runs-on: macos-15
+    runs-on: { group: scaleway-macos }
     needs:
       - guard
       - test-llc-debug
-    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' }}
+    if: ${{ !cancelled() && !failure() && github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' && (fromJSON(needs.guard.outputs.checks).llc || fromJSON(needs.guard.outputs.checks).swiftui || fromJSON(needs.guard.outputs.checks).uikit) }}
     env:
-      XCODE_VERSION: "16.4"
+      XCODE_VERSION: "26.6"
     steps:
-    - name: Connect Bot
-      uses: webfactory/ssh-agent@v0.7.0
-      with:
-        ssh-private-key: ${{ secrets.BOT_SSH_PRIVATE_KEY }}
-    - uses: actions/checkout@v3.1.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/xcode-cache
     - uses: ./.github/actions/ruby-cache
     - name: List Xcode versions
       run: mdfind "kMDItemCFBundleIdentifier = 'com.apple.dt.Xcode'"
     - name: Build LLC
-      run: bundle exec fastlane test device:"iPhone 16" build_for_testing:true ${{ env.VERBOSE }}
+      if: ${{ fromJSON(needs.guard.outputs.checks).llc }}
+      run: bundle exec fastlane test destination:"generic/platform=iOS Simulator" build_for_testing:true ${{ env.VERBOSE }}
       timeout-minutes: 25
     - name: Build SwiftUI
-      run: bundle exec fastlane test_swiftui device:"iPhone 16" build_for_testing:true ${{ env.VERBOSE }}
+      if: ${{ fromJSON(needs.guard.outputs.checks).swiftui }}
+      run: bundle exec fastlane test_swiftui destination:"generic/platform=iOS Simulator" build_for_testing:true ${{ env.VERBOSE }}
     - name: Build UIKit
-      run: bundle exec fastlane test_uikit device:"iPhone 16" build_for_testing:true ${{ env.VERBOSE }}
+      if: ${{ fromJSON(needs.guard.outputs.checks).uikit }}
+      run: bundle exec fastlane test_uikit destination:"generic/platform=iOS Simulator" build_for_testing:true ${{ env.VERBOSE }}
       timeout-minutes: 25
 
   build-test-app-and-frameworks:
     name: Build Test App and Frameworks
-    runs-on: macos-15
+    runs-on: { group: scaleway-macos }
     needs:
       - guard
       - test-llc-debug
-    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' }}
+    if: ${{ !cancelled() && !failure() && github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' && (fromJSON(needs.guard.outputs.checks).e2e || fromJSON(needs.guard.outputs.checks).swiftui_sample_apps || fromJSON(needs.guard.outputs.checks).uikit_sample_apps || fromJSON(needs.guard.outputs.checks).documentation_tests) }}
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/ruby-cache
     - uses: ./.github/actions/xcode-cache
     - name: Build
-      run: bundle exec fastlane build_test_app_and_frameworks ${{ env.VERBOSE }}
+      run: bundle exec fastlane build_test_app_and_frameworks device:"${{ env.IOS_SIMULATOR_DEVICE }}" ${{ env.VERBOSE }}
       timeout-minutes: 60
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: success()
       with:
         name: cache-derived-data
@@ -231,37 +280,40 @@ jobs:
 
   build-apps:
     name: Build Demo Apps
-    runs-on: macos-15
+    runs-on: { group: scaleway-macos }
     needs:
       - guard
       - build-test-app-and-frameworks
-    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' }}
+    if: ${{ !cancelled() && !failure() && github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' && (fromJSON(needs.guard.outputs.checks).swiftui_sample_apps || fromJSON(needs.guard.outputs.checks).uikit_sample_apps || fromJSON(needs.guard.outputs.checks).documentation_tests) }}
     steps:
-    - uses: actions/checkout@v4.1.1
-    - uses: actions/download-artifact@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: cache-derived-data
         path: derived_data/Build/
     - uses: ./.github/actions/ruby-cache
     - uses: ./.github/actions/xcode-cache
     - name: Build SwiftUI Demo App
+      if: ${{ fromJSON(needs.guard.outputs.checks).swiftui_sample_apps }}
       run: bundle exec fastlane build_swiftui_demo ${{ env.VERBOSE }}
     - name: Build UIKit Demo App
+      if: ${{ fromJSON(needs.guard.outputs.checks).uikit_sample_apps }}
       run: bundle exec fastlane build_uikit_demo ${{ env.VERBOSE }}
     - name: Build Docs Test Project
+      if: ${{ fromJSON(needs.guard.outputs.checks).documentation_tests }}
       run: bundle exec fastlane build_docs_test ${{ env.VERBOSE }}
 
   allure_testops_launch:
     name: Launch Allure TestOps
-    runs-on: macos-15
+    runs-on: { group: github-public-amd64 }
     needs:
       - guard
       - build-test-app-and-frameworks
-    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' }}
+    if: ${{ !cancelled() && !failure() && github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' && fromJSON(needs.guard.outputs.checks).e2e }}
     outputs:
       launch_id: ${{ steps.get_launch_id.outputs.launch_id }}
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/ruby-cache
     - name: Launch Allure TestOps
       run: bundle exec fastlane allure_launch
@@ -274,8 +326,8 @@ jobs:
 
   test-e2e-debug:
     name: Test E2E UI (Debug)
-    runs-on: macos-15
-    if: ${{ github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' }}
+    runs-on: { group: scaleway-macos }
+    if: ${{ !cancelled() && !failure() && github.event.inputs.record_snapshots_swiftui != 'true' && github.event.inputs.record_snapshots_uikit != 'true' && fromJSON(needs.guard.outputs.checks).e2e }}
     needs:
       - guard
       - allure_testops_launch
@@ -288,8 +340,8 @@ jobs:
         batch: [0]
       fail-fast: false
     steps:
-    - uses: actions/checkout@v4.1.1
-    - uses: actions/download-artifact@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: cache-derived-data
         path: derived_data/Build/
@@ -304,10 +356,7 @@ jobs:
       timeout-minutes: 60
       env:
         MATRIX_SIZE: ${{ strategy.job-total }}
-        STREAM_SDK_TEST_APP: ${{ secrets.STREAM_SDK_TEST_APP }}
-        STREAM_SDK_TEST_ACCOUNT_EMAIL: ${{ secrets.STREAM_SDK_TEST_ACCOUNT_EMAIL }}
-        STREAM_SDK_TEST_ACCOUNT_PASSWORD: ${{ secrets.STREAM_SDK_TEST_ACCOUNT_PASSWORD }}
-        STREAM_SDK_TEST_ACCOUNT_OTP_SECRET: ${{ secrets.STREAM_SDK_TEST_ACCOUNT_OTP_SECRET }}
+        STREAM_SDK_TEST_APP: ${{ vars.STREAM_SDK_TEST_APP }}
     - name: Allure TestOps Upload
       if: env.LAUNCH_ID != '' && (success() || failure())
       run: bundle exec fastlane allure_upload launch_id:$LAUNCH_ID
@@ -319,7 +368,7 @@ jobs:
       run: |
         brew install chargepoint/xcparse/xcparse
         xcparse logs fastlane/test_output/DemoApp.xcresult fastlane/test_output/logs/
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: E2E Test Data ${{ matrix.batch }}

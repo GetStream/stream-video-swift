@@ -52,7 +52,7 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_reject_nilReasonWithKnownAcceptance_doesNotSendReject() async {
         let (subject, coordinator) = makeOutgoingRing()
-        subject.state.session?.acceptedBy["callee"] = .now
+        subject.state.session = .dummy(acceptedBy: ["callee": .now], id: "ring-session")
 
         do {
             try await subject.reject()
@@ -87,7 +87,9 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         let (subject, coordinator) = makeOutgoingRing()
         defer { subject.onGetRingState = nil }
         subject.onGetRingState = {
-            await MainActor.run { subject.state.session?.acceptedBy["callee"] = .now }
+            await MainActor.run {
+                subject.state.session = .dummy(acceptedBy: ["callee": .now], id: "ring-session")
+            }
         }
 
         do {
@@ -529,8 +531,10 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             cid: callCid
         )
         call?.state.members = [Member(user: .init(id: userId), updatedAt: Date())]
-        let member = mockResponseBuilder.makeMemberResponse(id: userId)
-        member.user.name = "newname"
+        let member = MemberResponse.dummy(
+            user: .dummy(id: userId, name: "newname"),
+            userId: userId
+        )
         let event = CallMemberUpdatedEvent(
             call: callResponse,
             callCid: callCid,
@@ -552,7 +556,7 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             with: [
                 .init(
                     event: .typeCallTranscriptionStoppedEvent(
-                        CallTranscriptionStoppedEvent(callCid: callCid, createdAt: .init())
+                        CallTranscriptionStoppedEvent(callCid: callCid, createdAt: .init(), egressId: .unique)
                     ),
                     keyPath: \.state.transcribing,
                     expected: false
@@ -566,7 +570,7 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             with: [
                 .init(
                     event: .typeCallTranscriptionStartedEvent(
-                        CallTranscriptionStartedEvent(callCid: callCid, createdAt: .init())
+                        CallTranscriptionStartedEvent(callCid: callCid, createdAt: .init(), egressId: .unique)
                     ),
                     keyPath: \.state.transcribing,
                     expected: true
@@ -580,14 +584,14 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             with: [
                 .init(
                     event: .typeCallTranscriptionStartedEvent(
-                        CallTranscriptionStartedEvent(callCid: callCid, createdAt: .init())
+                        CallTranscriptionStartedEvent(callCid: callCid, createdAt: .init(), egressId: .unique)
                     ),
                     keyPath: \.state.transcribing,
                     expected: true
                 ),
                 .init(
                     event: .typeCallTranscriptionFailedEvent(
-                        CallTranscriptionFailedEvent(callCid: callCid, createdAt: .init())
+                        CallTranscriptionFailedEvent(callCid: callCid, createdAt: .init(), egressId: .unique)
                     ),
                     keyPath: \.state.transcribing,
                     expected: false
@@ -838,6 +842,31 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
+    // MARK: - setMaxConsecutiveNegotiationFailures
+
+    func test_setMaxConsecutiveNegotiationFailures_setMaxConsecutiveNegotiationFailuresOnCallController() async throws {
+        let mockCallController = MockCallController()
+        let call = MockCall(.dummy(callController: mockCallController))
+        call.stub(for: \.state, with: .init(.dummy()))
+
+        call.setMaxConsecutiveNegotiationFailures(5)
+
+        XCTAssertEqual(
+            mockCallController.recordedInputPayload(
+                Int.self,
+                for: .setMaxConsecutiveNegotiationFailures
+            )?.first,
+            5
+        )
+    }
+
+    func test_leaveReason_repeatedNegotiationFailures_hasExpectedRawValue() {
+        XCTAssertEqual(
+            Call.LeaveReason.repeatedNegotiationFailures.rawValue,
+            "repeated_negotiation_failures"
+        )
+    }
+
     // MARK: - ClosedCaptions
 
     func test_updateState_fromClosedCaptionsStoppedEvent() async throws {
@@ -892,9 +921,12 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_updateState_closedCaptionEventReceived() async throws {
         let expected = CallClosedCaption(
             endTime: .init(),
+            id: .unique,
+            language: "en",
             speakerId: .unique,
             startTime: .init(),
             text: .unique,
+            translated: false,
             user: .dummy()
         )
         try await assertUpdateState(
@@ -1042,6 +1074,17 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             )?.first?.5,
             expectedJoinSource
         )
+    }
+
+    func test_join_enableHLSPlayback_wasPassedToCallController() async throws {
+        let mockCallController = MockCallController()
+        let call = MockCall(.dummy(callController: mockCallController))
+        call.stub(for: \.state, with: .init(.dummy()))
+        mockCallController.stub(for: .join, with: JoinCallResponse.dummy())
+
+        _ = try await call.join(enableHLSPlayback: true)
+
+        XCTAssertEqual(mockCallController.recordedEnableHLSPlayback, [true])
     }
 
     func test_join_stateDoesNotJoinSource_joinSourceDefaultsToInAppAndWasPassedToCallController() async throws {

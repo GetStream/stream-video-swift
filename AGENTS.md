@@ -6,6 +6,17 @@ These shared rules apply to every workflow below.
 
 On the `v2` branch, also follow [v2 (SDK 2.0)](#v2-sdk-20).
 
+## Public repository
+
+This repository is public. Every commit, and every pull request, even a closed one, can be read by anyone, and removing content once it was pushed needs GitHub Support. Never add details of Stream's private backend or internal tooling, in code, docs, scripts, agent instructions or skills:
+- database names, schemas, tables and columns;
+- service names, ports, topology and internal hostnames;
+- names, paths and layout of private repositories, and their binaries and flags;
+- internal environment variables, feature flags, test profiles and credentials;
+- logs, configs or command output from those systems.
+
+The public API, as the SDK uses it, is fine. Tooling and agent skills that need backend internals, such as running the backend locally, belong in a private repository. If a change needs such details, stop and ask instead of committing them. The few references that already exist, such as the backend checkout the OpenAPI generator uses, stay as they are: don't add detail to them.
+
 ## Select a workflow
 
 Follow [optional skill setup](skills/setup.md) when work starts.
@@ -58,6 +69,7 @@ If access remains unavailable, report the missing comparison and continue indepe
   Complete [tests](skills/test/SKILL.md) and [review](skills/review/SKILL.md) before a code PR handoff.
 - Keep secrets, personal paths, device IDs, and raw private logs out of tracked files.
   Use local credentials, redact evidence, use TLS, and respect backend TURN/ICE configuration.
+- Never commit details of Stream's private backend or internal tooling (see "Public repository").
 - Commit, push, publish, merge, or send messages only with explicit authorization.
   When authorized, use focused commits with imperative subjects.
 

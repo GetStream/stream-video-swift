@@ -87,6 +87,7 @@ final class VideoPublishOptionsTests: XCTestCase, @unchecked Sendable {
         switch spatialLayers {
         case 1:
             XCTAssertEqual(layers[0].rid, "q")
+            XCTAssertEqual(layers[0].quality, .lowUnspecified)
             XCTAssertEqual(layers[0].bitrate, .init(bitrate))
             XCTAssertEqual(layers[0].fps, .init(frameRate))
             XCTAssertEqual(layers[0].videoDimension.width, .init(dimensions.width))
@@ -94,12 +95,14 @@ final class VideoPublishOptionsTests: XCTestCase, @unchecked Sendable {
 
         case 2:
             XCTAssertEqual(layers[0].rid, "q")
+            XCTAssertEqual(layers[0].quality, .lowUnspecified)
             XCTAssertEqual(layers[0].bitrate, .init(bitrate / 2))
             XCTAssertEqual(layers[0].fps, .init(frameRate))
             XCTAssertEqual(layers[0].videoDimension.width, .init(dimensions.width / 2))
             XCTAssertEqual(layers[0].videoDimension.height, .init(dimensions.height / 2))
 
             XCTAssertEqual(layers[1].rid, "h")
+            XCTAssertEqual(layers[1].quality, .mid)
             XCTAssertEqual(layers[1].bitrate, .init(bitrate))
             XCTAssertEqual(layers[1].fps, .init(frameRate))
             XCTAssertEqual(layers[1].videoDimension.width, .init(dimensions.width))
@@ -107,18 +110,21 @@ final class VideoPublishOptionsTests: XCTestCase, @unchecked Sendable {
 
         case 3:
             XCTAssertEqual(layers[0].rid, "q")
+            XCTAssertEqual(layers[0].quality, .lowUnspecified)
             XCTAssertEqual(layers[0].bitrate, .init(bitrate / 4))
             XCTAssertEqual(layers[0].fps, .init(frameRate))
             XCTAssertEqual(layers[0].videoDimension.width, .init(dimensions.width / 4))
             XCTAssertEqual(layers[0].videoDimension.height, .init(dimensions.height / 4))
 
             XCTAssertEqual(layers[1].rid, "h")
+            XCTAssertEqual(layers[1].quality, .mid)
             XCTAssertEqual(layers[1].bitrate, .init(bitrate / 2))
             XCTAssertEqual(layers[1].fps, .init(frameRate))
             XCTAssertEqual(layers[1].videoDimension.width, .init(dimensions.width / 2))
             XCTAssertEqual(layers[1].videoDimension.height, .init(dimensions.height / 2))
 
             XCTAssertEqual(layers[2].rid, "f")
+            XCTAssertEqual(layers[2].quality, .high)
             XCTAssertEqual(layers[2].bitrate, .init(bitrate))
             XCTAssertEqual(layers[2].fps, .init(frameRate))
             XCTAssertEqual(layers[2].videoDimension.width, .init(dimensions.width))

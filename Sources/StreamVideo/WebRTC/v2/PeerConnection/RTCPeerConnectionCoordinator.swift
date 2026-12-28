@@ -52,6 +52,7 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
     private let subscriberOfferProcessingQueue = OperationQueue(maxConcurrentOperationCount: 1)
     @Atomic private var isClosing = false
     private let negotiationFailureSubject = PassthroughSubject<Void, Never>()
+    private let publisherNegotiationSubject = PassthroughSubject<Bool, Never>()
 
     // MARK: Adapters
 
@@ -128,6 +129,15 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             .map { _ in () }
             .merge(with: negotiationFailureSubject)
             .eraseToAnyPublisher()
+    }
+
+    /// Emits `true` when the SFU accepts a publisher negotiation and `false`
+    /// when it rejects one with an SFU response error.
+    ///
+    /// Other failures emit nothing. A failed rollback cannot hide the outcome,
+    /// because it is emitted before the rollback.
+    var publisherNegotiationPublisher: AnyPublisher<Bool, Never> {
+        publisherNegotiationSubject.eraseToAnyPublisher()
     }
 
     private let connectionStateSubject: CurrentValueSubject<RTCPeerConnectionState, Never> = .init(.new)
@@ -661,6 +671,7 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
     /// constraints, if there are tracks already published. For subscriber connections, it sends an RPC call
     /// to the SFU to restart the ICE connection.
     func restartICE() {
+        guard !isClosing else { return }
         log.debug(
             """
             PeerConnection will restart ICE
@@ -915,6 +926,10 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             )
 
             try Task.checkCancellation()
+            // A local answer failure below must not keep a streak alive.
+            if !isClosing {
+                publisherNegotiationSubject.send(true)
+            }
             try await setRemoteDescription(
                 .init(
                     type: .answer,
@@ -925,6 +940,9 @@ class RTCPeerConnectionCoordinator: @unchecked Sendable {
             return
         } catch {
             log.error(error, subsystems: subsystem)
+            if error.isSFUResponseError, !isClosing {
+                publisherNegotiationSubject.send(false)
+            }
             await rollbackPendingNegotiation()
         }
     }

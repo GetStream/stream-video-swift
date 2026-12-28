@@ -327,6 +327,30 @@ open class DefaultAPI: DefaultAPIEndpoints, @unchecked Sendable {
         }
     }
 
+    open func reportHLSStats(
+        type: String,
+        id: String,
+        reportHLSStatsRequest: ReportHLSStatsRequest
+    ) async throws -> ReportHLSStatsResponse {
+        var path = "/video/call/{type}/{id}/hls_stats"
+
+        let typePreEscape = "\(APIHelper.mapValueToPathItem(type))"
+        let typePostEscape = typePreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        path = path.replacingOccurrences(of: String(format: "{%@}", "type"), with: typePostEscape, options: .literal, range: nil)
+        let idPreEscape = "\(APIHelper.mapValueToPathItem(id))"
+        let idPostEscape = idPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        path = path.replacingOccurrences(of: String(format: "{%@}", "id"), with: idPostEscape, options: .literal, range: nil)
+
+        let urlRequest = try makeRequest(
+            uriPath: path,
+            httpMethod: "POST",
+            request: reportHLSStatsRequest
+        )
+        return try await send(request: urlRequest) {
+            try self.jsonDecoder.decode(ReportHLSStatsResponse.self, from: $0)
+        }
+    }
+
     open func joinCall(type: String, id: String, joinCallRequest: JoinCallRequest) async throws -> JoinCallResponse {
         var path = "/video/call/{type}/{id}/join"
 
@@ -479,11 +503,7 @@ open class DefaultAPI: DefaultAPIEndpoints, @unchecked Sendable {
         }
     }
 
-    open func sendVideoReaction(
-        type: String,
-        id: String,
-        sendReactionRequest: SendReactionRequest
-    ) async throws -> SendReactionResponse {
+    open func sendVideoReaction(type: String, id: String, sendReactionRequest: SendReactionRequest) async throws -> SendReactionResponse {
         var path = "/video/call/{type}/{id}/reaction"
 
         let typePreEscape = "\(APIHelper.mapValueToPathItem(type))"
@@ -1025,20 +1045,10 @@ open class DefaultAPI: DefaultAPIEndpoints, @unchecked Sendable {
         path = path.replacingOccurrences(of: String(format: "{%@}", "id"), with: idPostEscape, options: .literal, range: nil)
         let sessionPreEscape = "\(APIHelper.mapValueToPathItem(session))"
         let sessionPostEscape = sessionPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-        path = path.replacingOccurrences(
-            of: String(format: "{%@}", "session"),
-            with: sessionPostEscape,
-            options: .literal,
-            range: nil
-        )
+        path = path.replacingOccurrences(of: String(format: "{%@}", "session"), with: sessionPostEscape, options: .literal, range: nil)
         let filenamePreEscape = "\(APIHelper.mapValueToPathItem(filename))"
         let filenamePostEscape = filenamePreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-        path = path.replacingOccurrences(
-            of: String(format: "{%@}", "filename"),
-            with: filenamePostEscape,
-            options: .literal,
-            range: nil
-        )
+        path = path.replacingOccurrences(of: String(format: "{%@}", "filename"), with: filenamePostEscape, options: .literal, range: nil)
 
         let urlRequest = try makeRequest(
             uriPath: path,
@@ -1049,12 +1059,7 @@ open class DefaultAPI: DefaultAPIEndpoints, @unchecked Sendable {
         }
     }
 
-    open func deleteTranscription(
-        type: String,
-        id: String,
-        session: String,
-        filename: String
-    ) async throws -> DeleteTranscriptionResponse {
+    open func deleteTranscription(type: String, id: String, session: String, filename: String) async throws -> DeleteTranscriptionResponse {
         var path = "/video/call/{type}/{id}/{session}/transcriptions/{filename}"
 
         let typePreEscape = "\(APIHelper.mapValueToPathItem(type))"
@@ -1065,20 +1070,10 @@ open class DefaultAPI: DefaultAPIEndpoints, @unchecked Sendable {
         path = path.replacingOccurrences(of: String(format: "{%@}", "id"), with: idPostEscape, options: .literal, range: nil)
         let sessionPreEscape = "\(APIHelper.mapValueToPathItem(session))"
         let sessionPostEscape = sessionPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-        path = path.replacingOccurrences(
-            of: String(format: "{%@}", "session"),
-            with: sessionPostEscape,
-            options: .literal,
-            range: nil
-        )
+        path = path.replacingOccurrences(of: String(format: "{%@}", "session"), with: sessionPostEscape, options: .literal, range: nil)
         let filenamePreEscape = "\(APIHelper.mapValueToPathItem(filename))"
         let filenamePostEscape = filenamePreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-        path = path.replacingOccurrences(
-            of: String(format: "{%@}", "filename"),
-            with: filenamePostEscape,
-            options: .literal,
-            range: nil
-        )
+        path = path.replacingOccurrences(of: String(format: "{%@}", "filename"), with: filenamePostEscape, options: .literal, range: nil)
 
         let urlRequest = try makeRequest(
             uriPath: path,
@@ -1200,13 +1195,11 @@ protocol DefaultAPIEndpoints {
 
     func queryCallStats(queryCallStatsRequest: QueryCallStatsRequest) async throws -> QueryCallStatsResponse
 
-    func getCall(type: String, id: String, membersLimit: Int?, ring: Bool?, notify: Bool?, video: Bool?) async throws
-        -> GetCallResponse
+    func getCall(type: String, id: String, membersLimit: Int?, ring: Bool?, notify: Bool?, video: Bool?) async throws -> GetCallResponse
 
     func updateCall(type: String, id: String, updateCallRequest: UpdateCallRequest) async throws -> UpdateCallResponse
 
-    func getOrCreateCall(type: String, id: String, getOrCreateCallRequest: GetOrCreateCallRequest) async throws
-        -> GetOrCreateCallResponse
+    func getOrCreateCall(type: String, id: String, getOrCreateCallRequest: GetOrCreateCallRequest) async throws -> GetOrCreateCallResponse
 
     func acceptCall(type: String, id: String) async throws -> AcceptCallResponse
 
@@ -1220,6 +1213,8 @@ protocol DefaultAPIEndpoints {
         -> CollectUserFeedbackResponse
 
     func goLive(type: String, id: String, goLiveRequest: GoLiveRequest) async throws -> GoLiveResponse
+
+    func reportHLSStats(type: String, id: String, reportHLSStatsRequest: ReportHLSStatsRequest) async throws -> ReportHLSStatsResponse
 
     func joinCall(type: String, id: String, joinCallRequest: JoinCallRequest) async throws -> JoinCallResponse
 
@@ -1300,8 +1295,7 @@ protocol DefaultAPIEndpoints {
 
     func deleteRecording(type: String, id: String, session: String, filename: String) async throws -> DeleteRecordingResponse
 
-    func deleteTranscription(type: String, id: String, session: String, filename: String) async throws
-        -> DeleteTranscriptionResponse
+    func deleteTranscription(type: String, id: String, session: String, filename: String) async throws -> DeleteTranscriptionResponse
 
     func reportClientCallEvent(reportClientEventRequest: ReportClientEventRequest) async throws -> ReportClientEventResponse
 
