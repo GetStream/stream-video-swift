@@ -253,6 +253,77 @@ final class CallViewModel_Tests: XCTestCase, @unchecked Sendable {
         await fulfilmentInMainActor { self.subject.call?.cId == self.mockCall.cId }
     }
 
+    func test_pendingJoin_setActiveCallNil_keepsJoiningState() async {
+        await prepare()
+        mockCall.waitForJoinToResume = true
+        subject.joinCall(callType: callType, callId: callId)
+        await fulfilmentInMainActor { self.mockCall.timesCalled(.join) == 1 }
+
+        subject.setActiveCall(nil)
+
+        await assertCallingState(.joining)
+        mockCall.waitForJoinToResume = false
+        mockCall.resumeJoin()
+        await assertCallingState(.inCall)
+    }
+
+    func test_pendingJoin_setActiveCallNilWhileReplacedCallIsActive_switchesToJoiningAndDetachesReplacedCall() async {
+        await prepare()
+        let replacedCall = MockCall(
+            .dummy(
+                callType: callType,
+                callId: UUID().uuidString,
+                coordinatorClient: mockCoordinatorClient
+            )
+        )
+        mockCall.waitForJoinToResume = true
+        subject.joinCall(callType: callType, callId: callId)
+        await fulfilmentInMainActor { self.mockCall.timesCalled(.join) == 1 }
+        subject.setActiveCall(replacedCall)
+        await assertCallingState(.inCall)
+        XCTAssertEqual(subject.call?.cId, replacedCall.cId)
+
+        subject.setActiveCall(nil)
+
+        await assertCallingState(.joining)
+        await fulfilmentInMainActor { self.subject.call == nil }
+        mockCall.waitForJoinToResume = false
+        mockCall.resumeJoin()
+        await assertCallingState(.inCall)
+        await fulfilmentInMainActor { self.subject.call?.cId == self.mockCall.cId }
+    }
+
+    func test_pendingJoinAndRing_setActiveCallNil_keepsOutgoingState() async {
+        await prepare()
+        mockCall.waitForJoinToResume = true
+        subject.joinAndRingCall(
+            callType: callType,
+            callId: callId,
+            members: participants
+        )
+        await fulfilmentInMainActor { self.mockCall.timesCalled(.join) == 1 }
+        XCTAssertEqual(subject.callingState, .outgoing)
+
+        subject.setActiveCall(nil)
+
+        await assertCallingState(.outgoing)
+        mockCall.waitForJoinToResume = false
+        mockCall.resumeJoin()
+        await fulfilmentInMainActor { self.mockCall.timesCalled(.ring) == 1 }
+        await assertCallingState(.outgoing)
+    }
+
+    func test_noPendingJoin_setActiveCallNil_transitionsToIdle() async {
+        await prepare()
+        subject.setActiveCall(mockCall)
+        await assertCallingState(.inCall)
+
+        subject.setActiveCall(nil)
+
+        await assertCallingState(.idle)
+        await fulfilmentInMainActor { self.subject.call == nil }
+    }
+
     func test_callKitJoin_idleAfterActiveCallWasCleared_resetsCallingStateAndCall() async {
         let callKitService = MockCallKitService()
         InjectedValues[\.callKitService] = callKitService

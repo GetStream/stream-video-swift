@@ -114,6 +114,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         .reduce(into: [FunctionKey: [MockFunctionInputKey]]()) { $0[$1] = [] }
     var setAudioBitrateProfileHandler: (@Sendable (AudioBitrateProfile) async throws -> Void)?
     var sessionIDHandler: (@Sendable () async -> Void)?
+    /// Runs when `joinCall` starts, before it records or answers.
+    var joinCallHandler: (@Sendable () -> Void)?
 
     /// Makes the player that the stats of an HLS player watch, instead of the
     /// HLS player. An HLS player cannot report a time control status that a
@@ -157,6 +159,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
+        joinCallHandler?()
         recordedEnableHLSPlayback.append(enableHLSPlayback)
         stubbedFunctionInput[.join]?.append(
             .join(

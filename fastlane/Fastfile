@@ -140,11 +140,31 @@ private_lane :update_google_plist do |options|
   end
 end
 
+# Puts the badge gem's beta ribbon on the app icons, as its `badge` action
+# did. The action's mini_magick 4 runs `magick convert`, which crashes on
+# IMv7's deprecation warning, so call ImageMagick 7 (`magick`) directly.
+private_lane :add_debug_badge do |options|
+  require 'badge'
+
+  icons = Dir.glob(File.join("../#{options[:app_target]}", '**', '*.appiconset', '*.png'))
+  UI.user_error!("No app icons found in #{options[:app_target]}") if icons.empty?
+
+  icons.each do |icon|
+    width, height = FastImage.size(icon)
+    sh(
+      'magick', icon,
+      '(', Badge.beta_light_badge, '-resize', "#{width}x#{height}", ')',
+      '-gravity', 'SouthEast', '-compose', 'Over', '-composite',
+      icon
+    )
+  end
+end
+
 lane :swiftui_testflight_build do |options|
   app_target = 'DemoApp'
 
   if options[:configuration] == 'Debug'
-    badge(path: app_target)
+    add_debug_badge(app_target: app_target)
     update_google_plist(app_target: app_target)
   end
 
