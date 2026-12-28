@@ -56,17 +56,11 @@ struct BackgroundModifier: ViewModifier {
     @Injected(\.layout) private var layout
 
     func body(content: Content) -> some View {
-        if #available(iOS 15, *) {
-            content
-                .background(
-                    .ultraThinMaterial,
-                    in: RoundedRectangle(cornerRadius: layout.radius3xl)
-                )
-        } else {
-            content
-                .background(Color(colors.backgroundCoreOverlayDarkStrong))
-                .cornerRadius(layout.radius3xl)
-        }
+        content
+            .background(
+                .ultraThinMaterial,
+                in: RoundedRectangle(cornerRadius: layout.radius3xl)
+            )
     }
 }
 

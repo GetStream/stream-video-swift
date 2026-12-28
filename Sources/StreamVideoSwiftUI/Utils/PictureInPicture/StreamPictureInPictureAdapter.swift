@@ -32,7 +32,7 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
     @MainActor private var pendingPlayerView: (view: HLSPlayerView, callId: String)?
 
     private let disposableBag = DisposableBag()
-    private var pictureInPictureController: Any?
+    private var pictureInPictureController: PictureInPictureController?
 
     private var contentProvider: PictureInPictureContentProvider?
     private var trackStateAdapter: PictureInPictureTrackStateAdapter?
@@ -42,12 +42,6 @@ public final class StreamPictureInPictureAdapter: @unchecked Sendable {
         Task(disposableBag: disposableBag) { @MainActor [weak self] in
             guard let self else { return }
             let store = PictureInPictureStore()
-            guard
-                #available(iOS 15.0, *)
-            else {
-                log.warning("Not supported.", subsystems: .pictureInPicture)
-                return
-            }
 
             /// If the call was updated before we create our store internally, make sure that we will
             /// set the Call correctly.

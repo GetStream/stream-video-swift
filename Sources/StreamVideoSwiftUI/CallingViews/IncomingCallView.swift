@@ -7,7 +7,6 @@ import StreamVideo
 import SwiftUI
 
 /// A SwiftUI view for displaying an incoming call screen.
-@available(iOS 14.0, *)
 public struct IncomingCallView<Factory: ViewFactory>: View {
 
     @Injected(\.utils) var utils

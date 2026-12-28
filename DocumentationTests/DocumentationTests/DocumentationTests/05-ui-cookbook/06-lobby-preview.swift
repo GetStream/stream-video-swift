@@ -156,11 +156,9 @@ private func content() {
                                 .frame(width: availableSize.width - 32, height: cameraSize)
                                 .cornerRadius(16)
 
-                            if #available(iOS 14.0, *) {
-                                UserAvatar(imageURL: streamVideo.user.imageURL, size: 80)
-                                    .accessibility(identifier: "cameraCheckView")
-                                    .streamAccessibility(value: "0")
-                            }
+                            UserAvatar(imageURL: streamVideo.user.imageURL, size: 80)
+                                .accessibility(identifier: "cameraCheckView")
+                                .streamAccessibility(value: "0")
                         }
                         .opacity(callSettings.videoOn ? 0 : 1)
                         .frame(width: availableSize.width - 32, height: cameraSize)
@@ -255,12 +253,10 @@ private func content() {
                         .accessibility(identifier: "otherParticipantsCount")
                         .streamAccessibility(value: "\(otherParticipantsCount)")
 
-                    if #available(iOS 14, *) {
-                        if !callParticipants.isEmpty {
-                            ParticipantsInCallView(
-                                callParticipants: callParticipants
-                            )
-                        }
+                    if !callParticipants.isEmpty {
+                        ParticipantsInCallView(
+                            callParticipants: callParticipants
+                        )
                     }
 
                     Button {
@@ -291,7 +287,6 @@ private func content() {
             }
         }
 
-        @available(iOS 14.0, *)
         struct ParticipantsInCallView: View {
 
             struct ParticipantInCall: Identifiable {

@@ -52,13 +52,7 @@ public final class CurrentDevice: @unchecked Sendable {
     public internal(set) var systemVersion: String = "-"
 
     /// Indicates whether an iOS app runs on Mac.
-    var isIOSAppOnMac: Bool = {
-        if #available(iOS 14.0, *) {
-            return ProcessInfo.processInfo.isiOSAppOnMac
-        } else {
-            return false
-        }
-    }()
+    var isIOSAppOnMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac
 
     /// Indicates whether the app uses Mac Catalyst.
     var isMacCatalystApp: Bool = ProcessInfo.processInfo.isMacCatalystApp

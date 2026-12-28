@@ -13,7 +13,6 @@ import SwiftUI
 ///
 /// Handles the layout and display of Picture-in-Picture content within the system's
 /// Picture-in-Picture window.
-@available(iOS 15.0, *)
 final class PictureInPictureVideoCallViewController: AVPictureInPictureVideoCallViewController {
 
     private let store: PictureInPictureStore

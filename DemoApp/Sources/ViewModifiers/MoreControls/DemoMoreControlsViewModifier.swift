@@ -27,10 +27,7 @@ struct DemoMoreControlsViewModifier: ViewModifier {
         content
             .halfSheet(isPresented: $viewModel.moreControlsShown) {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: {
-                        if #available(iOS 15.0, *) { return layout.spacingXs }
-                        else { return layout.spacing2xl }
-                    }()) {
+                    VStack(spacing: layout.spacingXs) {
                         VStack(spacing: layout.spacingXs) {
                             VStack(spacing: layout.spacingXs) {
                                 DemoReactionSelectorView { viewModel.moreControlsShown = false }
@@ -38,10 +35,8 @@ struct DemoMoreControlsViewModifier: ViewModifier {
                             }
                             .padding(.horizontal, layout.spacingMd)
 
-                            if #available(iOS 15.0, *) {
-                                DemoBackgroundEffectSelector()
-                                    .padding(.top, layout.spacingMd)
-                            }
+                            DemoBackgroundEffectSelector()
+                                .padding(.top, layout.spacingMd)
                         }
 
                         VStack(spacing: layout.spacingXs) {

@@ -12,9 +12,6 @@ import Foundation
 /// to the original frame. It then combines the blurred background with the original
 /// foreground objects using a filter processor, which extracts the person in the provided image and overlay
 /// them over the blurred background.
-///
-/// This filter is available on iOS 15.0 and later.
-@available(iOS 15.0, *)
 public final class BlurBackgroundVideoFilter: VideoFilter, @unchecked Sendable {
     @available(*, unavailable)
     override public init(

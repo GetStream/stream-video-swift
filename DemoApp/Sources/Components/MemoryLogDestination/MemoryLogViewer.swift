@@ -150,12 +150,8 @@ struct SearchableModifier: ViewModifier {
     @Binding var query: String
     
     func body(content: Content) -> some View {
-        if #available(iOS 15, *) {
-            content
-                .searchable(text: $query)
-        } else {
-            content
-        }
+        content
+            .searchable(text: $query)
     }
 }
 

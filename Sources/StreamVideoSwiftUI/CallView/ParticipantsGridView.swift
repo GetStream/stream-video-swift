@@ -38,17 +38,13 @@ struct ParticipantsGridView<Factory: ViewFactory>: View {
         self.innerItemSpace = innerItemSpace
 
         itemSize = {
-            if #available(iOS 14.0, *) {
-                let itemsInRow: CGFloat = isPortrait ? 2 : 3
-                let itemsInColumn: CGFloat = isPortrait ? 3 : 2
-                let width = (availableFrame.width - ((itemsInRow - 1) * innerItemSpace)) / itemsInRow
-                let height = (availableFrame.height - ((itemsInColumn - 1) * innerItemSpace)) / itemsInColumn
-                /// We are using floor for width as on different devices/orientations the dimensions may be
-                /// fractions that causing the LazyVStack to break the layout.
-                return CGSize(width: floor(width), height: floor(height))
-            } else {
-                return CGSize(width: availableFrame.width, height: (availableFrame.height / 2) - innerItemSpace)
-            }
+            let itemsInRow: CGFloat = isPortrait ? 2 : 3
+            let itemsInColumn: CGFloat = isPortrait ? 3 : 2
+            let width = (availableFrame.width - ((itemsInRow - 1) * innerItemSpace)) / itemsInRow
+            let height = (availableFrame.height - ((itemsInColumn - 1) * innerItemSpace)) / itemsInColumn
+            /// We are using floor for width as on different devices/orientations the dimensions may be
+            /// fractions that causing the LazyVStack to break the layout.
+            return CGSize(width: floor(width), height: floor(height))
         }()
 
         itemRatio = itemSize.width / itemSize.height
@@ -56,18 +52,12 @@ struct ParticipantsGridView<Factory: ViewFactory>: View {
 
     var body: some View {
         ScrollView {
-            if #available(iOS 14.0, *) {
-                LazyVGrid(
-                    columns: [
-                        .init(.adaptive(minimum: itemSize.width), spacing: innerItemSpace)
-                    ]
-                ) {
-                    participantsContent(availableFrame)
-                }
-            } else {
-                VStack(spacing: innerItemSpace) {
-                    participantsContent(availableFrame)
-                }
+            LazyVGrid(
+                columns: [
+                    .init(.adaptive(minimum: itemSize.width), spacing: innerItemSpace)
+                ]
+            ) {
+                participantsContent(availableFrame)
             }
         }
         .frame(width: availableFrame.width)

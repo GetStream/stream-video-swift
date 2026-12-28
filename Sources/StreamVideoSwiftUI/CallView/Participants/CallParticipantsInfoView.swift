@@ -5,7 +5,6 @@
 import StreamVideo
 import SwiftUI
 
-@available(iOS 14.0, *)
 public struct CallParticipantsInfoView<Factory: ViewFactory>: View {
 
     var viewFactory: Factory
@@ -34,7 +33,6 @@ public struct CallParticipantsInfoView<Factory: ViewFactory>: View {
     }
 }
 
-@available(iOS 14.0, *)
 struct CallParticipantsView<Factory: ViewFactory>: View {
 
     var viewFactory: Factory
@@ -79,7 +77,6 @@ struct CallParticipantsView<Factory: ViewFactory>: View {
     }
 }
 
-@available(iOS 14.0, *)
 struct CallParticipantsViewContainer<Factory: ViewFactory>: View {
     @Injected(\.colors) var colors
     @Injected(\.fonts) var fonts

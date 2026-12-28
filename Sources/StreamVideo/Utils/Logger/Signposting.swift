@@ -43,34 +43,9 @@ public protocol Signposting {
 }
 
 public var trace: Signposting {
-    if #available(iOS 15.0, *) {
-        Signposter.shared
-    } else {
-        NoopSignposter.shared
-    }
+    Signposter.shared
 }
 
-final class NoopSignposter: Signposting {
-    fileprivate nonisolated(unsafe) static let shared = NoopSignposter()
-
-    func trace<T>(
-        subsystem: LogSubsystem,
-        file: StaticString = #file,
-        function: StaticString = #function,
-        line: UInt = #line,
-        block: () throws -> T
-    ) rethrows -> T { try block() }
-
-    func trace<T>(
-        subsystem: LogSubsystem,
-        file: StaticString = #file,
-        function: StaticString = #function,
-        line: UInt = #line,
-        block: @Sendable () async throws -> T
-    ) async rethrows -> T { try await block() }
-}
-
-@available(iOS 15.0, *)
 final class Signposter: Signposting {
     fileprivate nonisolated(unsafe) static let shared = Signposter()
     @Atomic private var storage: [LogSubsystem.RawValue: OSSignposter] = [:]

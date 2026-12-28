@@ -51,11 +51,9 @@ open class VideoFilter: @unchecked Sendable, Equatable {
 extension VideoFilter {
 
     /// Blurs the background behind the person in the image (video frame).
-    @available(iOS 15.0, *)
     public static let blurredBackground: VideoFilter = BlurBackgroundVideoFilter()
 
     /// Replaces the background with a provided image while keeping people.
-    @available(iOS 15.0, *)
     public static func imageBackground(
         _ backgroundImage: CIImage,
         id: String

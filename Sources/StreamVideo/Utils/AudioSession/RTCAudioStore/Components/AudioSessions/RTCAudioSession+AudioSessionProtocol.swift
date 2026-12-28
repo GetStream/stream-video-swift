@@ -13,17 +13,10 @@ extension RTCAudioSession: AudioSessionProtocol {
     }
     
     var prefersNoInterruptionsFromSystemAlerts: Bool {
-        if #available(iOS 14.5, *) {
-            return session.prefersNoInterruptionsFromSystemAlerts
-        } else {
-            return false
-        }
+        session.prefersNoInterruptionsFromSystemAlerts
     }
     
     func setPrefersNoInterruptionsFromSystemAlerts(_ newValue: Bool) throws {
-        guard #available(iOS 14.5, *) else {
-            return
-        }
         try session.setPrefersNoInterruptionsFromSystemAlerts(newValue)
     }
 

@@ -157,29 +157,16 @@ extension ViewFactory {
     public func makeIncomingCallView(options: IncomingCallViewOptions) -> some View {
         let viewModel = options.viewModel
         let callInfo = options.callInfo
-        if #available(iOS 14.0, *) {
-            return IncomingCallView(
-                viewFactory: self,
-                callInfo: callInfo,
-                onCallAccepted: { _ in
-                    viewModel.acceptCall(callType: callInfo.type, callId: callInfo.id)
-                },
-                onCallRejected: { _ in
-                    viewModel.rejectCall(callType: callInfo.type, callId: callInfo.id)
-                }
-            )
-        } else {
-            return IncomingCallView_iOS13(
-                viewFactory: self,
-                callInfo: callInfo,
-                onCallAccepted: { _ in
-                    viewModel.acceptCall(callType: callInfo.type, callId: callInfo.id)
-                },
-                onCallRejected: { _ in
-                    viewModel.rejectCall(callType: callInfo.type, callId: callInfo.id)
-                }
-            )
-        }
+        return IncomingCallView(
+            viewFactory: self,
+            callInfo: callInfo,
+            onCallAccepted: { _ in
+                viewModel.acceptCall(callType: callInfo.type, callId: callInfo.id)
+            },
+            onCallRejected: { _ in
+                viewModel.rejectCall(callType: callInfo.type, callId: callInfo.id)
+            }
+        )
     }
 
     public func makeWaitingLocalUserView(options: WaitingLocalUserViewOptions) -> some View {
@@ -232,14 +219,10 @@ extension ViewFactory {
     }
 
     public func makeParticipantsListView(options: ParticipantsListViewOptions) -> some View {
-        if #available(iOS 14.0, *) {
-            return CallParticipantsInfoView(
-                viewFactory: self,
-                callViewModel: options.viewModel
-            )
-        } else {
-            return EmptyView()
-        }
+        return CallParticipantsInfoView(
+            viewFactory: self,
+            callViewModel: options.viewModel
+        )
     }
 
     public func makeScreenSharingView(options: ScreenSharingViewOptions) -> some View {
@@ -266,26 +249,14 @@ extension ViewFactory {
         let handleCloseLobby = {
             viewModel.setCallingState(.idle)
         }
-        if #available(iOS 14.0, *) {
-            return LobbyView(
-                viewFactory: self,
-                callId: lobbyInfo.callId,
-                callType: lobbyInfo.callType,
-                callSettings: options.callSettings,
-                onJoinCallTap: handleJoinCall,
-                onCloseLobby: handleCloseLobby
-            )
-        } else {
-            return LobbyView_iOS13(
-                viewFactory: self,
-                callViewModel: viewModel,
-                callId: lobbyInfo.callId,
-                callType: lobbyInfo.callType,
-                callSettings: options.callSettings,
-                onJoinCallTap: handleJoinCall,
-                onCloseLobby: handleCloseLobby
-            )
-        }
+        return LobbyView(
+            viewFactory: self,
+            callId: lobbyInfo.callId,
+            callType: lobbyInfo.callType,
+            callSettings: options.callSettings,
+            onJoinCallTap: handleJoinCall,
+            onCloseLobby: handleCloseLobby
+        )
     }
 
     public func makeReconnectionView(options: ReconnectionViewOptions) -> some View {
@@ -295,21 +266,12 @@ extension ViewFactory {
     public func makeLocalParticipantViewModifier(
         options: LocalParticipantViewModifierOptions
     ) -> some ViewModifier {
-        if #available(iOS 14.0, *) {
-            return LocalParticipantViewModifier(
-                localParticipant: options.localParticipant,
-                call: options.call,
-                callSettings: options.callSettings,
-                showAllInfo: true
-            )
-        } else {
-            return LocalParticipantViewModifier_iOS13(
-                localParticipant: options.localParticipant,
-                call: options.call,
-                callSettings: options.callSettings,
-                showAllInfo: true
-            )
-        }
+        return LocalParticipantViewModifier(
+            localParticipant: options.localParticipant,
+            call: options.call,
+            callSettings: options.callSettings,
+            showAllInfo: true
+        )
     }
 
     public func makeUserAvatar(options: UserAvatarViewOptions) -> some View {

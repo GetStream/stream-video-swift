@@ -149,16 +149,9 @@ private struct TimeView: View {
     }
 
     fileprivate var body: some View {
-        Group {
-            if #available(iOS 15.0, *) {
-                Text(AttributedString(value))
-            } else {
-                Text(value.string)
-                    .foregroundColor(Color(colors.textTertiary))
-            }
-        }
-        .font(fonts.bodyBold.monospacedDigit())
-        .minimumScaleFactor(0.2)
-        .lineLimit(1)
+        Text(AttributedString(value))
+            .font(fonts.bodyBold.monospacedDigit())
+            .minimumScaleFactor(0.2)
+            .lineLimit(1)
     }
 }

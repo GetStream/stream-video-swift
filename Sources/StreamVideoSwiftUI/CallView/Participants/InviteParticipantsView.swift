@@ -5,7 +5,6 @@
 import StreamVideo
 import SwiftUI
 
-@available(iOS 14.0, *)
 public struct InviteParticipantsView<Factory: ViewFactory>: View {
 
     @Injected(\.colors) var colors
@@ -178,14 +177,9 @@ struct VideoUserView<Factory: ViewFactory>: View {
 
     @ViewBuilder
     private var selectedCheckmark: some View {
-        if #available(iOS 15.0, *) {
-            images.checkmarkCircleFill
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(Color(colors.textOnAccent), Color(colors.accentPrimary))
-        } else {
-            images.checkmarkCircleFill
-                .foregroundColor(Color(colors.accentPrimary))
-        }
+        images.checkmarkCircleFill
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(Color(colors.textOnAccent), Color(colors.accentPrimary))
     }
 }
 

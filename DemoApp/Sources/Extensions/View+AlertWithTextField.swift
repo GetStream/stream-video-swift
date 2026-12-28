@@ -23,24 +23,20 @@ private struct DemoAlertWithTextFieldViewModifier<Value: CustomStringConvertible
     }
 
     func body(content: Content) -> some View {
-        if #available(iOS 15.0, *) {
-            content
-                .alert(title, isPresented: presentationBinding) {
-                    TextField(
-                        placeholder,
-                        text: transformedBinding
-                    )
-                    .foregroundColor(.gray)
-                    Button("OK", action: action)
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    if let message {
-                        Text(message)
-                    }
+        content
+            .alert(title, isPresented: presentationBinding) {
+                TextField(
+                    placeholder,
+                    text: transformedBinding
+                )
+                .foregroundColor(.gray)
+                Button("OK", action: action)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if let message {
+                    Text(message)
                 }
-        } else {
-            content
-        }
+            }
     }
 }
 
