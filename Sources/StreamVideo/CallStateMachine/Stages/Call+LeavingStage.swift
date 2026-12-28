@@ -59,6 +59,9 @@ extension Call.StateMachine.Stage {
                     .accepted,
                     .joining
                 ].contains(previousStage.id)
+                // Cancel a join before the coordinator leaves, so that it
+                // cannot start the coordinator again.
+                previousStage.willTransitionAway()
                 execute()
                 return self
             }

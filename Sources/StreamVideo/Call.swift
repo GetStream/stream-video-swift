@@ -763,7 +763,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
 
     /// Leaves the call and returns when the SDK has released it.
     ///
-    /// It waits for this call only, not for a call that this leave replaced.
+    /// It waits for this call only, not for another active call that leaves
+    /// with it.
     /// It returns after at most 5 seconds, returns early when the calling task
     /// is cancelled, and never throws. The leave continues in both cases.
     ///
@@ -777,12 +778,12 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ) async {
         leave(initiator: initiator, reason: reason)
         do {
-            try await callController.waitForLeave(reason: reason, initiator: initiator)
-            // One main-actor hop, so it needs no limit of its own.
-            _ = try await stateMachine
+            async let stage = stateMachine
                 .publisher
                 .filter { $0.id != .leaving }
-                .nextValue()
+                .nextValue(timeout: CallConfiguration.timeout.leave)
+            try await callController.waitForLeave()
+            _ = try await stage
         } catch {
             log.warning("Call cId:\(cId) has not finished leaving: \(error)")
         }

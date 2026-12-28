@@ -1279,71 +1279,98 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     // MARK: - leaveAndWait
 
-    func test_leaveAndWait_joinInFlight_noCoordinatorWorkStartsAfterReturn() async {
+    func test_leave_joinReleasedDuringLeave_coordinatorStaysIdle() async {
         let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
         let coordinator = factory.mockCoordinatorStack.coordinator
         let joinStarted = expectation(description: "Join reached the controller")
-        let joinEnded = expectation(description: "Controller join ended")
+        let joinSettled = DispatchSemaphore(value: 0)
         let subject = makeCall(coordinatorFactory: factory)
         let callController = subject.callController as? MockCallController
         callController?.joinCallHandler = { joinStarted.fulfill() }
-        callController?.joinCallEndedHandler = { joinEnded.fulfill() }
+        callController?.joinCallEndedHandler = { joinSettled.signal() }
         let cancellable = coordinator
             .stateMachine
             .publisher
             .dropFirst()
-            .sink { @Sendable in XCTFail("Coordinator moved to \($0.id)") }
+            .sink { @Sendable in
+                XCTFail("Coordinator moved to \($0.id)")
+                joinSettled.signal()
+            }
         defer { cancellable.cancel() }
 
         // Hold the state adapter, so that the join cannot get past it.
         let releaseAdapter = await holdStateAdapter(of: coordinator)
-
         let join = Task { try await subject.join() }
         await fulfillment(of: [joinStarted], timeout: defaultTimeout)
-        await subject.leaveAndWait()
-        releaseAdapter.signal()
-        await fulfillment(of: [joinEnded], timeout: defaultTimeout)
+        // The leave resets the audio filter after it asked the coordinator to
+        // leave. Let the join run at that point.
+        callController?.setAudioFilterHandler = { @Sendable in
+            releaseAdapter.signal()
+            _ = joinSettled.wait(timeout: .now() + defaultTimeout)
+        }
+        await Task.detached { subject.leave() }.value
 
         join.cancel()
     }
 
-    func test_leaveAndWait_coordinatorStarted_leavesItAndReturnsWhenIdle() async {
+    func test_leaveAndWait_coordinatorLeaving_returnsWhenIdle() async {
         let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
         let coordinator = factory.mockCoordinatorStack.coordinator
         let subject = makeCall(coordinatorFactory: factory)
         streamVideo?.state.activeCall = subject
-        // A join that got past the leave started the coordinator.
         startConnecting(factory.mockCoordinatorStack)
         let releaseAdapter = await holdStateAdapter(of: coordinator)
+        coordinator.leave(reason: nil)
         let returnedEarly = expectation(description: "Returned before idle")
         returnedEarly.isInverted = true
-        let returned = expectation(description: "Returned")
 
-        Task {
+        let wait = Task {
             await subject.leaveAndWait()
             returnedEarly.fulfill()
-            returned.fulfill()
         }
         await fulfillment(of: [returnedEarly], timeout: defaultTimeoutForInversedExpecations)
-        XCTAssertEqual(coordinator.stateMachine.currentStage.id, .leaving)
         releaseAdapter.signal()
-        await fulfillment(of: [returned], timeout: defaultTimeout)
+        await wait.value
 
         XCTAssertEqual(coordinator.stateMachine.currentStage.id, .idle)
         XCTAssertNil(streamVideo?.state.activeCall)
     }
 
     func test_leaveAndWait_teardownBlocked_returnsAtTheLimit() async {
+        let originalTimeout = CallConfiguration.timeout
+        CallConfiguration.timeout.leave = 0.1
+        defer { CallConfiguration.timeout = originalTimeout }
         let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
         let coordinator = factory.mockCoordinatorStack.coordinator
         let subject = makeCall(coordinatorFactory: factory)
         startConnecting(factory.mockCoordinatorStack)
         let releaseAdapter = await holdStateAdapter(of: coordinator)
         defer { releaseAdapter.signal() }
+        coordinator.leave(reason: nil)
 
         await subject.leaveAndWait()
 
         XCTAssertEqual(coordinator.stateMachine.currentStage.id, .leaving)
+    }
+
+    func test_leaveAndWait_callerCancelled_returnsBeforeTheLimit() async {
+        let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
+        let coordinator = factory.mockCoordinatorStack.coordinator
+        let subject = makeCall(coordinatorFactory: factory)
+        startConnecting(factory.mockCoordinatorStack)
+        let releaseAdapter = await holdStateAdapter(of: coordinator)
+        defer { releaseAdapter.signal() }
+        coordinator.leave(reason: nil)
+        let returned = expectation(description: "Returned")
+
+        let wait = Task {
+            await subject.leaveAndWait()
+            returned.fulfill()
+        }
+        wait.cancel()
+
+        // Shorter than the leave limit of the tests.
+        await fulfillment(of: [returned], timeout: CallConfiguration.timeout.leave / 2)
     }
 
     // MARK: - updateParticipantsSorting
