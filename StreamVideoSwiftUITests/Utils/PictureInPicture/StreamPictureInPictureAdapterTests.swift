@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Foundation
 @testable import StreamVideo
 @testable import StreamVideoSwiftUI
@@ -31,6 +32,45 @@ final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable 
         subject.call = call
 
         await fulfilmentInMainActor { self.subject.store?.state.call?.cId == call.cId }
+    }
+
+    // MARK: - Player layer
+
+    @MainActor
+    func test_setPlayerView_beforeTheStoreExists_reachesTheStore() async {
+        let view = HLSPlayerView()
+
+        // The store is created a moment after the adapter.
+        subject.setPlayerView(view, callId: "call-1")
+
+        await fulfilmentInMainActor { self.subject.store?.state.playerView === view }
+        XCTAssertEqual(subject.store?.state.playerViewCallId, "call-1")
+    }
+
+    @MainActor
+    func test_removePlayerView_beforeTheStoreExists_keepsTheStoreEmpty() async {
+        let view = HLSPlayerView()
+        subject.setPlayerView(view, callId: "call-1")
+
+        subject.removePlayerView(view)
+
+        await fulfilmentInMainActor { self.subject.store != nil }
+        // The store applies the actions in order, so the marker shows that it
+        // handled the removal.
+        let marker = UIView()
+        subject.store?.dispatch(.setSourceView(marker))
+        await fulfilmentInMainActor { self.subject.store?.state.sourceView === marker }
+        XCTAssertNil(subject.store?.state.playerView)
+    }
+
+    @MainActor
+    func test_setPlayerView_afterTheStoreExists_reachesTheStore() async {
+        let view = HLSPlayerView()
+        await fulfilmentInMainActor { self.subject.store != nil }
+
+        subject.setPlayerView(view, callId: "call-1")
+
+        await fulfilmentInMainActor { self.subject.store?.state.playerView === view }
     }
 
     // MARK: - SourceView updated

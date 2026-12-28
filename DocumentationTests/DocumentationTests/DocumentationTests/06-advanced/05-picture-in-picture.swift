@@ -32,4 +32,9 @@ private func content() {
             }
         }
     }
+
+    viewContainer {
+        LivestreamPlayer(type: "livestream", id: "123")
+            .enablePictureInPicture(true)
+    }
 }

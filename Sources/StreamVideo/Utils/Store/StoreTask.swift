@@ -19,7 +19,7 @@ final class StoreTask<Namespace: StoreNamespace>: Sendable {
     // MARK: - Private Types
 
     /// Internal lifecycle states for the task.
-    private enum State { case idle, running, completed, failed(Error) }
+    private enum State: Sendable { case idle, running, completed, failed(Error) }
 
     private let executor: StoreExecutor<Namespace>
     private let coordinator: StoreCoordinator<Namespace>
@@ -109,27 +109,25 @@ final class StoreTask<Namespace: StoreNamespace>: Sendable {
 
     /// Suspends until the task completes or fails.
     ///
-    /// - Throws: The error produced during execution, if any.
+    /// The loop reads every state and skips the non-terminal ones. A
+    /// `filter` before `values` can lose a state that is sent while the
+    /// subscription starts, and the call then never returns. The stream
+    /// requests unlimited demand, so it keeps every state.
+    ///
+    /// - Throws: The error produced during execution, if any, or
+    ///   `CancellationError` when the caller is cancelled.
     /// - Returns: Void on success.
     func result() async throws {
-        let result = try await resultSubject
-            .filter {
-                switch $0 {
-                case .completed, .failed:
-                    return true
-                default:
-                    return false
-                }
+        for await state in resultSubject.eraseAsAsyncStream() {
+            switch state {
+            case .completed:
+                return
+            case let .failed(error):
+                throw error
+            case .idle, .running:
+                continue
             }
-            .nextValue()
-
-        switch result {
-        case .completed:
-            return
-        case let .failed(error):
-            throw error
-        default:
-            return
         }
+        throw CancellationError()
     }
 }

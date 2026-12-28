@@ -1,9 +1,8 @@
 name: Sonar
 
+# Disabled until IOS-2326 replaces Sonar: SonarCloud can no longer read our PRs.
 on:
-  push:
-    branches:
-      - develop
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -18,16 +17,18 @@ env:
 
 jobs:
   sonar:
-    runs-on: macos-15
+    runs-on: { group: github-public-amd64 }
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - uses: ./.github/actions/bootstrap
+    - uses: ./.github/actions/ruby-cache
+
+    - run: ./Scripts/bootstrap.sh
       env:
         INSTALL_SONAR: true
         SKIP_SWIFT_BOOTSTRAP: true
 
-    - uses: actions/github-script@v6
+    - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       id: get_pr_number
       with:
         script: |
@@ -54,5 +55,5 @@ jobs:
             bundle exec fastlane sonar_upload
           fi
       env:
-        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_IOS_BOTS }}
         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

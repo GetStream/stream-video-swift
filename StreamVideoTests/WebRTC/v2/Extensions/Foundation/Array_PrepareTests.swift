@@ -74,6 +74,7 @@ final class Array_PrepareTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(preparedParameters[0].rid, VideoLayer.Quality.quarter.rawValue)
         XCTAssertEqual(preparedParameters[1].rid, VideoLayer.Quality.half.rawValue)
         XCTAssertEqual(preparedParameters[2].rid, VideoLayer.Quality.full.rawValue)
+        XCTAssertEqual(preparedParameters.map(\.quality), [.lowUnspecified, .mid, .high])
     }
 
     func test_prepare_whenElementIsVideoLayer_withLessThanThreeEncodings_returnsModifiedArray() {
@@ -86,6 +87,7 @@ final class Array_PrepareTests: XCTestCase, @unchecked Sendable {
 
         XCTAssertEqual(preparedParameters[0].rid, VideoLayer.Quality.quarter.rawValue)
         XCTAssertEqual(preparedParameters[1].rid, VideoLayer.Quality.half.rawValue)
+        XCTAssertEqual(preparedParameters.map(\.quality), [.lowUnspecified, .mid])
     }
 
     func test_prepare_whenElementIsVideoLayer_withMoreThanThreeEncodings_returnsModifiedArray() {
@@ -102,6 +104,10 @@ final class Array_PrepareTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(preparedParameters[1].rid, VideoLayer.Quality.half.rawValue)
         XCTAssertEqual(preparedParameters[2].rid, VideoLayer.Quality.full.rawValue)
         XCTAssertEqual(preparedParameters[3].rid, "")
+        XCTAssertEqual(
+            preparedParameters.prefix(3).map(\.quality),
+            [.lowUnspecified, .mid, .high]
+        )
     }
 
     func test_prepare_whenElementIsVideoLayer_withEmptyArray_returnsEmptyArray() {

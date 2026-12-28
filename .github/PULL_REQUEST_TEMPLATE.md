@@ -30,7 +30,7 @@ _Explain how this change can be tested manually, if applicable._
 
 - [ ] I have signed the [Stream CLA](https://docs.google.com/forms/d/e/1FAIpQLScFKsKkAJI7mhCr7K9rEIOpqIDThrWxuvxnwUq2XkHyG154vQ/viewform) (required)
 - [ ] This change follows zero ⚠️ policy (required)
-- [x] This change should receive manual QA
+- [ ] This change should receive manual QA
 - [ ] Changelog is updated with client-facing changes
 - [ ] New code is covered by unit tests
 - [ ] Comparison screenshots added for visual changes

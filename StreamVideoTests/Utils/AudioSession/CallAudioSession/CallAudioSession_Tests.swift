@@ -13,6 +13,8 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
     private var mockAudioStore: MockRTCAudioStore!
     private var subject: CallAudioSession!
     private var cancellables: Set<AnyCancellable>!
+    /// The session holds its delegate weakly. Keep it until teardown.
+    private var retainedDelegate: SpyAudioSessionAdapterDelegate!
 
     override func setUp() {
         super.setUp()
@@ -25,6 +27,7 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
         cancellables = nil
         await subject?.deactivate()
         subject = nil
+        retainedDelegate = nil
         try await mockAudioStore.dismantle()
         mockAudioStore = nil
         try await super.tearDown()
@@ -51,6 +54,122 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
                 && configuration.options.contains(.allowBluetoothHFP)
                 && configuration.options.contains(.allowBluetoothA2DP)
         }
+    }
+
+    func test_init_whenAudioDeviceModuleIsInstalled_doesNotApplyBootstrapConfiguration() async throws {
+        let liveSession = AVAudioSession.sharedInstance()
+        try liveSession.setCategory(.playback, mode: .default, options: [])
+        let audioStore = mockAudioStore.audioStore
+        // Synthetic state: a module with an empty identifier isolates the
+        // module condition. Production sets both together.
+        try await audioStore.dispatch(
+            .setAudioDeviceModule(AudioDeviceModule(MockRTCAudioDeviceModule()))
+        ).result()
+        try await audioStore.dispatch(.setHasRecordingPermission(true)).result()
+        XCTAssertEqual(audioStore.state.activeSessionIdentifier, "")
+        XCTAssertEqual(audioStore.state.audioSessionConfiguration.category, .playback)
+
+        subject = .init(policy: MockAudioSessionPolicy())
+        // Barrier: the store runs batches in order.
+        try await audioStore.dispatch(.setHasRecordingPermission(false)).result()
+
+        XCTAssertEqual(audioStore.state.audioSessionConfiguration.category, .playback)
+        XCTAssertEqual(liveSession.category, .playback)
+    }
+
+    func test_init_whenAnHLSSessionOwnsAudio_doesNotChangeTheConfiguration() async throws {
+        let hls = HLSAudioSession()
+        try await hls.activate()
+        let audioStore = mockAudioStore.audioStore
+
+        // A call that only rings must not touch the HLS playback.
+        subject = .init(policy: MockAudioSessionPolicy())
+        // Barrier: the store runs batches in order.
+        try await audioStore.dispatch(.setHasRecordingPermission(false)).result()
+
+        let configuration = audioStore.state.audioSessionConfiguration
+        XCTAssertEqual(configuration.category, .playback)
+        XCTAssertEqual(configuration.mode, .moviePlayback)
+        XCTAssertEqual(audioStore.state.activeSessionIdentifier, hls.identifier)
+        await hls.deactivate()
+    }
+
+    func test_prepareToTakeOver_whenAnHLSSessionOwnsAudio_appliesTheCallConfiguration() async throws {
+        let hls = HLSAudioSession()
+        try await hls.activate()
+        subject = .init(policy: MockAudioSessionPolicy())
+        let audioStore = mockAudioStore.audioStore
+
+        await subject.prepareToTakeOver()
+
+        // CallKit activates the session with the category it finds, so the
+        // call category must be there before the call takes the store.
+        let configuration = audioStore.state.audioSessionConfiguration
+        XCTAssertEqual(configuration.category, .playAndRecord)
+        XCTAssertEqual(configuration.mode, .voiceChat)
+        XCTAssertEqual(configuration.options, [.allowBluetoothHFP, .allowBluetoothA2DP])
+        XCTAssertEqual(audioStore.state.activeSessionIdentifier, hls.identifier)
+        await hls.deactivate()
+    }
+
+    func test_prepareToTakeOver_whenAnHLSSessionOwnsAudioWithAnAudioDeviceModule_doesNotOverrideConfiguration() async throws {
+        let hls = HLSAudioSession()
+        try await hls.activate()
+        let audioStore = mockAudioStore.audioStore
+        try await audioStore.dispatch(
+            .setAudioDeviceModule(AudioDeviceModule(MockRTCAudioDeviceModule()))
+        ).result()
+        subject = .init(policy: MockAudioSessionPolicy())
+
+        await subject.prepareToTakeOver()
+
+        XCTAssertEqual(audioStore.state.audioSessionConfiguration.category, .playback)
+        await hls.deactivate()
+    }
+
+    func test_prepareToTakeOver_whenAnotherCallOwnsAudio_doesNotOverrideConfiguration() async throws {
+        let audioStore = mockAudioStore.audioStore
+        audioStore.dispatch(.setActiveSessionIdentifier(.unique))
+        audioStore.dispatch(
+            .avAudioSession(
+                .setCategoryAndModeAndCategoryOptions(.playback, mode: .moviePlayback, categoryOptions: [])
+            )
+        )
+        await fulfillment { audioStore.state.audioSessionConfiguration.category == .playback }
+        subject = .init(policy: MockAudioSessionPolicy())
+
+        await subject.prepareToTakeOver()
+
+        XCTAssertEqual(audioStore.state.audioSessionConfiguration.category, .playback)
+    }
+
+    func test_hlsSessionDeactivates_afterACallTookTheStore_keepsTheCallConfiguration() async throws {
+        let hls = HLSAudioSession()
+        try await hls.activate()
+        let audioStore = mockAudioStore.audioStore
+        subject = .init(policy: MockAudioSessionPolicy())
+        await subject.prepareToTakeOver()
+        audioStore.dispatch(.setActiveSessionIdentifier(subject.identifier))
+        audioStore.dispatch(
+            .avAudioSession(
+                .setCategoryAndModeAndCategoryOptions(
+                    .playAndRecord,
+                    mode: .default,
+                    categoryOptions: [.defaultToSpeaker]
+                )
+            )
+        )
+        await fulfillment {
+            audioStore.state.activeSessionIdentifier == self.subject.identifier
+                && audioStore.state.audioSessionConfiguration.mode == .default
+        }
+
+        await hls.deactivate()
+
+        let state = audioStore.state
+        XCTAssertEqual(state.activeSessionIdentifier, subject.identifier)
+        XCTAssertEqual(state.audioSessionConfiguration.mode, .default)
+        XCTAssertEqual(state.audioSessionConfiguration.options, [.defaultToSpeaker])
     }
 
     func test_init_whenAnotherSessionOwnsAudio_doesNotOverrideConfiguration() async {
@@ -214,9 +333,73 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_activate_otherAudioDuckingPolicy_appliesLevelToAudioDeviceModule() async {
+        let callSettingsSubject = PassthroughSubject<CallSettings, Never>()
+        let capabilitiesSubject = PassthroughSubject<Set<OwnCapability>, Never>()
+        let delegate = SpyAudioSessionAdapterDelegate()
+        let mockAudioDeviceModule = MockRTCAudioDeviceModule()
+        mockAudioStore.audioStore.dispatch(
+            .setAudioDeviceModule(.init(mockAudioDeviceModule))
+        )
+        subject = .init(policy: MinOtherAudioDuckingPolicy())
+        await claimOwnership(of: subject)
+
+        subject.activate(
+            callSettingsPublisher: callSettingsSubject.eraseToAnyPublisher(),
+            ownCapabilitiesPublisher: capabilitiesSubject.eraseToAnyPublisher(),
+            delegate: delegate,
+            statsAdapter: nil,
+            shouldSetActive: true
+        )
+        callSettingsSubject.send(CallSettings(audioOn: true, speakerOn: true))
+        capabilitiesSubject.send([.sendAudio])
+
+        let expected = OtherAudioDuckingConfiguration(
+            level: .min,
+            isAdvancedDuckingEnabled: true
+        )
+        await fulfillment {
+            mockAudioDeviceModule.duckingLevel == expected.level.rawValue
+                && mockAudioDeviceModule.isAdvancedDuckingEnabled
+        }
+    }
+
+    func test_activate_otherAudioDucking_appliesWhenModuleIsInstalledLater() async {
+        let callSettingsSubject = PassthroughSubject<CallSettings, Never>()
+        let capabilitiesSubject = PassthroughSubject<Set<OwnCapability>, Never>()
+        let delegate = SpyAudioSessionAdapterDelegate()
+        subject = .init(policy: MinOtherAudioDuckingPolicy())
+        await claimOwnership(of: subject)
+
+        subject.activate(
+            callSettingsPublisher: callSettingsSubject.eraseToAnyPublisher(),
+            ownCapabilitiesPublisher: capabilitiesSubject.eraseToAnyPublisher(),
+            delegate: delegate,
+            statsAdapter: nil,
+            shouldSetActive: true
+        )
+        callSettingsSubject.send(CallSettings(audioOn: true, speakerOn: true))
+        capabilitiesSubject.send([.sendAudio])
+
+        await fulfillment {
+            self.mockAudioStore.audioStore.state.audioSessionConfiguration.category == .playAndRecord
+        }
+
+        let mockAudioDeviceModule = MockRTCAudioDeviceModule()
+        mockAudioStore.audioStore.dispatch(
+            .setAudioDeviceModule(.init(mockAudioDeviceModule))
+        )
+
+        await fulfillment {
+            mockAudioDeviceModule.duckingLevel
+                == OtherAudioDuckingConfiguration.Level.min.rawValue
+                && mockAudioDeviceModule.isAdvancedDuckingEnabled
+        }
+    }
+
     // MARK: shouldSetActive = false
 
-    func test_activate_shouldSetActiveFalse_isActiveOnStoreAlreadyTrue_firesDeferredActivationImmediately() async {
+    func test_activate_shouldSetActiveFalse_activeStore_waitsForCallKitActivation() async {
         let callSettingsSubject = CurrentValueSubject<CallSettings, Never>(.default)
         let capabilitiesSubject = CurrentValueSubject<Set<OwnCapability>, Never>([.sendAudio])
         let delegate = SpyAudioSessionAdapterDelegate()
@@ -238,6 +421,19 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
         subject = .init(policy: policy)
         await claimOwnership(of: subject)
 
+        let unexpectedUnmute = expectation(
+            description: "Deferred activation stays muted until CallKit activates."
+        )
+        unexpectedUnmute.assertForOverFulfill = false
+        unexpectedUnmute.isInverted = true
+        mockAudioStore.audioStore
+            .publisher(\.isMicrophoneMuted)
+            .removeDuplicates()
+            .dropFirst()
+            .filter { $0 == false }
+            .sink { _ in unexpectedUnmute.fulfill() }
+            .store(in: &cancellables)
+
         subject.activate(
             callSettingsPublisher: callSettingsSubject.eraseToAnyPublisher(),
             ownCapabilitiesPublisher: capabilitiesSubject.eraseToAnyPublisher(),
@@ -246,9 +442,11 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
             shouldSetActive: false
         )
 
-        // No further `.setActive(true)` dispatch is emitted; the deferred
-        // activation must still fire because the store already owned by this
-        // session is active.
+        await safeFulfillment(of: [unexpectedUnmute], timeout: 0.5)
+        XCTAssertTrue(mockAudioStore.audioStore.state.isMicrophoneMuted)
+
+        mockAudioStore.audioStore.dispatch(.callKit(.activate(.sharedInstance())))
+
         await fulfillment {
             let state = self.mockAudioStore.audioStore.state
             return state.audioSessionConfiguration.category == policyConfiguration.category
@@ -597,6 +795,161 @@ final class CallAudioSession_Tests: XCTestCase, @unchecked Sendable {
             return state.audioSessionConfiguration.options == [.allowBluetoothA2DP]
                 && state.isRecording == false
                 && state.isMicrophoneMuted == true
+        }
+    }
+
+    func test_didUpdatePolicy_beforeCallKitActivation_appliesPolicyOnlyAfterActivation() async {
+        let callSettingsSubject = CurrentValueSubject<CallSettings, Never>(
+            CallSettings(audioOn: true, speakerOn: true)
+        )
+        let capabilitiesSubject = CurrentValueSubject<Set<OwnCapability>, Never>([.sendAudio])
+        let delegate = SpyAudioSessionAdapterDelegate()
+        let initialPolicy = MockAudioSessionPolicy()
+        initialPolicy.stub(
+            for: .configuration,
+            with: AudioSessionConfiguration(
+                isActive: true,
+                category: .playAndRecord,
+                mode: .voiceChat,
+                options: [.allowBluetoothHFP],
+                overrideOutputAudioPort: .speaker
+            )
+        )
+        let updatedPolicy = MockAudioSessionPolicy()
+        updatedPolicy.stub(
+            for: .configuration,
+            with: AudioSessionConfiguration(
+                isActive: true,
+                category: .playAndRecord,
+                mode: .voiceChat,
+                options: [.allowBluetoothA2DP],
+                overrideOutputAudioPort: .speaker
+            )
+        )
+        subject = .init(policy: initialPolicy)
+        await claimOwnership(of: subject)
+        subject.activate(
+            callSettingsPublisher: callSettingsSubject.eraseToAnyPublisher(),
+            ownCapabilitiesPublisher: capabilitiesSubject.eraseToAnyPublisher(),
+            delegate: delegate,
+            statsAdapter: nil,
+            shouldSetActive: false
+        )
+
+        let unexpectedActivation = expectation(
+            description: "Session stays inactive until CallKit activates."
+        )
+        unexpectedActivation.assertForOverFulfill = false
+        unexpectedActivation.isInverted = true
+        mockAudioStore.audioStore
+            .publisher(\.isActive)
+            .filter { $0 }
+            .sink { _ in unexpectedActivation.fulfill() }
+            .store(in: &cancellables)
+
+        subject.didUpdatePolicy(
+            updatedPolicy,
+            callSettings: callSettingsSubject.value,
+            ownCapabilities: capabilitiesSubject.value
+        )
+
+        await safeFulfillment(of: [unexpectedActivation], timeout: 1)
+        XCTAssertFalse(subject.didPerformActivation)
+
+        mockAudioStore.audioStore.dispatch(.callKit(.activate(.sharedInstance())))
+
+        await fulfillment {
+            let state = self.mockAudioStore.audioStore.state
+            return state.audioSessionConfiguration.options == [.allowBluetoothA2DP]
+                && state.isActive
+                && state.webRTCAudioSessionConfiguration.isAudioEnabled
+        }
+    }
+
+    // MARK: - CallKit deactivation
+
+    func test_callKitDeactivate_selfActivatedSessionOwnsStore_restoresActivationAndEngine() async throws {
+        let source = MockRTCAudioDeviceModule()
+        try await activateOwningSession(source: source)
+        XCTAssertTrue(mockAudioStore.audioStore.state.isActive)
+
+        // An earlier CallKit call ends after this session took the store.
+        mockAudioStore.audioStore.dispatch(.callKit(.deactivate(.sharedInstance())))
+
+        await fulfillment {
+            self.mockAudioStore.audioStore.state.isActive
+                && self.availabilities(of: source).last == true
+        }
+        // The engine closes with the deactivation and opens after the restore.
+        XCTAssertEqual(availabilities(of: source), [false, true])
+    }
+
+    func test_callKitDeactivate_anotherSessionOwnsStore_doesNotRestoreActivation() async throws {
+        let source = MockRTCAudioDeviceModule()
+        try await activateOwningSession(source: source)
+        await assignOwner(.unique)
+
+        mockAudioStore.audioStore.dispatch(.callKit(.deactivate(.sharedInstance())))
+        await fulfillment {
+            !self.mockAudioStore.audioStore.state.isActive
+                && self.availabilities(of: source) == [false]
+        }
+        // Barrier: the serial queue runs the restore check before this.
+        try await subject.setAudioBitrateProfile(
+            .voiceStandard,
+            callSettings: CallSettings(audioOn: true, speakerOn: true),
+            ownCapabilities: [.sendAudio]
+        )
+
+        XCTAssertFalse(mockAudioStore.audioStore.state.isActive)
+        XCTAssertEqual(availabilities(of: source), [false])
+    }
+
+    // MARK: - CallKit activation
+
+    func test_callKitActivate_speakerOverrideApplied_appliesSpeakerOverrideAgain() async throws {
+        let overrides = observeCachedOverrides()
+        let callSettings = CurrentValueSubject<CallSettings, Never>(
+            .init(audioOn: true, speakerOn: true)
+        )
+        await activateSpeakerSession(callSettings)
+        await fulfillment("Expected [.none, .speaker].") {
+            overrides.value == [.none, .speaker]
+        }
+
+        mockAudioStore.audioStore.dispatch(.callKit(.activate(.sharedInstance())))
+
+        await fulfillment("Expected [.none, .speaker, .none, .speaker].") {
+            overrides.value == [.none, .speaker, .none, .speaker]
+        }
+    }
+
+    func test_callKitActivate_speakerOffPending_keepsSpeakerOff() async throws {
+        let store = mockAudioStore.audioStore
+        let callSettings = CurrentValueSubject<CallSettings, Never>(
+            .init(audioOn: true, speakerOn: true)
+        )
+        await activateSpeakerSession(callSettings)
+        await fulfillment("Expected the speaker override.") {
+            store.state.audioSessionConfiguration.overrideOutputAudioPort == .speaker
+        }
+        let states = observeOverridesAndMuteStates()
+
+        // The debounce still holds the change when CallKit activates.
+        callSettings.send(.init(audioOn: false, speakerOn: false))
+        store.dispatch(.callKit(.activate(.sharedInstance())))
+
+        // The speaker returns while the microphone is unmuted. The pending
+        // change then mutes the microphone and clears the override.
+        let expected: [(AVAudioSession.PortOverride, Bool)] = [
+            (.speaker, false),
+            (.none, false),
+            (.speaker, false),
+            (.speaker, true),
+            (.none, true)
+        ]
+        await fulfillment("Expected the ordered override and mute states.") {
+            states.value.elementsEqual(expected) { $0 == $1 }
         }
     }
 
@@ -1340,6 +1693,98 @@ extension CallAudioSession_Tests {
         await assignOwner(session.identifier)
     }
 
+    /// The input availability values the module received, in order.
+    private func availabilities(
+        of source: MockRTCAudioDeviceModule
+    ) -> [Bool] {
+        source.recordedInputPayload((Bool, Bool).self, for: .setEngineAvailability)?
+            .map(\.0) ?? []
+    }
+
+    /// Makes `subject` own the store with an active call policy and waits
+    /// until it applied the policy.
+    private func activateOwningSession(
+        source: MockRTCAudioDeviceModule
+    ) async throws {
+        let policy = MockAudioSessionPolicy()
+        policy.stub(
+            for: .configuration,
+            with: AudioSessionConfiguration(
+                isActive: true,
+                category: .playAndRecord,
+                mode: .voiceChat,
+                options: [.allowBluetoothHFP, .allowBluetoothA2DP]
+            )
+        )
+        subject = .init(policy: policy)
+        await claimOwnership(of: subject)
+        try await mockAudioStore.audioStore.dispatch(
+            .setAudioDeviceModule(AudioDeviceModule(source))
+        ).result()
+        subject.activate(
+            callSettingsPublisher: Just(CallSettings(audioOn: true, speakerOn: true))
+                .eraseToAnyPublisher(),
+            ownCapabilitiesPublisher: Just<Set<OwnCapability>>([.sendAudio])
+                .eraseToAnyPublisher(),
+            delegate: SpyAudioSessionAdapterDelegate(),
+            statsAdapter: nil,
+            shouldSetActive: true
+        )
+
+        await fulfillment {
+            let state = self.mockAudioStore.audioStore.state
+            return state.isActive
+                && state.webRTCAudioSessionConfiguration.isAudioEnabled
+        }
+    }
+
+    /// Makes `subject` own the store and apply `callSettings` with the
+    /// default policy.
+    private func activateSpeakerSession(
+        _ callSettings: CurrentValueSubject<CallSettings, Never>
+    ) async {
+        retainedDelegate = .init()
+        subject = .init()
+        await claimOwnership(of: subject)
+        subject.activate(
+            callSettingsPublisher: callSettings.eraseToAnyPublisher(),
+            ownCapabilitiesPublisher: Just<Set<OwnCapability>>([.sendAudio])
+                .eraseToAnyPublisher(),
+            delegate: retainedDelegate,
+            statsAdapter: nil,
+            shouldSetActive: true
+        )
+    }
+
+    /// The distinct output port overrides that the store cached, in order.
+    private func observeCachedOverrides()
+        -> CurrentValueSubject<[AVAudioSession.PortOverride], Never> {
+        let overrides = CurrentValueSubject<[AVAudioSession.PortOverride], Never>([])
+        mockAudioStore.audioStore
+            .publisher(\.audioSessionConfiguration.overrideOutputAudioPort)
+            .removeDuplicates()
+            .scan([AVAudioSession.PortOverride]()) { $0 + [$1] }
+            .sink { overrides.send($0) }
+            .store(in: &cancellables)
+        return overrides
+    }
+
+    /// The distinct output port override and mute pairs of the store, in
+    /// order, starting with the current pair.
+    private func observeOverridesAndMuteStates()
+        -> CurrentValueSubject<[(AVAudioSession.PortOverride, Bool)], Never> {
+        let states = CurrentValueSubject<[(AVAudioSession.PortOverride, Bool)], Never>([])
+        let store = mockAudioStore.audioStore
+        store
+            .publisher(\.audioSessionConfiguration.overrideOutputAudioPort)
+            .combineLatest(store.publisher(\.isMicrophoneMuted))
+            .removeDuplicates { $0 == $1 }
+            .scan([(AVAudioSession.PortOverride, Bool)]()) { $0 + [$1] }
+            .sink { states.send($0) }
+            .store(in: &cancellables)
+        return states
+    }
+
     private func assignOwner(_ identifier: String) async {
         mockAudioStore.audioStore.dispatch(.setActiveSessionIdentifier(identifier))
 
@@ -1778,5 +2223,23 @@ private final class InitializationOrderAudioObserver: NSObject,
         didUpdateAudioProcessingState state: RTCAudioProcessingState
     ) {
         delegate.audioDeviceModule(module, didUpdateAudioProcessingState: state)
+    }
+}
+
+private struct MinOtherAudioDuckingPolicy: AudioSessionPolicy {
+    func configuration(
+        for callSettings: CallSettings,
+        ownCapabilities: Set<OwnCapability>
+    ) -> AudioSessionConfiguration {
+        .init(
+            isActive: true,
+            category: .playAndRecord,
+            mode: .voiceChat,
+            options: [],
+            otherAudioDucking: .init(
+                level: .min,
+                isAdvancedDuckingEnabled: true
+            )
+        )
     }
 }

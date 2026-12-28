@@ -38,30 +38,27 @@ extension Array where Element: RTCRtpEncodingParameters {
 
 extension Array where Element == Stream_Video_Sfu_Models_VideoLayer {
 
-    /// Prepares the array of `RTCRtpEncodingParameters` for use with SVC codecs.
+    /// Assigns `rid` and `quality` by position: q/low, h/mid, f/high.
     ///
-    /// This method adjusts the encoding parameters if a Scalable Video Codec (SVC)
-    /// is being used. It filters the encodings to retain only the highest-quality
-    /// layer (`.full`) and modifies its `rid` (Restriction Identifier) to use
-    /// the lower-quality layer (`.quarter`) as required by certain SVC scenarios.
-    ///
-    /// - Parameter isSVC: A Boolean indicating whether an SVC codec is in use.
-    /// - Returns: The modified array of `RTCRtpEncodingParameters` if SVC is used,
-    ///   or the original array if SVC is not used.
+    /// The SFU rejects layers that share a quality. Elements after the
+    /// third are returned unchanged.
     func prepare() -> Self {
         enumerated()
             .map { (offset, element) in
                 var element = element
+                let quality: VideoLayer.Quality
                 switch offset {
                 case 0:
-                    element.rid = VideoLayer.Quality.quarter.rawValue
+                    quality = .quarter
                 case 1:
-                    element.rid = VideoLayer.Quality.half.rawValue
+                    quality = .half
                 case 2:
-                    element.rid = VideoLayer.Quality.full.rawValue
+                    quality = .full
                 default:
-                    break
+                    return element
                 }
+                element.rid = quality.rawValue
+                element.quality = .init(quality)
                 return element
             }
     }

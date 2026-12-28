@@ -72,6 +72,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
     private let processingQueue = OperationQueue(maxConcurrentOperationCount: 1)
     private let backgroundMuteAdapter: ApplicationLifecycleVideoMuteAdapter
     private var hasRegisteredPrimaryTrack: Bool = false
+    /// Whether this adapter published the track. Other components can enable
+    /// or disable `primaryTrack`, so its state does not show publication.
+    private var isPublished = false
     private var ownCapabilities: [OwnCapability] = []
 
     /// Initializes a new instance of the `LocalVideoMediaAdapter`.
@@ -178,17 +181,30 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
 
     /// Updates the local video media based on new call settings.
     ///
+    /// Muting stops capture and disables local tracks before notifying the
+    /// SFU, even after publishing permission is revoked. Signaling failures
+    /// are reported without re-enabling local video.
+    ///
     /// - Parameter settings: The updated call settings.
     func didUpdateCallSettings(
         _ settings: CallSettings
     ) async throws {
         try await processingQueue.addSynchronousTaskOperation { [weak self] in
-            guard let self, ownCapabilities.contains(.sendVideo) else { return }
-            callSettings = settings
-            registerPrimaryTrackIfPossible(settings)
+            guard let self else { return }
 
             let isMuted = !settings.videoOn
-            let isLocalMuted = primaryTrack.isEnabled == false
+            let isLocalMuted = !isPublished
+
+            if isMuted, !isLocalMuted {
+                try await unpublish()
+            }
+            // Stop app-state observers before the SFU request can fail, so
+            // returning to the foreground does not report video as unmuted.
+            backgroundMuteAdapter.didUpdateCallSettings(settings)
+
+            guard ownCapabilities.contains(.sendVideo) else { return }
+            callSettings = settings
+            registerPrimaryTrackIfPossible(settings)
 
             if isMuted != isLocalMuted {
                 try await sfuAdapter.updateTrackMuteState(
@@ -198,16 +214,12 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                 )
             }
 
-            backgroundMuteAdapter.didUpdateCallSettings(settings)
-
             try await configureActiveVideoCaptureSession(
                 position: settings.cameraPosition == .back ? .back : .front,
                 track: primaryTrack
             )
 
-            if isMuted, primaryTrack.isEnabled {
-                try await unpublish()
-            } else if !isMuted {
+            if !isMuted {
                 try await publish()
             }
         }
@@ -232,7 +244,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
     /// consumers.
     func publish() async throws {
         guard
-            !primaryTrack.isEnabled
+            !isPublished
         else {
             return
         }
@@ -260,6 +272,8 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                     }
                 }
 
+            isPublished = true
+
             log.debug(
                 """
                 Local videoTracks are now published
@@ -282,7 +296,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
     /// consumers.
     func unpublish() async throws {
         guard
-            primaryTrack.isEnabled
+            isPublished
         else {
             return
         }
@@ -293,6 +307,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
 
         transceiverStorage
             .forEach { $0.value.track.isEnabled = false }
+        isPublished = false
 
         log.debug(
             """
@@ -316,7 +331,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
             self.publishOptions = publishOptions.video
 
             guard
-                primaryTrack.isEnabled
+                isPublished
             else {
                 return
             }
@@ -387,7 +402,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                 trackInfo.trackID = track.trackId
                 trackInfo.layers = publishOptions.buildLayers(for: .video)
                 trackInfo.mid = transceiver.mid
-                trackInfo.muted = !track.isEnabled
+                // The adapter can mute the track in the background without
+                // disabling it.
+                trackInfo.muted = !track.isEnabled || backgroundMuteAdapter.isMuted
                 trackInfo.codec = .init(publishOptions.codec)
                 trackInfo.codec.fmtp = publishOptions.fmtp
                 trackInfo.publishOptionID = Int32(publishOptions.id)
@@ -683,6 +700,17 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                 capturer: activeSession.capturer
             )
             try await activeSession.capturer.setCameraPosition(position)
+        }
+
+        if capturer == nil {
+            // Reconnect keeps this session and builds a new adapter.
+            // Adopt the live capturer so set and clear still reach it.
+            capturer = videoCaptureSessionProvider.activeSession?.capturer
+            if let capturer, videoCaptureSessionProvider.activeSession?.device != nil {
+                // The capture session is live, so `publish()` won't start it
+                // again. Let the mute adapter observe the app state.
+                await backgroundMuteAdapter.didStartCapturing(with: capturer)
+            }
         }
     }
 

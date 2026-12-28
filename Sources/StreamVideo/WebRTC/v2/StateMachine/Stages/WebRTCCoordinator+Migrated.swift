@@ -36,6 +36,11 @@ extension WebRTCCoordinator.StateMachine.Stage {
             super.init(id: .migrated, context: context)
         }
 
+        override func willTransitionAway() {
+            super.willTransitionAway()
+            disposableBag.removeAll()
+        }
+
         /// Performs the transition from a previous stage to this migrated stage.
         /// - Parameter previousStage: The stage from which the transition is
         ///   occurring.
@@ -87,10 +92,10 @@ extension WebRTCCoordinator.StateMachine.Stage {
                             peerConnection: nil,
                             details: coordinatorJoinDetails
                         )
-                    let sfuAdapter: SFUAdapter
+                    let grantedSFUAdapter: SFUAdapter?
                     let response: JoinCallResponse
                     do {
-                        (sfuAdapter, response) = try await context
+                        (grantedSFUAdapter, response) = try await context
                             .authenticator
                             .authenticate(
                                 coordinator: coordinator,
@@ -99,7 +104,8 @@ extension WebRTCCoordinator.StateMachine.Stage {
                                 create: false,
                                 ring: false,
                                 notify: false,
-                                options: context.recoveryJoinOptions()
+                                options: context.recoveryJoinOptions(),
+                                declaresPlaybackCapabilities: false
                             )
                     } catch {
                         // Authentication failed before assigning a new SFU, so
@@ -132,6 +138,14 @@ extension WebRTCCoordinator.StateMachine.Stage {
                             failure: nil
                         )
 
+                    // Migration never declares HLS support, so the backend
+                    // always assigns a new SFU.
+                    guard let sfuAdapter = grantedSFUAdapter else {
+                        throw ClientError("Missing SFU adapter.")
+                    }
+
+                    try Task.checkCancellation()
+
                     // Start observing SFU-full errors on the newly assigned SFU
                     // so chained migrations continue to work after this stage.
                     context.sfuFullObserver = .init(sfuAdapter)
@@ -141,6 +155,7 @@ extension WebRTCCoordinator.StateMachine.Stage {
                     /// ``SFUAdapter`` has changed to `.authenticating`.
                     try await context.authenticator.waitForAuthentication(on: sfuAdapter)
 
+                    try Task.checkCancellation()
                     /// With the ``SFUAdapter`` having a `connectionState` to
                     /// `.authenticating`, we store the instance on the ``WebRTCStateAdapter``.
                     await coordinator.stateAdapter.set(sfuAdapter: sfuAdapter)

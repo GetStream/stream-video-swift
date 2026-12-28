@@ -36,6 +36,10 @@ extension RTCAudioStore.Namespace {
             case let .activate(audioSession):
                 source.audioSessionDidActivate(audioSession)
                 updatedState.isActive = source.isActive
+                updatedState.callKitActivationCount += 1
+                // CallKit can change the route, so the cached
+                // override is no longer reliable.
+                updatedState.audioSessionConfiguration.overrideOutputAudioPort = .none
 
             case let .deactivate(audioSession):
                 source.audioSessionDidDeactivate(audioSession)

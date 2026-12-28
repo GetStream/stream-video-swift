@@ -156,11 +156,17 @@ struct DetailedCallingView<Factory: ViewFactory>: View {
                 Task {
                     await setPreferredVideoCodec(for: text)
                     if callAction == .joinCall {
+                        guard !viewModel.showLivestreamIfPlayerJoins(
+                            callType: callType,
+                            callId: text
+                        ) else { return }
                         await setEncryptionIfNeeded(for: text)
                         viewModel.joinCall(
                             callType: callType,
                             callId: text,
-                            encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest
+                            encryption: AppEnvironment.EncryptionKeys.shared.encryptionRequest,
+                            enableHLSPlayback: AppEnvironment.isCallTypeLivestream(callType)
+                                && AppEnvironment.hlsPlaybackIntegration == .enabled
                         )
                     } else {
                         if callFlow == .lobby {

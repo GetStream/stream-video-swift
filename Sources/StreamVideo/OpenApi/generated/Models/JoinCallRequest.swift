@@ -5,25 +5,43 @@
 import Foundation
 import StreamCore
 
-public final class JoinCallRequest: @unchecked Sendable, Encodable, JSONEncodable {
+public final class JoinCallRequestPrefer: RawRepresentable, Codable, CustomStringConvertible, Hashable, Sendable {
+    public let rawValue: String
+
+    public var description: String { rawValue }
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public static let hls = JoinCallRequestPrefer(rawValue: "hls")
+}
+
+public final class JoinCallRequest: Sendable, Encodable, JSONEncodable {
     /// if true the call will be created if it doesn't exist
-    public var create: Bool?
+    public let create: Bool?
     /// CallRequest is the payload for creating a call.
-    public var data: CallRequest?
+    public let data: CallRequest?
     /// the encryption mode the client intends to use for this join; the join is rejected if it does not match the call's encryption configuration
-    public var e2ee: Bool?
+    public let e2ee: Bool?
     /// if true, the participant will be marked as publsihing to large audience
-    public var hintHighScaleLivestreamPublisher: Bool?
-    public var location: String
-    public var membersLimit: Int?
+    public let hintHighScaleLivestreamPublisher: Bool?
+    public let location: String
+    public let membersLimit: Int?
     /// If the participant is migrating from another SFU, then this is the ID of the previous SFU
-    public var migratingFrom: String?
+    public let migratingFrom: String?
     /// List of SFU IDs to exclude when picking a new SFU for the participant
-    public var migratingFromList: [String]?
-    public var notify: Bool?
+    public let migratingFromList: [String]?
+    public let notify: Bool?
+    /// Playback modes other than WebRTC that the client can play. One of: hls. When empty, the response always contains SFU credentials
+    public let playbackCapabilities: [String]?
+    /// Playback mode the client prefers for this join, e.g. after a failed WebRTC join. One of: hls. Only honoured when listed in playback_capabilities and the call has a live HLS broadcast
+    public let prefer: JoinCallRequestPrefer?
     /// if true and the call is created, the notification will include ring=true
-    public var ring: Bool?
-    public var video: Bool?
+    public let ring: Bool?
+    /// SDK session ID for this call, the same value the SDK sends for its WebRTC sessions and HLS stats reports
+    public let unifiedSessionId: String?
+    public let video: Bool?
 
     public init(
         create: Bool? = nil,
@@ -35,7 +53,10 @@ public final class JoinCallRequest: @unchecked Sendable, Encodable, JSONEncodabl
         migratingFrom: String? = nil,
         migratingFromList: [String]? = nil,
         notify: Bool? = nil,
+        playbackCapabilities: [String]? = nil,
+        prefer: JoinCallRequestPrefer? = nil,
         ring: Bool? = nil,
+        unifiedSessionId: String? = nil,
         video: Bool? = nil
     ) {
         self.create = create
@@ -47,7 +68,10 @@ public final class JoinCallRequest: @unchecked Sendable, Encodable, JSONEncodabl
         self.migratingFrom = migratingFrom
         self.migratingFromList = migratingFromList
         self.notify = notify
+        self.playbackCapabilities = playbackCapabilities
+        self.prefer = prefer
         self.ring = ring
+        self.unifiedSessionId = unifiedSessionId
         self.video = video
     }
 
@@ -62,7 +86,10 @@ public final class JoinCallRequest: @unchecked Sendable, Encodable, JSONEncodabl
         try container.encodeIfPresent(migratingFrom, forKey: .migratingFrom)
         try container.encodeIfPresent(migratingFromList, forKey: .migratingFromList)
         try container.encodeIfPresent(notify, forKey: .notify)
+        try container.encodeIfPresent(playbackCapabilities, forKey: .playbackCapabilities)
+        try container.encodeIfPresent(prefer, forKey: .prefer)
         try container.encodeIfPresent(ring, forKey: .ring)
+        try container.encodeIfPresent(unifiedSessionId, forKey: .unifiedSessionId)
         try container.encodeIfPresent(video, forKey: .video)
     }
 }
@@ -78,7 +105,10 @@ extension JoinCallRequest: Hashable {
             lhs.migratingFrom == rhs.migratingFrom &&
             lhs.migratingFromList == rhs.migratingFromList &&
             lhs.notify == rhs.notify &&
+            lhs.playbackCapabilities == rhs.playbackCapabilities &&
+            lhs.prefer == rhs.prefer &&
             lhs.ring == rhs.ring &&
+            lhs.unifiedSessionId == rhs.unifiedSessionId &&
             lhs.video == rhs.video
     }
 
@@ -92,7 +122,10 @@ extension JoinCallRequest: Hashable {
         hasher.combine(migratingFrom)
         hasher.combine(migratingFromList)
         hasher.combine(notify)
+        hasher.combine(playbackCapabilities)
+        hasher.combine(prefer)
         hasher.combine(ring)
+        hasher.combine(unifiedSessionId)
         hasher.combine(video)
     }
 }

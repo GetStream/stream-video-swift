@@ -559,11 +559,15 @@ open class CallViewModel: ObservableObject {
     ///  - customData: Optional custom payload to associate with the call on creation.
     ///  - encryption: Optional encryption settings applied on get-or-create
     ///   (`auto-on` to require framed AES-GCM E2EE).
+    ///  - enableHLSPlayback: Whether the viewer opts in to HLS playback. The
+    ///   backend may then send the viewer to HLS instead of WebRTC. The
+    ///   default is `false`.
     public func joinCall(
         callType: String,
         callId: String,
         customData: [String: RawJSON]? = nil,
-        encryption: EncryptionSettingsRequest? = nil
+        encryption: EncryptionSettingsRequest? = nil,
+        enableHLSPlayback: Bool = false
     ) {
         setCallingState(.joining)
         enterCall(
@@ -571,7 +575,8 @@ open class CallViewModel: ObservableObject {
             callId: callId,
             members: [],
             customData: customData,
-            encryption: encryption
+            encryption: encryption,
+            enableHLSPlayback: enableHLSPlayback
         )
     }
     
@@ -777,7 +782,8 @@ open class CallViewModel: ObservableObject {
 
     /// Updates the track size for the provided participant.
     /// - Parameters:
-    ///  - trackSize: the size of the track.
+    ///  - trackSize: the size of the track in points. The SDK converts it
+    ///    to pixels before it requests the video from the SFU.
     ///  - participant: the call participant.
     public func updateTrackSize(_ trackSize: CGSize, for participant: CallParticipant) {
         Task(disposableBag: disposableBag, priority: .userInitiated) { [weak self] in
@@ -836,6 +842,8 @@ open class CallViewModel: ObservableObject {
         self.participantsLayout = participantsLayout
     }
 
+    /// Sets the active call. While a join is in progress, a `nil` call switches
+    /// to `.joining`, or keeps `.outgoing` for a ringing join.
     public func setActiveCall(
         _ call: Call?,
         file: StaticString = #file,
@@ -863,6 +871,18 @@ open class CallViewModel: ObservableObject {
             }
             self.call = call
         } else if call == nil, callingState != .idle {
+            // A pending join keeps its state: `.joining`, or `.outgoing` when
+            // ringing. A replaced call is detached.
+            if let pendingCall {
+                if !skipCallStateUpdates {
+                    setCallingState(.joining)
+                }
+                if self.call !== pendingCall {
+                    self.call = nil
+                }
+                return
+            }
+
             guard case .joining = callKitServiceObserver.value else {
                 setCallingState(.idle)
                 Task { @MainActor in
@@ -974,6 +994,7 @@ open class CallViewModel: ObservableObject {
         customData: [String: RawJSON]? = nil,
         policy: WebRTCJoinPolicy = .default,
         encryption: EncryptionSettingsRequest? = nil,
+        enableHLSPlayback: Bool = false,
         resumesRingingOnFailure: Bool = false
     ) {
         if enteringCallTask != nil || callingState == .inCall {
@@ -1018,6 +1039,7 @@ open class CallViewModel: ObservableObject {
                     ring: ring,
                     callSettings: settings,
                     policy: policy,
+                    enableHLSPlayback: enableHLSPlayback,
                     joinInterceptor: callJoinInterceptor
                 )
                 try Task.checkCancellation()

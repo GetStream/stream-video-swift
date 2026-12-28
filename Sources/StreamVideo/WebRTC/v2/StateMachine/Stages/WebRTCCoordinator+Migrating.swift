@@ -36,6 +36,11 @@ extension WebRTCCoordinator.StateMachine.Stage {
             super.init(id: .migrating, context: context)
         }
 
+        override func willTransitionAway() {
+            super.willTransitionAway()
+            disposableBag.removeAll()
+        }
+
         /// Performs the transition from a previous stage to this migrating
         /// stage.
         /// - Parameter previousStage: The stage from which the transition is

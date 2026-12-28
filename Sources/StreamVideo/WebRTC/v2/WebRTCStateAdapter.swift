@@ -47,6 +47,8 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
     let videoCaptureSessionProvider: VideoCaptureSessionProvider
     let screenShareSessionProvider: ScreenShareSessionProvider
     let audioSession: CallAudioSession
+    /// Owns the shared audio session while the call plays HLS.
+    let hlsAudioSession = HLSAudioSession()
     let trackStorage: WebRTCTrackStorage = .init()
 
     /// The latest non-empty session id observed during the call's lifetime.
@@ -112,6 +114,8 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
     private let rtcPeerConnectionCoordinatorFactory: RTCPeerConnectionCoordinatorProviding
     private let disposableBag = DisposableBag()
     private let peerConnectionsDisposableBag = DisposableBag()
+    private nonisolated let publisherNegotiationSubject =
+        PassthroughSubject<Bool, Never>()
     /// Holds temporary peer-connection trace subscriptions created before the
     /// stats adapter is available.
     private let pendingPeerConnectionTracesDisposableBag = DisposableBag()
@@ -323,6 +327,16 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         }
     }
 
+    /// `settings.backstage.enabled` for the current call.
+    /// Stored here so a stage reads the latest value. `Context` is a struct
+    /// and would keep the value from the last transition.
+    private(set) var isBackstageEnabled = false
+
+    /// Sets whether backstage is enabled for the current call.
+    func set(isBackstageEnabled value: Bool) {
+        isBackstageEnabled = value
+    }
+
     /// Sets the SFU (Selective Forwarding Unit) adapter and updates the stats
     /// reporter.
     func set(sfuAdapter value: SFUAdapter?) {
@@ -400,6 +414,15 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
     /// music or screenshare stash live output.
     nonisolated var requestedAudioFilter: AudioFilter? {
         audioBitrateProfileApplicator.requestedAudioFilter
+    }
+
+    /// Forwards the publisher's negotiation outcomes: `true` when the SFU
+    /// accepts one and `false` when it rejects one.
+    ///
+    /// It outlives the peer connections, so a subscriber stays attached
+    /// across rejoins.
+    nonisolated var publisherNegotiationPublisher: AnyPublisher<Bool, Never> {
+        publisherNegotiationSubject.eraseToAnyPublisher()
     }
 
     // MARK: - Client Capabilities
@@ -511,6 +534,11 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         /// Encrypt local tracks added after `setUp`. Must run before
         /// ``RTCPeerConnectionCoordinator/setUp(with:ownCapabilities:)``.
         publisher.attachE2EE(e2eeManager)
+        // Forward synchronously, so the order of the outcomes is kept.
+        publisher
+            .publisherNegotiationPublisher
+            .sink { [weak self] in self?.publisherNegotiationSubject.send($0) }
+            .store(in: peerConnectionsDisposableBag)
 
         trace(
             .init(
@@ -632,6 +660,7 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         // call does not inherit a music session.
         await resetAudioBitrateProfile()
         await audioSession.deactivate()
+        await hlsAudioSession.deactivate()
         await publisher?.close()
         await subscriber?.close()
         self.publisher = nil
@@ -1279,25 +1308,44 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
             return true
         }()
 
+        // Rejoin can run only after this session has activated.
+        // Owning an already active store is not activation.
+        let activeIdentifier = audioStore.state.activeSessionIdentifier
+        let callKitSessionAlreadyActive = sourceIsCallKit
+            && audioSession.didPerformActivation
+            && audioStore.state.isActive
+            && activeIdentifier == audioSession.identifier
+        // This session already activated, then another call took the
+        // store. Leave that call's module in place.
+        let otherCallOwnsActiveStore = sourceIsCallKit
+            && audioSession.didPerformActivation
+            && audioStore.state.isActive
+            && !activeIdentifier.isEmpty
+            && activeIdentifier != audioSession.identifier
         let isAudioEngineAvailable = peerConnectionFactory
             .audioEngineAvailabilityOverride
-            ?? (!sourceIsCallKit || audioStore.state.isActive)
+            ?? (!sourceIsCallKit || callKitSessionAlreadyActive)
         try peerConnectionFactory.audioDeviceModule
             .setEngineAvailability(isAudioEngineAvailable)
 
-        try await audioStore.dispatch(
-            [
-                // Claim ownership before installing the ADM so any late
-                // teardown from a previous call becomes a no-op. Both
-                // actions run in the same batch on the store's serial
-                // processing queue, so no other dispatch can interleave
-                // between them. That makes the ADM install implicitly
-                // ownership-safe and removes the need to wrap it in a
-                // `.conditioned(...)` action.
-                .setActiveSessionIdentifier(audioSession.identifier),
-                .setAudioDeviceModule(peerConnectionFactory.audioDeviceModule)
-            ]
-        ).result()
+        if !otherCallOwnsActiveStore {
+            // A call that starts while HLS plays needs the call category
+            // before it takes the store, and before CallKit activates it.
+            await audioSession.prepareToTakeOver()
+            try await audioStore.dispatch(
+                [
+                    // Claim ownership before installing the ADM so any late
+                    // teardown from a previous call becomes a no-op. Both
+                    // actions run in the same batch on the store's serial
+                    // processing queue, so no other dispatch can interleave
+                    // between them. That makes the ADM install implicitly
+                    // ownership-safe and removes the need to wrap it in a
+                    // `.conditioned(...)` action.
+                    .setActiveSessionIdentifier(audioSession.identifier),
+                    .setAudioDeviceModule(peerConnectionFactory.audioDeviceModule)
+                ]
+            ).result()
+        }
 
         audioSession.activate(
             callSettingsPublisher: $callSettings.removeDuplicates().eraseToAnyPublisher(),
@@ -1305,13 +1353,10 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
             delegate: self,
             statsAdapter: statsAdapter,
             /// When joining from CallKit we configure the session here but
-            /// never activate it ourselves. The ordering is: the joining
-            /// stage fulfils the pending answer action once the call has
-            /// joined, CallKit then activates the session and `didActivate`
-            /// dispatches `.callKit(.activate)` into the audio store, whose
-            /// `isActive` flip wakes the deferred activation scheduled by
-            /// `CallAudioSession` below. Activating locally as well would
-            /// race CallKit's ownership of the session.
+            /// never activate it ourselves. CallKit activates the session
+            /// after the answer action is fulfilled, and that activation
+            /// wakes the deferred `CallAudioSession` work. Activating
+            /// locally as well would race CallKit's ownership of the session.
             shouldSetActive: !sourceIsCallKit
         )
     }

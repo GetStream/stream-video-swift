@@ -89,6 +89,8 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
     @Atomic var stubbedFunctionInput: [FunctionKey: [FunctionInputKey]] = FunctionKey.allCases
         .reduce(into: [FunctionKey: [FunctionInputKey]]()) { $0[$1] = [] }
     @Atomic var recordedJoinInterceptors: [CallJoinIntercepting?] = []
+    /// The `enableHLSPlayback` value of each join.
+    @Atomic var recordedEnableHLSPlayback: [Bool] = []
     /// When set, `join` throws this error instead of returning the stubbed
     /// response, allowing tests to drive join-failure paths.
     var stubbedJoinError: Error?
@@ -99,6 +101,8 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
     /// Lets a test suspend a poll while another ring starts.
     var onUpdateRingState: (@Sendable () async throws -> Void)?
     var onGet: (@Sendable () async throws -> Void)?
+    /// Lets a test fail or suspend `accept`.
+    var onAccept: (@Sendable () async throws -> Void)?
     var onGetRingState: (@Sendable () async throws -> Void)?
     private(set) var ringStateRequests: [String?] = []
     /// When true, `reject` suspends until ``resumeReject()`` is called.
@@ -261,7 +265,8 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
     }
 
     override func accept() async throws -> AcceptCallResponse {
-        stubbedFunction[.accept] as! AcceptCallResponse
+        try await onAccept?()
+        return stubbedFunction[.accept] as! AcceptCallResponse
     }
 
     @discardableResult
@@ -293,9 +298,11 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
         notify: Bool = false,
         callSettings: CallSettings? = nil,
         policy: WebRTCJoinPolicy = .default,
+        enableHLSPlayback: Bool = false,
         joinInterceptor: CallJoinIntercepting? = nil
     ) async throws -> JoinCallResponse {
         defer { onJoinFinished?() }
+        recordedEnableHLSPlayback.append(enableHLSPlayback)
         stubbedFunctionInput[.join]?.append(
             .join(
                 create: create,
@@ -337,6 +344,7 @@ final class MockCall: Call, Mockable, @unchecked Sendable {
                 notify: notify,
                 callSettings: callSettings,
                 policy: policy,
+                enableHLSPlayback: enableHLSPlayback,
                 joinInterceptor: joinInterceptor
             )
         }

@@ -116,10 +116,15 @@ extension GoLiveRequest {
         startTranscription: Bool? = nil,
         transcriptionStorageName: String? = nil
     ) {
+        // The explicit nil arguments select the generated init. Without them,
+        // this init calls itself.
         self.init(
             recordingStorageName: recordingStorageName,
             startClosedCaption: startClosedCaption,
+            startCompositeRecording: nil,
             startHls: startHls,
+            startIndividualRecording: nil,
+            startRawRecording: nil,
             startRecording: startRecording,
             startTranscription: startTranscription,
             transcriptionStorageName: transcriptionStorageName
@@ -175,6 +180,8 @@ extension OwnUserResponse {
         teams: [String],
         updatedAt: Date
     ) {
+        // The explicit nil argument selects the generated init. Without it,
+        // overload ranking decides which init this calls.
         self.init(
             blockedUserIds: blockedUserIds,
             createdAt: createdAt,
@@ -187,6 +194,7 @@ extension OwnUserResponse {
             language: language,
             lastActive: lastActive,
             name: name,
+            pushPreferences: nil,
             role: role,
             teams: teams,
             updatedAt: updatedAt
@@ -308,5 +316,38 @@ extension UserResponse {
             teams: teams,
             updatedAt: updatedAt
         )
+    }
+}
+
+// MARK: - Playback
+
+extension PlaybackResponse {
+
+    /// The URL of the HLS playlist the backend granted.
+    ///
+    /// - Throws: A ``ClientError`` when the grant is not an HLS grant or when
+    ///   the playlist URL is not an absolute `https` URL.
+    func hlsPlaylistURL() throws -> URL {
+        guard type == .hls else {
+            throw ClientError("Unsupported playback type \(type.rawValue).")
+        }
+        guard let url = playlistUrl.hlsPlaylistURL else {
+            throw ClientError("Invalid HLS playlist URL.")
+        }
+        return url
+    }
+}
+
+extension String {
+
+    /// The string as an HLS playlist URL, or `nil` unless it is an absolute
+    /// `https` URL.
+    var hlsPlaylistURL: URL? {
+        guard
+            let url = URL(string: self),
+            url.scheme?.lowercased() == "https",
+            url.host?.isEmpty == false
+        else { return nil }
+        return url
     }
 }
