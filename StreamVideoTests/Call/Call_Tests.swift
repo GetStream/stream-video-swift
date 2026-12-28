@@ -992,6 +992,7 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             call.ringContext.didReceiveRing(ringId: "ring-2")
             return .dummy()
         }
+        defer { coordinator.onGetCall = nil }
 
         try await call.ring()
 
