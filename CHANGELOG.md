@@ -2,6 +2,15 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+# 2.0.0
+
+### ✅ Added
+- UI has been redesigned with the Stream Design System
+
+### 🔄 Changed
+- The `Appearance` object has been replaced with `VideoAppearance` object
+- `ViewFactory` methods now take an `options` argument
+
 # Upcoming
 
 ### ✅ Added
