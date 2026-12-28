@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - String enums in the API models, such as `OwnCapability`, are now `RawRepresentable` classes with a static property for each value. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 - Unknown server values keep their `rawValue` and no longer decode as `.unknown`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
-- `IngressAudioEncodingOptionsRequestChannels` and `IngressSourceRequestFps` are deprecated. Use `Int` values instead. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- `IngressAudioEncodingOptionsRequestChannels` and `IngressSourceRequestFps` are now typealiases of `Int`, so `._1`, `._2`, `._30` and `._60` no longer compile. Use `Int` values instead. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 
 # [1.59.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.59.0)
 _December 18, 2026_
