@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### ✅ Added
-- Add `Call.leaveAndWait(initiator:reason:)`, which returns when the SDK has released the call.
+- Add `Call.leaveAndWait(initiator:reason:)`, which returns when the SDK has released the call. [#1532](https://github.com/GetStream/stream-video-swift/pull/1532)
 - Add `CallNotification.leaveReasonUserInfoKey` and `CallNotification.activeCallReplacedReason` for `CallNotification.callEnded`. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - Add the `OwnCapability` values `sendClosedCaptionsCall`, `startFrameRecordCall`, `stopFrameRecordCall`, `startIndividualRecordCall`, `stopIndividualRecordCall`, `startRawRecordCall` and `stopRawRecordCall`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
