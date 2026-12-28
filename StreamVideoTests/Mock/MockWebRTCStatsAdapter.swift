@@ -60,6 +60,7 @@ final class MockWebRTCStatsAdapter: Mockable, WebRTCStatsAdapting, @unchecked Se
 
     let latestReportSubject: PassthroughSubject<CallStatsReport, Never> = .init()
     var consumedTraces: [WebRTCTrace] = []
+    var consumeHandler: (() -> Void)?
 
     // MARK: - WebRTCStatsAdapting
 
@@ -119,5 +120,6 @@ final class MockWebRTCStatsAdapter: Mockable, WebRTCStatsAdapting, @unchecked Se
     func consume(_ bucket: ConsumableBucket<WebRTCTrace>) {
         stubbedFunctionInput[.consume]?.append(.consume(bucket))
         consumedTraces.append(contentsOf: bucket.consume(flush: true))
+        consumeHandler?()
     }
 }

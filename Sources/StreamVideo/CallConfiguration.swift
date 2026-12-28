@@ -25,6 +25,9 @@ enum CallConfiguration {
         /// transition before the SDK proceeds without it.
         var joinInterception: TimeInterval
 
+        /// Timeout duration for waiting for a call to leave in seconds.
+        var leave: TimeInterval
+
         /// Timeout values for authentication in production environment.
         ///
         /// These values are used when the app is running in production mode.
@@ -32,7 +35,8 @@ enum CallConfiguration {
             join: 30,
             accept: 10,
             reject: 10,
-            joinInterception: 5
+            joinInterception: 5,
+            leave: 5
         )
 
         #if STREAM_TESTS
@@ -44,7 +48,8 @@ enum CallConfiguration {
             join: 10,
             accept: 10,
             reject: 10,
-            joinInterception: 10
+            joinInterception: 10,
+            leave: 2
         )
         #endif
     }

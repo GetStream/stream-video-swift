@@ -116,6 +116,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
     var sessionIDHandler: (@Sendable () async -> Void)?
     /// Runs when `joinCall` starts, before it records or answers.
     var joinCallHandler: (@Sendable () -> Void)?
+    /// Runs when `joinCall` returns or throws.
+    var joinCallEndedHandler: (@Sendable () -> Void)?
 
     /// Makes the player that the stats of an HLS player watch, instead of the
     /// HLS player. An HLS player cannot report a time control status that a
@@ -160,6 +162,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
         joinCallHandler?()
+        defer { joinCallEndedHandler?() }
         recordedEnableHLSPlayback.append(enableHLSPlayback)
         stubbedFunctionInput[.join]?.append(
             .join(

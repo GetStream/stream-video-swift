@@ -538,6 +538,19 @@ class CallController: @unchecked Sendable {
         webRTCCoordinator.leave(reason: reason, initiator: initiator)
     }
 
+    /// Waits until the WebRTC coordinator is idle.
+    ///
+    /// It asks the coordinator to leave once more, because a join can start it
+    /// after the first request was rejected.
+    func waitForLeave(reason: String?, initiator: Call.LeaveInitiator) async throws {
+        webRTCCoordinator.leave(reason: reason, initiator: initiator)
+        _ = try await webRTCCoordinator
+            .stateMachine
+            .publisher
+            .filter { $0.id == .idle }
+            .nextValue(timeout: CallConfiguration.timeout.leave)
+    }
+
     /// Cleans up the call controller.
     func cleanUp() {
         guard call != nil else { return }

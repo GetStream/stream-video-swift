@@ -761,6 +761,33 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         )
     }
 
+    /// Leaves the call and returns when the SDK has released it.
+    ///
+    /// It waits for this call only, not for a call that this leave replaced.
+    /// It returns after at most 5 seconds, returns early when the calling task
+    /// is cancelled, and never throws. The leave continues in both cases.
+    ///
+    /// - Parameters:
+    ///   - initiator: The source of the leave request. See
+    ///     ``leave(initiator:reason:)``.
+    ///   - reason: Optional reason forwarded to the SFU.
+    public func leaveAndWait(
+        initiator: LeaveInitiator = .unknown,
+        reason: String? = nil
+    ) async {
+        leave(initiator: initiator, reason: reason)
+        do {
+            try await callController.waitForLeave(reason: reason, initiator: initiator)
+            // One main-actor hop, so it needs no limit of its own.
+            _ = try await stateMachine
+                .publisher
+                .filter { $0.id != .leaving }
+                .nextValue()
+        } catch {
+            log.warning("Call cId:\(cId) has not finished leaving: \(error)")
+        }
+    }
+
     /// Identifies the source of a leave request in client call events.
     public struct LeaveInitiator: Hashable, Sendable {
         /// A user ended the call.
