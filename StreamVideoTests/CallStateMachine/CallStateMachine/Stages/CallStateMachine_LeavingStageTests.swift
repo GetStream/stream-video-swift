@@ -69,6 +69,15 @@ final class CallStateMachineStageLeavingStage_Tests:
         XCTAssertEqual(previousActiveCall.timesCalled(.leave), 0)
     }
 
+    func test_transition_callingStateIsLeft() async {
+        subject.transition = { self.transitionedToStage = $0 }
+
+        _ = subject.transition(from: .init(id: .joined, context: .init(call: call)))
+
+        await fulfilmentInMainActor { self.transitionedToStage?.id == .idle }
+        XCTAssertEqual(call.state.callingState, .left)
+    }
+
     func test_transition_resetsMicrophoneAudioBitrateProfile() async throws {
         try await call.microphone.setAudioBitrateProfile(.musicHighQuality)
         XCTAssertEqual(

@@ -138,6 +138,10 @@ extension Call.StateMachine.Stage {
                         }
                         transitionOrError(.joining(call, input: .join(input)))
                     } else {
+                        try? await update(
+                            callingState: input.callingStateBeforeJoin,
+                            of: call
+                        )
                         input.deliverySubject.send(completion: .failure(error))
                         // The call never joined, so there is nothing to leave.
                         // Evict it so the next lookup creates a fresh instance.
@@ -164,7 +168,7 @@ extension Call.StateMachine.Stage {
             call: Call,
             input: Context.JoinInput
         ) async throws -> JoinCallResponse {
-            try Task.checkCancellation()
+            try await update(callingState: .joining, of: call)
 
             try await leavePreviousActiveCallIfNeeded(for: call)
 
@@ -208,6 +212,7 @@ extension Call.StateMachine.Stage {
 
             await Task(disposableBag: disposableBag) { @MainActor [weak streamVideo] in
                 streamVideo?.state.activeCall = call
+                call.update(callingState: .joined)
 
                 // The call is now fully joined (including any interceptor
                 // delay). If the join was initiated from CallKit, invoke the
@@ -232,6 +237,19 @@ extension Call.StateMachine.Stage {
             call.callController.observeWebRTCStateUpdated()
 
             return response
+        }
+
+        /// Writes the calling state of a join that is still running.
+        ///
+        /// The cancellation check and the write share one main-actor hop, so a
+        /// join that a leave cancelled cannot overwrite its state.
+        @MainActor
+        private func update(
+            callingState: CallLifecycleState,
+            of call: Call
+        ) throws {
+            try Task.checkCancellation()
+            call.update(callingState: callingState)
         }
 
         /// Leaves the active call when it is a different call.

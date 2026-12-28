@@ -96,6 +96,10 @@ public class CallState: ObservableObject {
     @Published public internal(set) var egress: EgressResponse? { didSet { didUpdate(egress) } }
     @Published public internal(set) var session: CallSessionResponse?
     @Published public internal(set) var reconnectionStatus = ReconnectionStatus.connected
+
+    /// Where the call is. Observe it to pick the screen of the call.
+    @Published public internal(set) var callingState: CallLifecycleState = .idle
+
     @Published public internal(set) var anonymousParticipantCount: UInt32 = 0
     @Published public internal(set) var participantCount: UInt32 = 0
     @Published public internal(set) var isInitialized: Bool = false

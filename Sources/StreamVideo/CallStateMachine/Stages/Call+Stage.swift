@@ -40,6 +40,8 @@ extension Call.StateMachine {
                 /// Optional hook that runs after local join state has been
                 /// updated and before the joined transition is finalized.
                 var joinInterceptor: CallJoinIntercepting?
+                /// Restored when the join fails for good.
+                var callingStateBeforeJoin: CallLifecycleState = .idle
 
                 var currentNumberOfRetries = 0
                 var retryPolicy: RetryPolicy = .fastAndSimple

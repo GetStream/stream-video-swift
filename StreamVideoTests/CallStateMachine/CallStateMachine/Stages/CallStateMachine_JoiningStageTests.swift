@@ -369,6 +369,20 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         cancellable.cancel()
     }
 
+    func test_execute_joinSucceeds_callingStateGoesFromJoiningToJoined() async throws {
+        var callingStates: [CallLifecycleState] = []
+        let cancellable = call.state.$callingState.sink { callingStates.append($0) }
+        defer { cancellable.cancel() }
+
+        try await assertJoining(
+            makeJoinContext(maxRetries: 0),
+            joinResponse: JoinCallResponse.dummy(),
+            expectedTransition: .joined
+        )
+
+        XCTAssertEqual(callingStates, [.idle, .joining, .joined])
+    }
+
     func test_execute_withoutRetries_beginsObservingWebRTCStateOnCallController() async throws {
         let context = Call.StateMachine.Stage.Context(
             call: call,

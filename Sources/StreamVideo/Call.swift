@@ -206,6 +206,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             }
         }()
 
+        let callingStateBeforeJoin = await state.callingState
+
         let result: Any? = stateMachine.withLock { currentStage, transitionHandler in
             if
                 currentStage.id == .joined,
@@ -257,7 +259,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
                                 deliverySubject: deliverySubject,
                                 policy: policy,
                                 enableHLSPlayback: enableHLSPlayback,
-                                joinInterceptor: joinInterceptor
+                                joinInterceptor: joinInterceptor,
+                                callingStateBeforeJoin: callingStateBeforeJoin
                             )
                         )
                     )
@@ -1831,6 +1834,16 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             if reconnectionStatus != self.state.reconnectionStatus {
                 self.state.reconnectionStatus = reconnectionStatus
             }
+            /// A connection change matters only after the join. The first
+            /// ``CallLifecycleState/joined`` belongs to the joining stage.
+            switch (reconnectionStatus, self.state.callingState) {
+            case (.reconnecting, .joined), (.migrating, .joined):
+                self.update(callingState: .reconnecting)
+            case (.connected, .reconnecting):
+                self.update(callingState: .joined)
+            default:
+                break
+            }
         }
 
         guard
@@ -1843,6 +1856,13 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         subscribeToNoiseCancellationSettingsChanges()
         subscribeToTranscriptionSettingsChanges()
         subscribeToClosedCaptionsSettingsChanges()
+    }
+
+    @MainActor
+    internal func update(callingState: CallLifecycleState) {
+        if callingState != state.callingState {
+            state.callingState = callingState
+        }
     }
 
     internal func update(recordingState: RecordingState) {
