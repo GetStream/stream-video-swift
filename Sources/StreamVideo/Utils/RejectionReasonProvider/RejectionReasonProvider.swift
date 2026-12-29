@@ -134,81 +134,83 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
     /// Returns the backend leave reason for a ringing call that no longer
     /// needs to keep ringing on this device.
     func reason(callState: GetCallResponse) -> String? {
+        reason(
+            session: callState.call.session,
+            endedAt: callState.call.endedAt,
+            creatorId: callState.call.createdBy.id,
+            memberIds: callState.members.map(\.userId)
+        )
+    }
+
+    /// The rule of `reason(callState:)` for state that the call already holds.
+    func reason(
+        session: CallSessionResponse?,
+        endedAt: Date?,
+        creatorId: String,
+        memberIds: [String]
+    ) -> String? {
         guard let currentUserId = streamVideo?.user.id else {
             return HandledCallReason.notConfigured.rawValue
         }
 
-        if callHasEnded(callState) {
+        if endedAt != nil {
             return HandledCallReason.callHasEnded.rawValue
-        } else if currentUserRespondedElsewhere(callState, currentUserId: currentUserId) {
+        } else if currentUserRespondedElsewhere(session, currentUserId: currentUserId) {
             return HandledCallReason.userRespondedElsewhere.rawValue
-        } else if creatorHungUpAndNoOneElseAccepted(callState) {
+        } else if creatorHungUpAndNoOneElseAccepted(session, creatorId: creatorId) {
             return HandledCallReason.creatorRejected.rawValue
-        } else if otherParticipantsRejected(callState, currentUserId: currentUserId) {
+        } else if otherParticipantsRejected(
+            session,
+            creatorId: creatorId,
+            memberIds: memberIds,
+            currentUserId: currentUserId
+        ) {
             return HandledCallReason.allOtherParticipantsRejected.rawValue
         } else {
             return nil
         }
     }
 
+    /// The caller cancelled and no other invitee accepted. The current user's
+    /// own accept does not count.
+    func creatorHungUpAndNoOneElseAccepted(
+        _ session: CallSessionResponse?,
+        creatorId: String
+    ) -> Bool {
+        guard session?.rejectedBy[creatorId] != nil else {
+            return false
+        }
+
+        let currentUserId = streamVideo?.user.id
+        return session?.acceptedBy.keys.contains {
+            $0 != creatorId && $0 != currentUserId
+        } == false
+    }
+
     // MARK: - Private Helpers
 
-    private func callHasEnded(_ callState: GetCallResponse) -> Bool {
-        callState.call.endedAt != nil
-    }
-
     private func currentUserRespondedElsewhere(
-        _ callState: GetCallResponse,
+        _ session: CallSessionResponse?,
         currentUserId: String
     ) -> Bool {
-        let hasCurrentUserAcceptedElsewhere =
-            callState.call.session?.acceptedBy[currentUserId] != nil
-        let hasCurrentUserRejectedElsewhere =
-            callState.call.session?.rejectedBy[currentUserId] != nil
-        let hasCurrentUserMissed =
-            callState.call.session?.missedBy[currentUserId] != nil
-        return hasCurrentUserAcceptedElsewhere
-            || hasCurrentUserRejectedElsewhere
-            || hasCurrentUserMissed
-    }
-
-    private func creatorHungUpAndNoOneElseAccepted(
-        _ callState: GetCallResponse
-    ) -> Bool {
-        let creatorId = callState.call.createdBy.id
-
-        guard
-            callState.call.session?.rejectedBy[creatorId] != nil
-        else {
-            return false
-        }
-
-        let otherAcceptedParticipants = Set(
-            (callState.call.session?.acceptedBy ?? [:]).keys.filter { $0 != creatorId }
-        )
-
-        guard otherAcceptedParticipants.isEmpty else {
-            return false
-        }
-
-        return true
+        session?.acceptedBy[currentUserId] != nil
+            || session?.rejectedBy[currentUserId] != nil
+            || session?.missedBy[currentUserId] != nil
     }
 
     private func otherParticipantsRejected(
-        _ callState: GetCallResponse,
+        _ session: CallSessionResponse?,
+        creatorId: String,
+        memberIds: [String],
         currentUserId: String
     ) -> Bool {
-        let creatorId = callState.call.createdBy.id
-
         // Only invitees other than the current user and the creator count
         // toward the "everyone else rejected" rule.
         let otherParticipants = Set(
-            callState.members
-                .map(\.userId)
-                .filter { $0 != currentUserId && $0 != creatorId }
+            memberIds.filter { $0 != currentUserId && $0 != creatorId }
         )
         let rejectedOtherParticipants = Set(
-            (callState.call.session?.rejectedBy ?? [:])
+            (session?.rejectedBy ?? [:])
                 .keys
                 .filter { $0 != currentUserId && $0 != creatorId }
         )
