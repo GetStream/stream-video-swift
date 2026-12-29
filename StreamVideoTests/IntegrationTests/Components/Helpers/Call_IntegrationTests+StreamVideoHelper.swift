@@ -126,13 +126,13 @@ extension StreamVideo.Environment {
         var environment = Self()
         environment.callControllerBuilder = {
             defaultAPI,
-                user,
-                callId,
-                callType,
-                apiKey,
-                videoConfig,
-                initialCallSettings,
-                cachedLocation in
+            user,
+            callId,
+            callType,
+            apiKey,
+            videoConfig,
+            initialCallSettings,
+            cachedLocation in
             let peerConnectionFactory = PeerConnectionFactory.build(
                 audioProcessingModule: videoConfig.audioProcessingModule,
                 audioEngineAvailabilityOverride: false

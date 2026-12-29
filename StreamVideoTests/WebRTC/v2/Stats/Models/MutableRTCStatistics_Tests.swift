@@ -6,6 +6,7 @@
 import XCTest
 
 final class MutableRTCStatistics_Tests: XCTestCase, @unchecked Sendable {
+
     // MARK: - Tests
 
     func test_init_fromRTCStatistics() {
