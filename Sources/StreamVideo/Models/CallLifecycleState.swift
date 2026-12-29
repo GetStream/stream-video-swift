@@ -24,6 +24,6 @@ public enum CallLifecycleState: Equatable, Sendable {
     case joined
     /// The connection is being restored after the call was joined.
     case reconnecting
-    /// The call was left. A new join moves it to ``joining``.
+    /// The call was left. To rejoin, get a new call from `StreamVideo`.
     case left
 }
