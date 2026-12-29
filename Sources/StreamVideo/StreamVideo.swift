@@ -243,11 +243,12 @@ public class StreamVideo: ObservableObject, @unchecked Sendable {
             coordinatorClient.middlewares.append(anonymousAuth)
         }
         prefetchLocation()
-        observeCallRingEvents()
 
         if autoConnectOnInit {
             initialConnectIfRequired(apiKey: apiKey)
         }
+
+        observeCallRingEvents()
     }
 
     deinit {
@@ -825,8 +826,8 @@ extension StreamVideo {
     /// This method subscribes to `typeCallRingEvent` messages from the internal
     /// event stream. When such an event is received, it attempts to retrieve or
     /// create a `Call` object matching the event's call ID and type. Once the
-    /// call is found, it updates the call's state with the event data and sets it
-    /// as the current `ringingCall`.
+    /// call is found, it updates the call's state with the event data, starts
+    /// ringing the call and sets it as the current `ringingCall`.
     ///
     /// The resulting subscription is stored in `disposableBag` under a specific
     /// key to allow later cancellation or cleanup.

@@ -212,7 +212,7 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         ]
 
         for (before, after) in cases {
-            // A new call per case, so a late handler cannot end the wait.
+            // A new call per case, or `ringingCall` would already match.
             callId = .unique
             let call = subject.call(callType: callType, callId: callId)
             call.state.callingState = before

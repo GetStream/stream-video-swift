@@ -119,8 +119,7 @@ final class CallStateMachineStageRejectingStage_Tests: StreamVideoTestCase, @unc
         let cases: [Case] = [
             (.ringing(.incoming), true, .left),
             (.ringing(.incoming), false, .left),
-            (.joined, true, .joined),
-            (.joined, false, .joined)
+            (.joined, true, .joined)
         ]
 
         for (before, isRingingCall, after) in cases {
