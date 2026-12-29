@@ -57,6 +57,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// Provides access to moderation.
     public lazy var moderation = Moderation.Manager(self)
 
+    /// The ring that accept, reject and join answer.
+    let ringContext = CallRingContext()
+
     private let disposableBag = DisposableBag()
     internal let callController: CallController
     internal let coordinatorClient: DefaultAPIEndpoints
@@ -311,6 +314,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ) async throws -> GetCallResponse {
         if ring {
             try await streamVideo.requireCoordinatorConnection()
+            // The response has no ring id. Clear a stale one before the
+            // request, so that an id from the new ring event stays.
+            await ringContext.didReceiveRing(ringId: nil)
         }
         let response = try await coordinatorClient.getCall(
             type: callType,
@@ -464,7 +470,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             id: callId,
             getOrCreateCallRequest: request
         )
-        await state.update(from: response)
+        await MainActor.run {
+            state.update(from: response)
+            ringContext.didReceiveResponse(ringId: response.ringId)
+        }
         if ring {
             configureOutgoingRingingController()
             await MainActor.run { streamVideo.state.ringingCall = self }
@@ -487,6 +496,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             id: callId,
             ringCallRequest: request
         )
+        await ringContext.didReceiveResponse(ringId: response.ringId)
         return response
     }
 
@@ -1872,6 +1882,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         await Task(disposableBag: disposableBag) { @MainActor [weak self] in
             guard let self else { return }
             self.state.updateState(from: videoEvent)
+            self.ringContext.didReceiveEvent(
+                videoEvent,
+                currentUserId: self.streamVideo.user.id
+            )
         }.value
 
         eventSubject.send(event)
