@@ -170,6 +170,8 @@ extension Call.StateMachine.Stage {
 
             try Task.checkCancellation()
 
+            call.restoreAfterLeave()
+
             let response = try await call.callController.joinCall(
                 create: input.create,
                 callSettings: input.callSettings,
