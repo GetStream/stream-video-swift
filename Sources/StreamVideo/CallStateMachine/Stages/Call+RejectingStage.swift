@@ -89,12 +89,14 @@ extension Call.StateMachine.Stage {
 
                     try Task.checkCancellation()
 
-                    if streamVideo.state.ringingCall?.cId == call.cId {
-                        await Task(disposableBag: disposableBag) { @MainActor [weak streamVideo] in
+                    await Task(disposableBag: disposableBag) { @MainActor [weak streamVideo] in
+                        if case .ringing = call.state.callingState {
                             call.update(callingState: .left)
+                        }
+                        if streamVideo?.state.ringingCall?.cId == call.cId {
                             streamVideo?.state.ringingCall = nil
-                        }.value
-                    }
+                        }
+                    }.value
 
                     try Task.checkCancellation()
 

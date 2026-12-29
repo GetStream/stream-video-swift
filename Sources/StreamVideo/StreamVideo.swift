@@ -243,12 +243,11 @@ public class StreamVideo: ObservableObject, @unchecked Sendable {
             coordinatorClient.middlewares.append(anonymousAuth)
         }
         prefetchLocation()
+        observeCallRingEvents()
 
         if autoConnectOnInit {
             initialConnectIfRequired(apiKey: apiKey)
         }
-
-        observeCallRingEvents()
     }
 
     deinit {
@@ -862,22 +861,6 @@ extension StreamVideo: WSEventsSubscriber {
     
     func onEvent(_ event: WrappedEvent) async {
         eventSubject.send(event)
-        checkRingEvent(event)
-    }
-
-    private func checkRingEvent(_ event: WrappedEvent) {
-        if case let .typeCallRingEvent(ringEvent) = event.unwrap() {
-            let call = call(
-                callType: ringEvent.call.type,
-                callId: ringEvent.call.id
-            )
-            Task(disposableBag: disposableBag) { @MainActor [weak self, call] in
-                guard let self else { return }
-                call.state.update(from: ringEvent)
-                call.startRinging(.incoming)
-                self.state.ringingCall = call
-            }
-        }
     }
 }
 

@@ -288,8 +288,9 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                     !callEntry.hasBeenAnswered
                 else { return }
 
+                // Outside the check: `ringingCall` can be an older instance.
+                callEntry.call.startRinging(.incoming)
                 if streamVideo.state.ringingCall?.cId != callEntry.call.cId {
-                    callEntry.call.startRinging(.incoming)
                     streamVideo.state.ringingCall = callEntry.call
                 }
 

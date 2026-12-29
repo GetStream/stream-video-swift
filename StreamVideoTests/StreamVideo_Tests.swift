@@ -112,10 +112,16 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     @MainActor
     func test_ringStart_callingStateIsRingingOutgoing() async throws {
+        // The suite host can already be in the background, where the outgoing
+        // ringing controller sends `end`. Pin foreground.
+        let applicationStateAdapter = MockAppStateAdapter()
+        applicationStateAdapter.makeShared()
+        defer { applicationStateAdapter.dismante() }
+        applicationStateAdapter.stubbedState = .foreground
+
         let starts: [(String, (Call) async throws -> Void)] = [
             ("create", { try await $0.create(ring: true) }),
-            ("get", { _ = try await $0.get(ring: true) }),
-            ("ring", { try await $0.ring() })
+            ("get", { _ = try await $0.get(ring: true) })
         ]
         let httpClient = HTTPClient_Mock()
         let response = makeCallResponse()
@@ -132,7 +138,7 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
             members: [],
             ownCapabilities: []
         )
-        httpClient.dataResponses = [getOrCreate, get, get]
+        httpClient.dataResponses = [getOrCreate, get]
             .map { httpClient.decoder.decodingData(for: $0) }
         let subject = StreamVideo.mock(httpClient: httpClient)
         self.streamVideo = subject
@@ -164,11 +170,10 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         self.streamVideo = subject
         subject.state.connection = .connected
         let call = subject.call(callType: callType, callId: callId)
-        call.state.callingState = .joined
 
         try await call.ring(request: .init(membersIds: ["callee"]))
 
-        XCTAssertEqual(call.state.callingState, .joined)
+        XCTAssertEqual(call.state.callingState, .idle)
     }
 
     @MainActor

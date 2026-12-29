@@ -110,16 +110,40 @@ final class CallStateMachineStageRejectingStage_Tests: StreamVideoTestCase, @unc
         XCTAssertEqual(mockDefaultAPI.timesCalled(.rejectCall), 1)
     }
 
-    func test_execute_callIsNotTheRingingCall_callingStateIsNotChanged() async {
-        let (call, subject) = await prepare()
-        await MainActor.run { call.state.callingState = .joined }
-        mockDefaultAPI.stub(for: .rejectCall, with: response)
+    func test_execute_leftIsReportedOnlyForARingingCall() async {
+        typealias Case = (
+            before: CallLifecycleState,
+            isRingingCall: Bool,
+            after: CallLifecycleState
+        )
+        let cases: [Case] = [
+            (.ringing(.incoming), true, .left),
+            (.ringing(.incoming), false, .left),
+            (.joined, true, .joined),
+            (.joined, false, .joined)
+        ]
 
-        _ = subject.transition(from: .idle(.init(call: call)))
+        for (before, isRingingCall, after) in cases {
+            transitionedToStage = nil
+            let (call, subject) = await prepare()
+            let otherCall = await MainActor.run { MockCall(.dummy(callId: .unique)) }
+            await MainActor.run {
+                call.state.callingState = before
+                streamVideo.state.ringingCall = isRingingCall ? call : otherCall
+            }
+            mockDefaultAPI.stub(for: .rejectCall, with: response)
 
-        await fulfilmentInMainActor { self.transitionedToStage?.id == .rejected }
-        let callingState = await call.state.callingState
-        XCTAssertEqual(callingState, .joined)
+            _ = subject.transition(from: .idle(.init(call: call)))
+
+            await fulfilmentInMainActor { self.transitionedToStage?.id == .rejected }
+            let callingState = await call.state.callingState
+            let ringingCall = streamVideo.state.ringingCall
+            XCTAssertEqual(callingState, after, "\(before) \(isRingingCall)")
+            XCTAssertTrue(
+                ringingCall === (isRingingCall ? nil : otherCall),
+                "\(before) \(isRingingCall)"
+            )
+        }
     }
 
     // MARK: - Private Helpers
