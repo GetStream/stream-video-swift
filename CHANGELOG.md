@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 
 ### 🐞 Fixed
-- Video, call state and leaving now work after you leave a call and join the same `Call` object again.
+- Video, call state and leaving now work after you leave a call and join the same `Call` object again. [#1538](https://github.com/GetStream/stream-video-swift/pull/1538)
 - Joining another call now leaves the current call before starting the new join. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - A call now leaves with the reason `repeated_negotiation_failures` when the SFU keeps rejecting published tracks, instead of staying joined without outgoing media. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - A second call answered through CallKit now uses the speaker when requested. [#1518](https://github.com/GetStream/stream-video-swift/pull/1518)
