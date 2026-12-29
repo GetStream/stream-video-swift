@@ -5,11 +5,11 @@
 import Combine
 import Foundation
 
-/// An asynchronous ringing-call refresh.
+/// An asynchronous ringing-call action.
 typealias RingingRecoveryAction = @Sendable () async throws -> Void
 
-/// Decides when and how to refresh a ringing call.
+/// Decides when and how to act on a ringing call.
 protocol RingingRecoveryPolicy {
-    /// Refreshes requested by this policy.
+    /// Actions requested by this policy.
     var actionPublisher: AnyPublisher<RingingRecoveryAction, Never> { get }
 }

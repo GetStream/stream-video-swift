@@ -49,8 +49,7 @@ final class HandledRingingRecoveryPolicy_Tests: XCTestCase, @unchecked Sendable 
             ("accepted", .dummy(acceptedBy: [userId: Date()]), nil, .userRespondedElsewhere),
             ("rejected", .dummy(rejectedBy: [userId: Date()]), nil, .userRespondedElsewhere),
             ("missed", .dummy(missedBy: [userId: Date()]), nil, .userRespondedElsewhere),
-            ("cancelled", .dummy(rejectedBy: [creatorId: Date()]), nil, .creatorRejected),
-            ("all rejected", .dummy(rejectedBy: ["other": Date()]), nil, .allOtherParticipantsRejected)
+            ("cancelled", .dummy(rejectedBy: [creatorId: Date()]), nil, .creatorRejected)
         ]
 
         for (name, session, endedAt, reason) in outcomes {
@@ -81,10 +80,20 @@ final class HandledRingingRecoveryPolicy_Tests: XCTestCase, @unchecked Sendable 
         XCTAssertEqual(actions, 2)
     }
 
-    func test_incomingRing_stillOpen_keepsRinging() async throws {
+    func test_incomingRing_otherInviteeDeclines_keepsRinging() async throws {
         makeRingingCall()
 
-        call.state.session = .dummy(acceptedBy: ["other": Date()])
+        call.state.session = .dummy(rejectedBy: ["other": Date()])
+        try await runPolicy()
+
+        XCTAssertEqual(leaveReasons, [])
+        XCTAssertTrue(mockStreamVideo.state.ringingCall === call)
+    }
+
+    func test_outgoingRing_callCreatedByOther_theyDecline_keepsRinging() async throws {
+        makeRingingCall(direction: .outgoing)
+
+        call.state.session = .dummy(rejectedBy: [creatorId: Date()])
         try await runPolicy()
 
         XCTAssertEqual(leaveReasons, [])
@@ -215,7 +224,10 @@ final class HandledRingingRecoveryPolicy_Tests: XCTestCase, @unchecked Sendable 
         }
     }
 
-    private func makeRingingCall(createdBy: String? = nil) {
+    private func makeRingingCall(
+        createdBy: String? = nil,
+        direction: CallLifecycleState.Direction = .incoming
+    ) {
         mockStreamVideo.state.ringingCall = nil
         callController = MockCallController()
         call = Call(
@@ -226,7 +238,7 @@ final class HandledRingingRecoveryPolicy_Tests: XCTestCase, @unchecked Sendable 
         )
         call.state.createdBy = .dummy(id: createdBy ?? creatorId)
         call.state.members = [creatorId, userId, "other"].map { Member(userId: $0) }
-        call.startRinging(.incoming)
+        call.startRinging(direction)
         mockStreamVideo.state.ringingCall = call
     }
 
@@ -269,7 +281,6 @@ final class HandledRingingRecoveryPolicy_Tests: XCTestCase, @unchecked Sendable 
             // The join response replaced the state before the interceptor.
             await fulfilmentInMainActor { interceptor.isSuspended }
             call.state.createdBy = .dummy(id: creatorId)
-            call.state.members = [creatorId, userId].map { Member(userId: $0) }
         }
     }
 }

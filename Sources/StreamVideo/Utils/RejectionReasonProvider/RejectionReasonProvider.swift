@@ -134,20 +134,29 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
     /// Returns the backend leave reason for a ringing call that no longer
     /// needs to keep ringing on this device.
     func reason(callState: GetCallResponse) -> String? {
-        reason(
+        if let reason = reason(
             session: callState.call.session,
             endedAt: callState.call.endedAt,
-            creatorId: callState.call.createdBy.id,
-            memberIds: callState.members.map(\.userId)
-        )
+            creatorId: callState.call.createdBy.id
+        ) {
+            return reason
+        }
+
+        guard
+            let currentUserId = streamVideo?.user.id,
+            otherParticipantsRejected(callState, currentUserId: currentUserId)
+        else {
+            return nil
+        }
+        return HandledCallReason.allOtherParticipantsRejected.rawValue
     }
 
-    /// The rule of `reason(callState:)` for state that the call already holds.
+    /// The rules of `reason(callState:)` for state that the call already
+    /// holds. It leaves out "everyone else rejected", which is for pushes.
     func reason(
         session: CallSessionResponse?,
         endedAt: Date?,
-        creatorId: String,
-        memberIds: [String]
+        creatorId: String
     ) -> String? {
         guard let currentUserId = streamVideo?.user.id else {
             return HandledCallReason.notConfigured.rawValue
@@ -159,13 +168,6 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
             return HandledCallReason.userRespondedElsewhere.rawValue
         } else if creatorHungUpAndNoOneElseAccepted(session, creatorId: creatorId) {
             return HandledCallReason.creatorRejected.rawValue
-        } else if otherParticipantsRejected(
-            session,
-            creatorId: creatorId,
-            memberIds: memberIds,
-            currentUserId: currentUserId
-        ) {
-            return HandledCallReason.allOtherParticipantsRejected.rawValue
         } else {
             return nil
         }
@@ -199,18 +201,20 @@ final class StreamRejectionReasonProvider: RejectionReasonProviding, @unchecked 
     }
 
     private func otherParticipantsRejected(
-        _ session: CallSessionResponse?,
-        creatorId: String,
-        memberIds: [String],
+        _ callState: GetCallResponse,
         currentUserId: String
     ) -> Bool {
+        let creatorId = callState.call.createdBy.id
+
         // Only invitees other than the current user and the creator count
         // toward the "everyone else rejected" rule.
         let otherParticipants = Set(
-            memberIds.filter { $0 != currentUserId && $0 != creatorId }
+            callState.members
+                .map(\.userId)
+                .filter { $0 != currentUserId && $0 != creatorId }
         )
         let rejectedOtherParticipants = Set(
-            (session?.rejectedBy ?? [:])
+            (callState.call.session?.rejectedBy ?? [:])
                 .keys
                 .filter { $0 != currentUserId && $0 != creatorId }
         )

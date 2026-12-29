@@ -66,7 +66,6 @@ final class HandledRingingRecoveryPolicy: RingingRecoveryPolicy, @unchecked Send
             let streamVideo,
             streamVideo.state.ringingCall === call,
             let creatorId = call.state.createdBy?.id,
-            creatorId != streamVideo.user.id,
             let reason = leaveReason(for: call, creatorId: creatorId)
         else {
             return
@@ -79,15 +78,16 @@ final class HandledRingingRecoveryPolicy: RingingRecoveryPolicy, @unchecked Send
     @MainActor
     private func leaveReason(for call: Call, creatorId: String) -> String? {
         switch call.stageID {
-        case .idle:
+        case .idle where call.state.callingState == .ringing(.incoming):
             return rejectionReasonProvider.reason(
                 session: call.state.session,
                 endedAt: call.state.endedAt,
-                creatorId: creatorId,
-                memberIds: call.state.members.map(\.id)
+                creatorId: creatorId
             )
         // This device is answering, so only the caller can still end the ring.
         case .accepting, .accepted, .joining:
+            // The caller joins here too, and cannot cancel their own ring.
+            guard creatorId != streamVideo?.user.id else { return nil }
             return rejectionReasonProvider.creatorHungUpAndNoOneElseAccepted(
                 call.state.session,
                 creatorId: creatorId
