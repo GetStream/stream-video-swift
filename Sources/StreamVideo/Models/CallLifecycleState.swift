@@ -14,7 +14,7 @@ public enum CallLifecycleState: Equatable, Sendable {
         case outgoing
     }
 
-    /// Nothing happened yet, or a join failed.
+    /// Nothing happened yet.
     case idle
     /// The call is ringing.
     case ringing(Direction)

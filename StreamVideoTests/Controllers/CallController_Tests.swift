@@ -732,6 +732,61 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(call.state.callingState, .left)
     }
 
+    @MainActor
+    func test_idleStage_joinedCall_callingStateIsLeft() async {
+        let call = Call.dummy(callController: subject)
+        call.state.callingState = .joined
+
+        await enterStage(.idle)
+
+        await fulfilmentInMainActor { call.state.callingState == .left }
+    }
+
+    @MainActor
+    func test_idleStage_reconnectingCall_callingStateIsLeft() async {
+        let call = Call.dummy(callController: subject)
+        call.state.callingState = .reconnecting
+
+        await enterStage(.idle)
+
+        await fulfilmentInMainActor { call.state.callingState == .left }
+    }
+
+    @MainActor
+    func test_disconnectedStage_joinedCall_callingStateIsReconnecting() async {
+        let call = Call.dummy(callController: subject)
+        call.state.callingState = .joined
+
+        await enterStage(.disconnected)
+
+        await fulfilmentInMainActor { call.state.callingState == .reconnecting }
+        XCTAssertEqual(call.state.reconnectionStatus, .connected)
+    }
+
+    @MainActor
+    func test_fastReconnectingStage_joinedCall_callingStateIsReconnecting() async {
+        let call = Call.dummy(callController: subject)
+        call.state.callingState = .joined
+
+        await enterStage(.fastReconnecting)
+
+        await fulfilmentInMainActor { call.state.callingState == .reconnecting }
+        XCTAssertEqual(call.state.reconnectionStatus, .connected)
+    }
+
+    @MainActor
+    func test_disconnectedStage_callStillJoining_callingStateStaysJoining() async {
+        let call = Call.dummy(callController: subject)
+        call.state.callingState = .joining
+
+        await enterStage(.disconnected)
+        // The next stage proves that the controller handled the one before it.
+        await enterStage(.rejoining)
+        await fulfilmentInMainActor { call.state.reconnectionStatus == .reconnecting }
+
+        XCTAssertEqual(call.state.callingState, .joining)
+    }
+
     // MARK: - HLS player
 
     @MainActor

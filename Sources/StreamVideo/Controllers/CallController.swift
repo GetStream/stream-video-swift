@@ -887,6 +887,12 @@ class CallController: @unchecked Sendable {
             call?.update(reconnectionStatus: .reconnecting)
         case .migrating:
             call?.update(reconnectionStatus: .migrating)
+        case .disconnected, .fastReconnecting:
+            /// ``CallState/reconnectionStatus`` keeps its value here.
+            Task(disposableBag: disposableBag) { @MainActor [weak call] in
+                guard call?.state.callingState == .joined else { return }
+                call?.update(callingState: .reconnecting)
+            }
         case .leaving:
             call?.leave()
         case .hlsPlayback:

@@ -206,8 +206,6 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             }
         }()
 
-        let callingStateBeforeJoin = await state.callingState
-
         let result: Any? = stateMachine.withLock { currentStage, transitionHandler in
             if
                 currentStage.id == .joined,
@@ -259,8 +257,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
                                 deliverySubject: deliverySubject,
                                 policy: policy,
                                 enableHLSPlayback: enableHLSPlayback,
-                                joinInterceptor: joinInterceptor,
-                                callingStateBeforeJoin: callingStateBeforeJoin
+                                joinInterceptor: joinInterceptor
                             )
                         )
                     )
@@ -1841,6 +1838,8 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
                 self.update(callingState: .reconnecting)
             case (.connected, .reconnecting):
                 self.update(callingState: .joined)
+            case (.disconnected, .joined), (.disconnected, .reconnecting):
+                self.update(callingState: .left)
             default:
                 break
             }

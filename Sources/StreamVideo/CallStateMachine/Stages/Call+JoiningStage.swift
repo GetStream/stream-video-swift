@@ -80,10 +80,14 @@ extension Call.StateMachine.Stage {
 
                 guard
                     let call = context.call,
-                    case let .join(input) = context.input
+                    case var .join(input) = context.input
                 else {
                     transitionErrorOrLog(ClientError("Invalid input to join call."))
                     return
+                }
+
+                if input.currentNumberOfRetries == 0 {
+                    input.callingStateBeforeJoin = await call.state.callingState
                 }
 
                 log.debug("Will attempt joining call id:\(call.callId) type:\(call.callType) with input: \(input).")
@@ -113,7 +117,6 @@ extension Call.StateMachine.Stage {
                         return
                     }
 
-                    var input = input
                     input.currentNumberOfRetries += 1
                     let isUnrecoverable = (error as? APIError)?.unrecoverable == true
 
@@ -208,27 +211,7 @@ extension Call.StateMachine.Stage {
                 timeout: CallConfiguration.timeout.joinInterception
             )
 
-            try Task.checkCancellation()
-
-            await Task(disposableBag: disposableBag) { @MainActor [weak streamVideo] in
-                streamVideo?.state.activeCall = call
-                call.update(callingState: .joined)
-
-                // The call is now fully joined (including any interceptor
-                // delay). If the join was initiated from CallKit, invoke the
-                // completion hook so the pending `CXAnswerCallAction` is
-                // fulfilled. This is the audio hand-off point: the WebRTC
-                // layer configured the session earlier with
-                // `shouldSetActive: false`, so once CallKit (now fulfilled)
-                // activates the session and `didActivate` dispatches the
-                // activation into the audio store, the deferred activation
-                // wakes up and audio starts. Failure paths never reach this
-                // point; they complete the action through `CallKitService`'s
-                // join error handling.
-                if case let .callKit(completion) = call.state.joinSource {
-                    completion.complete()
-                }
-            }.value
+            try await didJoin(call)
 
             try Task.checkCancellation()
 
@@ -237,6 +220,32 @@ extension Call.StateMachine.Stage {
             call.callController.observeWebRTCStateUpdated()
 
             return response
+        }
+
+        /// Publishes the joined call.
+        ///
+        /// The cancellation check and the writes share one main-actor hop, so
+        /// a join that a leave cancelled cannot report the call as joined.
+        @MainActor
+        private func didJoin(_ call: Call) throws {
+            try Task.checkCancellation()
+            streamVideo.state.activeCall = call
+            call.update(callingState: .joined)
+
+            // The call is now fully joined (including any interceptor
+            // delay). If the join was initiated from CallKit, invoke the
+            // completion hook so the pending `CXAnswerCallAction` is
+            // fulfilled. This is the audio hand-off point: the WebRTC
+            // layer configured the session earlier with
+            // `shouldSetActive: false`, so once CallKit (now fulfilled)
+            // activates the session and `didActivate` dispatches the
+            // activation into the audio store, the deferred activation
+            // wakes up and audio starts. Failure paths never reach this
+            // point; they complete the action through `CallKitService`'s
+            // join error handling.
+            if case let .callKit(completion) = call.state.joinSource {
+                completion.complete()
+            }
         }
 
         /// Writes the calling state of a join that is still running.
