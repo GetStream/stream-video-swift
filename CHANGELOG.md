@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Local video now starts when a call is joined after Picture-in-Picture was used, without a camera toggle. [#1510](https://github.com/GetStream/stream-video-swift/pull/1510)
 
 ### 🔄 Changed
-- Updated WebRTC to 156.0.11. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
+- Updated WebRTC to 156.0.12. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
 - `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 
 # [1.59.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.59.0)
