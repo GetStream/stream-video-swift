@@ -57,8 +57,10 @@ public final class ReportHLSStatsRequest: Sendable, Encodable, JSONEncodable {
     public let stats: HLSPlaybackStats?
     /// playback.stats_token from the join call response that sent the viewer to HLS
     public let statsToken: String
-    /// When the reported state happened on the client, Unix time in milliseconds (UTC). Defaults to the time the server receives the report; a time in the future is capped to it
-    public let timestamp: Int
+    /// Client time of the report, Unix time in milliseconds (UTC) Deprecated: ignored; the server dates every report at the time it receives it
+    @available(*, deprecated, message: "ignored; the server dates every report at the time it receives it")
+    public var timestamp: Int { _timestamp }
+    private let _timestamp: Int
     /// Report type. One of: started, stats, ended
     public let type: ReportHLSStatsRequestType
     /// SDK session ID for this call, the same value the SDK sends for its WebRTC sessions. Links the viewer's HLS and WebRTC sessions in call stats
@@ -96,7 +98,7 @@ public final class ReportHLSStatsRequest: Sendable, Encodable, JSONEncodable {
         self.sdkVersion = sdkVersion
         self.stats = stats
         self.statsToken = statsToken
-        self.timestamp = timestamp
+        self._timestamp = timestamp
         self.type = type
         self.unifiedSessionId = unifiedSessionId
         self.userSessionId = userSessionId
@@ -116,7 +118,7 @@ public final class ReportHLSStatsRequest: Sendable, Encodable, JSONEncodable {
         try container.encodeIfPresent(sdkVersion, forKey: .sdkVersion)
         try container.encodeIfPresent(stats, forKey: .stats)
         try container.encode(statsToken, forKey: .statsToken)
-        try container.encode(timestamp, forKey: .timestamp)
+        try container.encode(_timestamp, forKey: .timestamp)
         try container.encode(type, forKey: .type)
         try container.encode(unifiedSessionId, forKey: .unifiedSessionId)
         try container.encode(userSessionId, forKey: .userSessionId)
@@ -137,7 +139,7 @@ extension ReportHLSStatsRequest: Hashable {
             lhs.sdkVersion == rhs.sdkVersion &&
             lhs.stats == rhs.stats &&
             lhs.statsToken == rhs.statsToken &&
-            lhs.timestamp == rhs.timestamp &&
+            lhs._timestamp == rhs._timestamp &&
             lhs.type == rhs.type &&
             lhs.unifiedSessionId == rhs.unifiedSessionId &&
             lhs.userSessionId == rhs.userSessionId
@@ -156,7 +158,7 @@ extension ReportHLSStatsRequest: Hashable {
         hasher.combine(sdkVersion)
         hasher.combine(stats)
         hasher.combine(statsToken)
-        hasher.combine(timestamp)
+        hasher.combine(_timestamp)
         hasher.combine(type)
         hasher.combine(unifiedSessionId)
         hasher.combine(userSessionId)

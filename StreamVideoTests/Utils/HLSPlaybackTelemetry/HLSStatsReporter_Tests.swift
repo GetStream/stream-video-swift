@@ -34,7 +34,6 @@ final class HLSStatsReporter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(report?.callSessionId, "session-1")
         XCTAssertEqual(report?.unifiedSessionId, "unified-1")
         XCTAssertEqual(report?.userSessionId.isEmpty, false)
-        XCTAssertEqual(report?.timestamp, 1_700_000_000_000)
         XCTAssertEqual(report?.sdk, SystemEnvironment.sdkName)
         XCTAssertEqual(report?.sdkVersion, SystemEnvironment.version)
         XCTAssertNil(report?.endReason)
@@ -55,6 +54,7 @@ final class HLSStatsReporter_Tests: XCTestCase, @unchecked Sendable {
             )
             XCTAssertEqual(json["stats_token"] as? String, "token-1")
             XCTAssertEqual(json["unified_session_id"] as? String, "unified-1")
+            XCTAssertEqual(json["timestamp"] as? Int, 1_700_000_000_000)
         }
     }
 

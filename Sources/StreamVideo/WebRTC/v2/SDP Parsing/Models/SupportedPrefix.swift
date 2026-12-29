@@ -43,8 +43,8 @@ enum SupportedPrefix: String, Hashable, CaseIterable {
     static func isPrefixSupported(for line: String) -> SupportedPrefix {
         guard
             let supportedPrefix = SupportedPrefix
-            .allCases
-            .first(where: { $0 != .unsupported && line.hasPrefix($0.rawValue) })
+                .allCases
+                .first(where: { $0 != .unsupported && line.hasPrefix($0.rawValue) })
         else {
             return .unsupported
         }

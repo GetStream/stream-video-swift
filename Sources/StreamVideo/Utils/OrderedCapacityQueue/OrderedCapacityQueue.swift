@@ -150,6 +150,7 @@ extension OrderedCapacityQueue: Sequence {
 }
 
 extension OrderedCapacityQueue: RandomAccessCollection {
+
     // MARK: - RandomAccessCollection Conformance
 
     /// The starting index of the collection.
