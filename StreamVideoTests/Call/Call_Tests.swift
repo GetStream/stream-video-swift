@@ -1345,13 +1345,8 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_leaveAndWait_coordinatorLeaving_returnsWhenIdle() async {
-        let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
-        let coordinator = factory.mockCoordinatorStack.coordinator
-        let subject = makeCall(coordinatorFactory: factory)
+        let (subject, coordinator, releaseAdapter) = await makeLeavingCall()
         streamVideo?.state.activeCall = subject
-        startConnecting(factory.mockCoordinatorStack)
-        let releaseAdapter = await holdStateAdapter(of: coordinator)
-        coordinator.leave(reason: nil)
         let returnedEarly = expectation(description: "Returned before idle")
         returnedEarly.isInverted = true
 
@@ -1367,38 +1362,28 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertNil(streamVideo?.state.activeCall)
     }
 
-    func test_leaveAndWait_lowPriorityCaller_activeCallIsClearedOnReturn() async {
-        let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
-        let subject = makeCall(coordinatorFactory: factory)
+    func test_leaveAndWait_mainActorBusy_waitsForTheRelease() {
+        let subject = makeCall(coordinatorFactory: MockWebRTCCoordinatorFactory(videoConfig: .dummy()))
+        let returned = DispatchSemaphore(value: 0)
 
-        // With a low priority, the main actor can run this test before the
-        // leave clears the active call, unless `leaveAndWait` waits for it.
-        // One run does not always hit that order, so the test repeats it.
-        for _ in 0..<50 {
-            streamVideo?.state.activeCall = subject
-            let returned = expectation(description: "Returned")
-            // Awaiting the task would raise its priority.
-            Task.detached(priority: .utility) {
-                await subject.leaveAndWait()
-                returned.fulfill()
-            }
-            await fulfillment(of: [returned], timeout: defaultTimeout)
-
-            XCTAssertNil(streamVideo?.state.activeCall)
+        Task.detached {
+            await subject.leaveAndWait()
+            returned.signal()
         }
+
+        // The main actor is blocked here, so it cannot release the call yet.
+        XCTAssertEqual(
+            returned.wait(timeout: .now() + defaultTimeoutForInversedExpecations),
+            .timedOut
+        )
     }
 
     func test_leaveAndWait_teardownBlocked_returnsAtTheLimit() async {
         let originalTimeout = CallConfiguration.timeout
         CallConfiguration.timeout.leave = 0.1
         defer { CallConfiguration.timeout = originalTimeout }
-        let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
-        let coordinator = factory.mockCoordinatorStack.coordinator
-        let subject = makeCall(coordinatorFactory: factory)
-        startConnecting(factory.mockCoordinatorStack)
-        let releaseAdapter = await holdStateAdapter(of: coordinator)
+        let (subject, coordinator, releaseAdapter) = await makeLeavingCall()
         defer { releaseAdapter.signal() }
-        coordinator.leave(reason: nil)
 
         await subject.leaveAndWait()
 
@@ -1406,13 +1391,8 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     func test_leaveAndWait_callerCancelled_returnsBeforeTheLimit() async {
-        let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
-        let coordinator = factory.mockCoordinatorStack.coordinator
-        let subject = makeCall(coordinatorFactory: factory)
-        startConnecting(factory.mockCoordinatorStack)
-        let releaseAdapter = await holdStateAdapter(of: coordinator)
+        let (subject, _, releaseAdapter) = await makeLeavingCall()
         defer { releaseAdapter.signal() }
-        coordinator.leave(reason: nil)
         let returned = expectation(description: "Returned")
 
         let wait = Task {
@@ -1715,14 +1695,19 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
-    /// Moves the coordinator to `connecting` and keeps it there.
-    private func startConnecting(_ stack: MockWebRTCCoordinatorStack) {
+    /// A call whose coordinator leaves from `connecting` and cannot finish
+    /// until the semaphore is signalled.
+    private func makeLeavingCall() async -> (Call, WebRTCCoordinator, DispatchSemaphore) {
+        let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
+        let stack = factory.mockCoordinatorStack
+        let coordinator = stack.coordinator
+        let call = makeCall(coordinatorFactory: factory)
         stack.webRTCAuthenticator.onAuthenticate = { @Sendable in
             try await Task.sleep(nanoseconds: UInt64(defaultTimeout * 1_000_000_000))
         }
-        stack.coordinator.stateMachine.transition(
+        coordinator.stateMachine.transition(
             .connecting(
-                stack.coordinator.stateMachine.currentStage.context,
+                coordinator.stateMachine.currentStage.context,
                 create: true,
                 options: nil,
                 ring: false,
@@ -1730,6 +1715,9 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
                 enableHLSPlayback: false
             )
         )
+        let release = await holdStateAdapter(of: coordinator)
+        coordinator.leave(reason: nil)
+        return (call, coordinator, release)
     }
 
     /// Blocks the state adapter actor until the semaphore is signalled.
@@ -1738,12 +1726,9 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
     ) async -> DispatchSemaphore {
         let held = expectation(description: "State adapter is held")
         let release = DispatchSemaphore(value: 0)
-        let statsAdapter = MockWebRTCStatsAdapter()
-        statsAdapter.consumeHandler = { @Sendable in
-            held.fulfill()
-            _ = release.wait(timeout: .now() + defaultTimeout)
+        Task.detached {
+            await coordinator.stateAdapter.hold(until: release, didStart: held)
         }
-        Task.detached { await coordinator.stateAdapter.set(statsAdapter: statsAdapter) }
         await fulfillment(of: [held], timeout: defaultTimeout)
         return release
     }
@@ -1816,6 +1801,14 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             .process(WrappedEvent.coordinatorEvent(event))
 
         try await fulfillmentHandler(call)
+    }
+}
+
+private extension WebRTCStateAdapter {
+    /// Occupies the actor until the semaphore is signalled.
+    func hold(until release: DispatchSemaphore, didStart: XCTestExpectation) {
+        didStart.fulfill()
+        _ = release.wait(timeout: .now() + defaultTimeout)
     }
 }
 

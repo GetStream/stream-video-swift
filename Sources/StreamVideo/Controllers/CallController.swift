@@ -536,7 +536,6 @@ class CallController: @unchecked Sendable {
     }
 
     func leave(reason: String?, initiator: Call.LeaveInitiator = .unknown) {
-        guard call != nil else { return }
         resetPlaybackType(of: call)
         call = nil
         webRTCCoordinator.leave(reason: reason, initiator: initiator)

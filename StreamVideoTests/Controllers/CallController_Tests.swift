@@ -1422,6 +1422,18 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         await assertNilAsync(await mockWebRTCCoordinatorFactory.mockCoordinatorStack.coordinator.stateAdapter.sfuAdapter)
     }
 
+    func test_leave_withoutCall_leavesTheCoordinator() async throws {
+        let (joinTask, _) = try await startBlockedJoin()
+        XCTAssertNil(subject.call)
+
+        subject.leave(reason: nil)
+        joinTask.cancel()
+
+        let coordinator = mockWebRTCCoordinatorFactory.mockCoordinatorStack.coordinator
+        await fulfillment { coordinator.stateMachine.currentStage.id == .idle }
+        await assertNilAsync(await coordinator.stateAdapter.sfuAdapter)
+    }
+
     func test_joinCall_cancelled_doesNotCleanUpTheCoordinator() async throws {
         let (joinTask, _) = try await startBlockedJoin()
 
