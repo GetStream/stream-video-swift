@@ -2009,9 +2009,7 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
             if wereAllOtherParticipantsRejected {
                 rejectedParticipantIds.append(contentsOf: otherParticipants.map(\.userId))
             }
-            return rejectedParticipantIds.reduce(into: [String: Date]()) {
-                partialResult,
-                    participantId in
+            return rejectedParticipantIds.reduce(into: [String: Date]()) { partialResult, participantId in
                 partialResult[participantId] = .init()
             }
         }()
