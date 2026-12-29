@@ -1116,6 +1116,18 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertNil(request.prefer)
     }
 
+    func test_authenticateCall_withRingId_setsJoinRequestRingId() async throws {
+        let request = try await joinRequest(declaresPlaybackCapabilities: false, ringId: "ring-1")
+
+        XCTAssertEqual(request.ringId, "ring-1")
+    }
+
+    func test_authenticateCall_withoutRingId_leavesJoinRequestRingIdNil() async throws {
+        let request = try await joinRequest(declaresPlaybackCapabilities: false, ringId: nil)
+
+        XCTAssertNil(request.ringId)
+    }
+
     func test_joinCall_withoutHighScaleHint_clearsRequestHint() async throws {
         let defaultAPI = MockDefaultAPIEndpoints()
         let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
@@ -2383,7 +2395,8 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// Sends a join request through the coordinator's authentication closure
     /// and returns the request that reached the API.
     private func joinRequest(
-        declaresPlaybackCapabilities: Bool
+        declaresPlaybackCapabilities: Bool,
+        ringId: String? = nil
     ) async throws -> JoinCallRequest {
         let defaultAPI = MockDefaultAPIEndpoints()
         defaultAPI.stub(for: .joinCall, with: JoinCallResponse.dummy())
@@ -2401,6 +2414,8 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             cachedLocation: cachedLocation,
             webRTCCoordinatorFactory: webRTCCoordinatorFactory
         )
+        let call = Call.dummy(callType: callType, callId: callId, callController: subject)
+        await MainActor.run { call.ringContext.didReceiveRing(ringId: ringId) }
         _ = await subject.sessionID()
 
         _ = try await webRTCCoordinatorFactory
@@ -2416,12 +2431,15 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
                 declaresPlaybackCapabilities
             )
 
-        return try XCTUnwrap(
+        let request = try XCTUnwrap(
             defaultAPI.recordedInputPayload(
                 (String, String, JoinCallRequest).self,
                 for: .joinCall
             )?.first?.2
         )
+        // The controller holds the call weakly.
+        withExtendedLifetime(call) {}
+        return request
     }
 
     @MainActor

@@ -235,6 +235,50 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(update.remoteHandle?.value, callerId)
     }
 
+    @MainActor
+    func test_storeRingId_reportedCall_storesTheRingIdOnTheCall() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+
+        subject.storeRingId("ring-1", forCallCid: cid)
+
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
+    }
+
+    @MainActor
+    func test_storeRingId_nilForReportedCall_clearsTheRingId() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+        call.ringContext.didReceiveRing(ringId: "ring-1")
+
+        subject.storeRingId(nil, forCallCid: cid)
+
+        await fulfilmentInMainActor { call.ringContext.ringId == nil }
+    }
+
+    @MainActor
+    func test_storeRingId_unknownCall_storesNothing() async throws {
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+
+        subject.storeRingId("ring-1", forCallCid: cid)
+        await wait(for: 0.1)
+
+        XCTAssertNil(call.ringContext.ringId)
+    }
+
     func test_reportIncomingCall_streamVideoIsNil_noCallWasCreatedAndNoActionIsBeingPerformed() async throws {
         try await assertWithoutRequestTransaction {
             subject.reportIncomingCall(

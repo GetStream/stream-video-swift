@@ -17,6 +17,7 @@ open class CallKitPushNotificationAdapter: NSObject, PKPushRegistryDelegate, Obs
         case createdByName = "created_by_display_name"
         case createdById = "created_by_id"
         case video
+        case ringId = "ring_id"
     }
 
     /// Represents the content of a VoIP push notification.
@@ -25,17 +26,20 @@ open class CallKitPushNotificationAdapter: NSObject, PKPushRegistryDelegate, Obs
         var localizedCallerName: String
         var callerId: String
         var hasVideo: Bool
+        var ringId: String?
 
         public init(
             cid: String,
             localizedCallerName: String,
             callerId: String,
-            hasVideo: Bool
+            hasVideo: Bool,
+            ringId: String? = nil
         ) {
             self.cid = cid
             self.localizedCallerName = localizedCallerName
             self.callerId = callerId
             self.hasVideo = hasVideo
+            self.ringId = ringId
         }
     }
 
@@ -135,6 +139,8 @@ open class CallKitPushNotificationAdapter: NSObject, PKPushRegistryDelegate, Obs
                 sendableCompletion.value()
             }
         )
+
+        callKitService.storeRingId(content.ringId, forCallCid: content.cid)
     }
 
     /// Decodes push notification Payload to a type that the CallKit implementation can use.
@@ -184,7 +190,8 @@ open class CallKitPushNotificationAdapter: NSObject, PKPushRegistryDelegate, Obs
             cid: cid,
             localizedCallerName: localizedCallerName,
             callerId: callerId,
-            hasVideo: hasVideo
+            hasVideo: hasVideo,
+            ringId: streamDict[PayloadKey.ringId.rawValue] as? String
         )
     }
 }

@@ -20,6 +20,20 @@ final class DefaultAPI_Tests: XCTestCase, @unchecked Sendable {
         super.tearDown()
     }
 
+    // MARK: - acceptCall
+
+    func test_acceptCall_withRingId_sendsTheRingIdInTheBody() async throws {
+        let body = try await acceptCallBody(ringId: "ring-1")
+
+        XCTAssertEqual(body, ["ring_id": "ring-1"])
+    }
+
+    func test_acceptCall_withoutRingId_sendsAnEmptyJSONObject() async throws {
+        let body = try await acceptCallBody(ringId: nil)
+
+        XCTAssertEqual(body, [:])
+    }
+
     // MARK: - reportClientCallEvent
 
     func test_reportClientCallEvent_requestsV2Path() async {
@@ -42,5 +56,17 @@ final class DefaultAPI_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse((GetCallResponse.self as Any.Type) is Encodable.Type)
         XCTAssertFalse((CallCreatedEvent.self as Any.Type) is Encodable.Type)
         XCTAssertFalse((GetOrCreateCallRequest.self as Any.Type) is Decodable.Type)
+    }
+
+    // MARK: - Private Helpers
+
+    private func acceptCallBody(ringId: String?) async throws -> [String: String] {
+        _ = try? await subject.acceptCall(
+            type: "default",
+            id: "123",
+            acceptCallRequest: .init(ringId: ringId)
+        )
+        let body = try XCTUnwrap(transport.requests.last?.body)
+        return try JSONDecoder().decode([String: String].self, from: body)
     }
 }
