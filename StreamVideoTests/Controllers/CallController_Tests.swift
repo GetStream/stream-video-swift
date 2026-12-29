@@ -1632,6 +1632,25 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfilmentInMainActor { call.state.closedCaptions.count == 1 }
     }
 
+    @MainActor
+    func test_leftCall_joinAgain_retriesAFailedAttempt() async throws {
+        extendJoinTimeouts()
+        let defaultAPI = MockDefaultAPIEndpoints()
+        let (call, stack) = makeWebRTCCall(defaultAPI: defaultAPI)
+        try await joinAndLeave(call, stack: stack)
+        let attempts = defaultAPI.timesCalled(.joinCall)
+        defaultAPI.stub(for: .joinCall, with: ClientError("join.failed"))
+
+        do {
+            _ = try await call.join()
+            XCTFail("The join must fail.")
+        } catch {
+            XCTAssertFalse(error is TimeOutError)
+        }
+
+        XCTAssertEqual(defaultAPI.timesCalled(.joinCall) - attempts, 3)
+    }
+
     // MARK: - collectUserFeedback
 
     func test_collectUserFeedback_duringCall_reportsSessionId() async throws {
@@ -2694,9 +2713,10 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// A call on its own mock WebRTC stack. The join API answers with a
     /// response for the call, and the SFU answers when the test says so.
     @MainActor
-    private func makeWebRTCCall() -> (call: Call, stack: MockWebRTCCoordinatorStack) {
+    private func makeWebRTCCall(
+        defaultAPI: MockDefaultAPIEndpoints = .init()
+    ) -> (call: Call, stack: MockWebRTCCoordinatorStack) {
         let callId = String.unique
-        let defaultAPI = MockDefaultAPIEndpoints()
         let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
             videoConfig: Self.videoConfig
         )
