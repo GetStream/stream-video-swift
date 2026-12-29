@@ -208,7 +208,11 @@ class CallController: @unchecked Sendable {
             return try await relay
                 .nextValue(timeout: WebRTCConfiguration.timeout.join)
         } catch {
-            await webRTCCoordinator.cleanUp()
+            // A leave or a coordinator error cancels the join, and both clean
+            // up. Cleaning up here would race the SFU leave request.
+            if !Task.isCancelled {
+                await webRTCCoordinator.cleanUp()
+            }
             throw error
         }
     }

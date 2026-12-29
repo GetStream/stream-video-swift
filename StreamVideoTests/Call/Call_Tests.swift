@@ -1300,17 +1300,48 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         // Hold the state adapter, so that the join cannot get past it.
         let releaseAdapter = await holdStateAdapter(of: coordinator)
-        let join = Task { try await subject.join() }
+        let stateMachine = Call.StateMachine(subject)
+        stateMachine.transition(
+            .joining(
+                subject,
+                input: .join(
+                    .init(
+                        create: false,
+                        callSettings: nil,
+                        options: nil,
+                        ring: false,
+                        notify: false,
+                        source: .inApp,
+                        deliverySubject: .init(nil)
+                    )
+                )
+            )
+        )
         await fulfillment(of: [joinStarted], timeout: defaultTimeout)
-        // The leave resets the audio filter after it asked the coordinator to
-        // leave. Let the join run at that point.
-        callController?.setAudioFilterHandler = { @Sendable in
-            releaseAdapter.signal()
-            _ = joinSettled.wait(timeout: .now() + defaultTimeout)
-        }
-        await Task.detached { subject.leave() }.value
-
-        join.cancel()
+        let leaving = Call.StateMachine.Stage.leaving(
+            .init(
+                call: subject,
+                input: .leaving(
+                    .init(
+                        reason: nil,
+                        disposableBag: DisposableBag(),
+                        callController: subject.callController,
+                        closedCaptionsAdapter: ClosedCaptionsAdapter(subject),
+                        callCache: InjectedValues[\.callCache],
+                        resetOutgoingRingingController: {},
+                        // Runs after the coordinator was asked to leave. Let
+                        // the join run at that point.
+                        resetAudioFilter: {
+                            releaseAdapter.signal()
+                            _ = joinSettled.wait(timeout: .now() + defaultTimeout)
+                        }
+                    )
+                )
+            ),
+            reason: nil
+        )
+        // Off the main actor, because the leave waits for the join.
+        await Task.detached { stateMachine.transition(leaving) }.value
     }
 
     func test_leaveAndWait_coordinatorLeaving_returnsWhenIdle() async {
@@ -1334,6 +1365,27 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         XCTAssertEqual(coordinator.stateMachine.currentStage.id, .idle)
         XCTAssertNil(streamVideo?.state.activeCall)
+    }
+
+    func test_leaveAndWait_lowPriorityCaller_activeCallIsClearedOnReturn() async {
+        let factory = MockWebRTCCoordinatorFactory(videoConfig: .dummy())
+        let subject = makeCall(coordinatorFactory: factory)
+
+        // With a low priority, the main actor can run this test before the
+        // leave clears the active call, unless `leaveAndWait` waits for it.
+        // One run does not always hit that order, so the test repeats it.
+        for _ in 0..<50 {
+            streamVideo?.state.activeCall = subject
+            let returned = expectation(description: "Returned")
+            // Awaiting the task would raise its priority.
+            Task.detached(priority: .utility) {
+                await subject.leaveAndWait()
+                returned.fulfill()
+            }
+            await fulfillment(of: [returned], timeout: defaultTimeout)
+
+            XCTAssertNil(streamVideo?.state.activeCall)
+        }
     }
 
     func test_leaveAndWait_teardownBlocked_returnsAtTheLimit() async {

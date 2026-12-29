@@ -60,7 +60,7 @@ extension Call.StateMachine.Stage {
                     .joining
                 ].contains(previousStage.id)
                 // Cancel a join before the coordinator leaves, so that it
-                // cannot start the coordinator again.
+                // cannot start the coordinator afterwards.
                 previousStage.willTransitionAway()
                 execute()
                 return self

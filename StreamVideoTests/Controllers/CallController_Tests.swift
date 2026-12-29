@@ -1406,48 +1406,9 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
 
     func test_joinCall_handlerCompletesWithError_joinCallThrows() async throws {
         let expectedError = ClientError("coordinator failed")
+        let (joinTask, handler) = try await startBlockedJoin()
 
-        // Block the mock authenticator so the ConnectingStage's
-        // background Task cannot race and complete the handler
-        // before the test sends its own failure.
-        mockWebRTCCoordinatorFactory
-            .mockCoordinatorStack
-            .webRTCAuthenticator
-            .onAuthenticate = { @Sendable in
-                try await Task.sleep(nanoseconds: UInt64(300 * 1_000_000_000))
-            }
-
-        var capturedHandler: PassthroughSubject<JoinCallResponse, Error>?
-        let handlerSet = expectation(
-            description: "joinResponseHandler was set"
-        )
-        let cancellable = mockWebRTCCoordinatorFactory
-            .mockCoordinatorStack
-            .coordinator
-            .stateMachine
-            .publisher
-            .compactMap { $0.context.joinResponseHandler }
-            .first()
-            .sink { handler in
-                capturedHandler = handler
-                handlerSet.fulfill()
-            }
-
-        let joinTask = Task {
-            try await self.subject.joinCall(
-                create: true,
-                callSettings: nil,
-                options: nil,
-                ring: false,
-                notify: false,
-                source: .inApp
-            )
-        }
-
-        await fulfillment(of: [handlerSet], timeout: defaultTimeout)
-        cancellable.cancel()
-
-        capturedHandler?.send(completion: .failure(expectedError))
+        handler.send(completion: .failure(expectedError))
 
         do {
             _ = try await joinTask.value
@@ -1458,6 +1419,22 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
                 expectedError.localizedDescription
             )
         }
+        await assertNilAsync(await mockWebRTCCoordinatorFactory.mockCoordinatorStack.coordinator.stateAdapter.sfuAdapter)
+    }
+
+    func test_joinCall_cancelled_doesNotCleanUpTheCoordinator() async throws {
+        let (joinTask, _) = try await startBlockedJoin()
+
+        joinTask.cancel()
+        _ = await joinTask.result
+
+        // The leave that cancels a join still needs the SFU adapter.
+        let sfuAdapter = await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .sfuAdapter
+        XCTAssertNotNil(sfuAdapter)
     }
 
     // MARK: - joinCall (replacing the active call)
@@ -2331,6 +2308,52 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     // MARK: - Private helpers
+
+    /// Starts a join that stays in `connecting` with an SFU adapter in place.
+    private func startBlockedJoin() async throws -> (
+        Task<JoinCallResponse, Error>,
+        PassthroughSubject<JoinCallResponse, Error>
+    ) {
+        let stack = mockWebRTCCoordinatorFactory.mockCoordinatorStack
+        // Block the mock authenticator so the ConnectingStage's
+        // background Task cannot race and complete the handler
+        // before the test acts.
+        stack.webRTCAuthenticator.onAuthenticate = { @Sendable in
+            try await Task.sleep(nanoseconds: UInt64(300 * 1_000_000_000))
+        }
+
+        var capturedHandler: PassthroughSubject<JoinCallResponse, Error>?
+        let handlerSet = expectation(
+            description: "joinResponseHandler was set"
+        )
+        let cancellable = stack
+            .coordinator
+            .stateMachine
+            .publisher
+            .compactMap { $0.context.joinResponseHandler }
+            .first()
+            .sink { handler in
+                capturedHandler = handler
+                handlerSet.fulfill()
+            }
+
+        let joinTask = Task {
+            try await self.subject.joinCall(
+                create: true,
+                callSettings: nil,
+                options: nil,
+                ring: false,
+                notify: false,
+                source: .inApp
+            )
+        }
+
+        await fulfillment(of: [handlerSet], timeout: defaultTimeout)
+        cancellable.cancel()
+        await stack.coordinator.stateAdapter.set(sfuAdapter: stack.sfuStack.adapter)
+
+        return (joinTask, try XCTUnwrap(capturedHandler))
+    }
 
     /// Joins through the controller, up to the join request, and returns
     /// the request that reached the API.

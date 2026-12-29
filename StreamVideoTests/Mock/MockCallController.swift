@@ -119,8 +119,6 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
     /// Runs when `joinCall` returns or throws.
     var joinCallEndedHandler: (@Sendable () -> Void)?
 
-    var setAudioFilterHandler: (@Sendable () -> Void)?
-
     /// Makes the player that the stats of an HLS player watch, instead of the
     /// HLS player. An HLS player cannot report a time control status that a
     /// test controls.
@@ -234,11 +232,6 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         leaveInitiators.append(initiator)
         stubbedFunctionInput[.leave]?
             .append(.leave(reason: reason))
-    }
-
-    override func setAudioFilter(_ audioFilter: AudioFilter?) {
-        setAudioFilterHandler?()
-        super.setAudioFilter(audioFilter)
     }
 
     override func observeWebRTCStateUpdated() {
