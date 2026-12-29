@@ -368,6 +368,26 @@ final class CallKitServiceTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    @MainActor
+    func test_reportIncomingCall_callingStateIsRingingIncoming() async throws {
+        stubConnectionState(to: .connected)
+        let call = stubCall(response: defaultGetCallResponse)
+        subject.streamVideo = mockedStreamVideo
+        var callingStates: [CallLifecycleState] = []
+        let cancellable = call.state.$callingState.sink { callingStates.append($0) }
+        defer { cancellable.cancel() }
+
+        subject.reportIncomingCall(
+            cid,
+            localizedCallerName: localizedCallerName,
+            callerId: callerId,
+            hasVideo: false
+        ) { _ in }
+        await fulfillment { call.timesCalled(.get) == 1 }
+
+        XCTAssertEqual(callingStates, [.idle, .ringing(.incoming)])
+    }
+
     func test_reportIncomingCall_streamVideoConnectedAndCallIsAccepted_callWasEnded() async throws {
         stubConnectionState(to: .connected)
 

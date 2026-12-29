@@ -289,6 +289,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
                 else { return }
 
                 if streamVideo.state.ringingCall?.cId != callEntry.call.cId {
+                    callEntry.call.startRinging(.incoming)
                     streamVideo.state.ringingCall = callEntry.call
                 }
 

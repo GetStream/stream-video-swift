@@ -110,6 +110,18 @@ final class CallStateMachineStageRejectingStage_Tests: StreamVideoTestCase, @unc
         XCTAssertEqual(mockDefaultAPI.timesCalled(.rejectCall), 1)
     }
 
+    func test_execute_callIsNotTheRingingCall_callingStateIsNotChanged() async {
+        let (call, subject) = await prepare()
+        await MainActor.run { call.state.callingState = .joined }
+        mockDefaultAPI.stub(for: .rejectCall, with: response)
+
+        _ = subject.transition(from: .idle(.init(call: call)))
+
+        await fulfilmentInMainActor { self.transitionedToStage?.id == .rejected }
+        let callingState = await call.state.callingState
+        XCTAssertEqual(callingState, .joined)
+    }
+
     // MARK: - Private Helpers
 
     @MainActor

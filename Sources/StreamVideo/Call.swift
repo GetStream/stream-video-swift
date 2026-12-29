@@ -316,6 +316,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             configureOutgoingRingingController()
 
             Task(disposableBag: disposableBag) { @MainActor [weak self] in
+                self?.startRinging(.outgoing)
                 self?.streamVideo.state.ringingCall = self
             }
         }
@@ -458,7 +459,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         await state.update(from: response)
         if ring {
             configureOutgoingRingingController()
-            await MainActor.run { streamVideo.state.ringingCall = self }
+            await MainActor.run {
+                startRinging(.outgoing)
+                streamVideo.state.ringingCall = self
+            }
         }
 
         return response.call
@@ -1849,6 +1853,18 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     internal func update(callingState: CallLifecycleState) {
         if callingState != state.callingState {
             state.callingState = callingState
+        }
+    }
+
+    /// Reports the call as ringing. A ring for a call that is joining or
+    /// joined changes nothing.
+    @MainActor
+    internal func startRinging(_ direction: CallLifecycleState.Direction) {
+        switch state.callingState {
+        case .idle, .left:
+            update(callingState: .ringing(direction))
+        default:
+            break
         }
     }
 

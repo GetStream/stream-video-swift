@@ -108,6 +108,117 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertNil(subject.state.activeCall)
     }
 
+    // MARK: - Calling state of a ringing call
+
+    @MainActor
+    func test_ringStart_callingStateIsRingingOutgoing() async throws {
+        let starts: [(String, (Call) async throws -> Void)] = [
+            ("create", { try await $0.create(ring: true) }),
+            ("get", { _ = try await $0.get(ring: true) }),
+            ("ring", { try await $0.ring() })
+        ]
+        let httpClient = HTTPClient_Mock()
+        let response = makeCallResponse()
+        let getOrCreate = GetOrCreateCallResponse(
+            call: response,
+            created: true,
+            duration: "1",
+            members: [],
+            ownCapabilities: []
+        )
+        let get = GetCallResponse(
+            call: response,
+            duration: "1",
+            members: [],
+            ownCapabilities: []
+        )
+        httpClient.dataResponses = [getOrCreate, get, get]
+            .map { httpClient.decoder.decodingData(for: $0) }
+        let subject = StreamVideo.mock(httpClient: httpClient)
+        self.streamVideo = subject
+        subject.state.connection = .connected
+
+        for (name, start) in starts {
+            let call = subject.call(callType: callType, callId: .unique)
+            var callingStates: [CallLifecycleState] = []
+            let cancellable = call.state.$callingState
+                .sink { callingStates.append($0) }
+
+            try await start(call)
+            await fulfillment { subject.state.ringingCall === call }
+
+            XCTAssertEqual(callingStates, [.idle, .ringing(.outgoing)], name)
+            cancellable.cancel()
+        }
+    }
+
+    @MainActor
+    func test_ringRequest_callingStateIsNotChanged() async throws {
+        let httpClient = HTTPClient_Mock()
+        httpClient.dataResponses = [
+            httpClient.decoder.decodingData(
+                for: RingCallResponse(duration: "1", membersIds: ["callee"])
+            )
+        ]
+        let subject = StreamVideo.mock(httpClient: httpClient)
+        self.streamVideo = subject
+        subject.state.connection = .connected
+        let call = subject.call(callType: callType, callId: callId)
+        call.state.callingState = .joined
+
+        try await call.ring(request: .init(membersIds: ["callee"]))
+
+        XCTAssertEqual(call.state.callingState, .joined)
+    }
+
+    @MainActor
+    func test_callRingEvent_callingStateIsRingingIncomingAndLeftAfterReject() async throws {
+        let httpClient = HTTPClient_Mock()
+        httpClient.dataResponses = [
+            httpClient.decoder
+                .decodingData(for: RejectCallResponse(duration: "1"))
+        ]
+        let subject = StreamVideo.mock(httpClient: httpClient)
+        self.streamVideo = subject
+        let call = subject.call(callType: callType, callId: callId)
+        var callingStates: [CallLifecycleState] = []
+        let cancellable = call.state.$callingState
+            .sink { callingStates.append($0) }
+        defer { cancellable.cancel() }
+
+        await subject.onEvent(makeRingEvent())
+        await fulfillment { subject.state.ringingCall === call }
+        try await call.reject()
+        await fulfillment { subject.state.ringingCall == nil }
+
+        XCTAssertEqual(callingStates, [.idle, .ringing(.incoming), .left])
+    }
+
+    @MainActor
+    func test_callRingEvent_callingStateChangesOnlyFromIdleOrLeft() async {
+        let subject = StreamVideo.mock(httpClient: HTTPClient_Mock())
+        self.streamVideo = subject
+        let cases: [(before: CallLifecycleState, after: CallLifecycleState)] = [
+            (.left, .ringing(.incoming)),
+            (.ringing(.outgoing), .ringing(.outgoing)),
+            (.joining, .joining),
+            (.joined, .joined),
+            (.reconnecting, .reconnecting)
+        ]
+
+        for (before, after) in cases {
+            // A new call per case, so a late handler cannot end the wait.
+            callId = .unique
+            let call = subject.call(callType: callType, callId: callId)
+            call.state.callingState = before
+
+            await subject.onEvent(makeRingEvent())
+            await fulfillment { subject.state.ringingCall === call }
+
+            XCTAssertEqual(call.state.callingState, after, "\(before)")
+        }
+    }
+
     func test_get_withNotifyOnly_withoutCoordinatorConnection_sends() async throws {
         let httpClient = httpClientWithGetCallResponse()
         let subject = StreamVideo.mock(httpClient: httpClient)
@@ -715,6 +826,22 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
             red: 3,
             subdivisionIsoCode: "NH",
             yellow: 2
+        )
+    }
+
+    private func makeRingEvent() -> WrappedEvent {
+        .coordinatorEvent(
+            .typeCallRingEvent(
+                CallRingEvent(
+                    call: makeCallResponse(),
+                    callCid: cId,
+                    createdAt: Date(),
+                    members: [],
+                    sessionId: callId,
+                    user: makeUserResponse(),
+                    video: true
+                )
+            )
         )
     }
 

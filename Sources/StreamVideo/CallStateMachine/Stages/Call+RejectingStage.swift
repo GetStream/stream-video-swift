@@ -91,6 +91,7 @@ extension Call.StateMachine.Stage {
 
                     if streamVideo.state.ringingCall?.cId == call.cId {
                         await Task(disposableBag: disposableBag) { @MainActor [weak streamVideo] in
+                            call.update(callingState: .left)
                             streamVideo?.state.ringingCall = nil
                         }.value
                     }

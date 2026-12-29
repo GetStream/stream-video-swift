@@ -394,6 +394,24 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         XCTAssertEqual(call.state.callingState, .left)
     }
 
+    func test_execute_joinFailsWhileRinging_callingStateReturnsToRinging() async throws {
+        await call.startRinging(.incoming)
+        streamVideo.state.ringingCall = call
+        var callingStates: [CallLifecycleState] = []
+        let cancellable = call.state.$callingState.sink { callingStates.append($0) }
+        defer { cancellable.cancel() }
+
+        try await assertJoining(
+            makeJoinContext(maxRetries: 2),
+            expectedTransition: .error
+        )
+
+        XCTAssertEqual(
+            callingStates,
+            [.ringing(.incoming), .joining, .ringing(.incoming)]
+        )
+    }
+
     func test_willTransitionAway_beforeTheJoinStarts_callingStateIsNotChanged() async {
         call.state.callingState = .left
         let unexpectedState = expectation(description: "Calling state should not change.")
