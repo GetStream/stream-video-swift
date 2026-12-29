@@ -310,8 +310,12 @@ final class MockDefaultAPIEndpoints: DefaultAPIEndpoints, Mockable, @unchecked S
         return try stubbedResult(for: .getOrCreateCall)
     }
 
+    /// Runs before `acceptCall` answers. Suspend or throw in it.
+    var acceptCallHandler: (@Sendable () async throws -> Void)?
+
     func acceptCall(type: String, id: String) async throws -> AcceptCallResponse {
         stubbedFunctionInput[.acceptCall]?.append(.acceptCall(type: type, id: id))
+        try await acceptCallHandler?()
         return try stubbedResult(for: .acceptCall)
     }
 
@@ -408,8 +412,12 @@ final class MockDefaultAPIEndpoints: DefaultAPIEndpoints, Mockable, @unchecked S
         return try stubbedResult(for: .listRecordings)
     }
 
+    /// Runs before `rejectCall` answers. Suspend or throw in it.
+    var rejectCallHandler: (@Sendable () async throws -> Void)?
+
     func rejectCall(type: String, id: String, rejectCallRequest: RejectCallRequest) async throws -> RejectCallResponse {
         stubbedFunctionInput[.rejectCall]?.append(.rejectCall(type: type, id: id, request: rejectCallRequest))
+        try await rejectCallHandler?()
         return try stubbedResult(for: .rejectCall)
     }
 

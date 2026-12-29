@@ -16,6 +16,7 @@ final class RingingCallRecoveryAdapter: @unchecked Sendable {
 
     convenience init(_ streamVideo: StreamVideo) {
         var policies: [RingingRecoveryPolicy] = [
+            HandledRingingRecoveryPolicy(streamVideo),
             ReconnectRingingRecoveryPolicy(streamVideo)
         ]
         if let options = streamVideo.videoConfig.ringStatePolling {

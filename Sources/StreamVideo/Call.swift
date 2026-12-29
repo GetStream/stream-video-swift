@@ -1889,6 +1889,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         eventSubject.send(event)
     }
 
+    /// The stage of the call's state machine.
+    var stageID: StateMachine.Stage.ID { stateMachine.currentStage.id }
+
     @MainActor
     internal func transitionDueToError(_ error: Error) {
         if stateMachine.currentStage.id == .joined {

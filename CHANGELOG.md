@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add the `TranscriptionSettingsLanguage` and `TranscriptionSettingsRequestLanguage` values `bg`, `et`, `sk` and `sl`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 
 ### 🐞 Fixed
+- An incoming call that was answered, rejected or cancelled elsewhere no longer stays as `ringingCall`.
 - Joining another call now leaves the current call before starting the new join. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - A call now leaves with the reason `repeated_negotiation_failures` when the SFU keeps rejecting published tracks, instead of staying joined without outgoing media. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - A second call answered through CallKit now uses the speaker when requested. [#1518](https://github.com/GetStream/stream-video-swift/pull/1518)
