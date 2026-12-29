@@ -1651,6 +1651,23 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(defaultAPI.timesCalled(.joinCall) - attempts, 3)
     }
 
+    @MainActor
+    func test_callKitCall_joinAgain_joinsAsInApp() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        call.state.joinSource = .callKit(.init {})
+        try await joinAndLeave(call, stack: stack)
+
+        try await joinAgain(call, stack: stack)
+
+        XCTAssertEqual(
+            stack.coordinator.stateMachine.currentStage.context.joinSource,
+            .inApp
+        )
+        let audioSession = await stack.coordinator.stateAdapter.audioSession
+        await fulfillment { audioSession.didPerformActivation }
+    }
+
     // MARK: - collectUserFeedback
 
     func test_collectUserFeedback_duringCall_reportsSessionId() async throws {

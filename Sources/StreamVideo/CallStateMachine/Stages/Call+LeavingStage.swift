@@ -100,6 +100,10 @@ extension Call.StateMachine.Stage {
                     call.streamVideo.state.activeCall = nil
                 }
 
+                // The next join picks its own source. A CallKit source would
+                // make it wait for an activation that does not come.
+                call.state.joinSource = nil
+
                 do {
                     try transition?(.idle(.init(call: call)))
                 } catch {
