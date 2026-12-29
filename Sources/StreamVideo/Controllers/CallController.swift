@@ -879,6 +879,8 @@ class CallController: @unchecked Sendable {
             disposableBag.remove(DisposableKey.hlsBackstage.rawValue)
         }
 
+        updateCallingState(for: stage.id)
+
         switch stage.id {
         case .idle:
             resetPlaybackType(of: call)
@@ -887,12 +889,6 @@ class CallController: @unchecked Sendable {
             call?.update(reconnectionStatus: .reconnecting)
         case .migrating:
             call?.update(reconnectionStatus: .migrating)
-        case .disconnected, .fastReconnecting:
-            /// ``CallState/reconnectionStatus`` keeps its value here.
-            Task(disposableBag: disposableBag) { @MainActor [weak call] in
-                guard call?.state.callingState == .joined else { return }
-                call?.update(callingState: .reconnecting)
-            }
         case .leaving:
             call?.leave()
         case .hlsPlayback:
@@ -921,6 +917,29 @@ class CallController: @unchecked Sendable {
             }
         default:
             break
+        }
+    }
+
+    /// Follows the connection of a joined call.
+    ///
+    /// The stage updates arrive on the main queue. Writing at once keeps
+    /// their order.
+    private func updateCallingState(
+        for stage: WebRTCCoordinator.StateMachine.Stage.ID
+    ) {
+        MainActor.assumeIsolated {
+            guard let call else { return }
+            switch (stage, call.state.callingState) {
+            case (.disconnected, .joined), (.fastReconnecting, .joined),
+                 (.rejoining, .joined), (.migrating, .joined):
+                call.update(callingState: .reconnecting)
+            case (.joined, .reconnecting):
+                call.update(callingState: .joined)
+            case (.idle, .joined), (.idle, .reconnecting):
+                call.update(callingState: .left)
+            default:
+                break
+            }
         }
     }
 

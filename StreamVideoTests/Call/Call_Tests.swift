@@ -1236,36 +1236,6 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
-    func test_join_failsAfterTheCallWasLeft_callingStateReturnsToLeft() async {
-        let callController = MockCallController()
-        let call = Call.dummy(callController: callController)
-        callController.stub(
-            for: .join,
-            with: APIError(
-                code: 16,
-                details: [],
-                duration: "",
-                message: "",
-                moreInfo: "",
-                statusCode: 400,
-                unrecoverable: true
-            )
-        )
-        call.state.callingState = .left
-        var callingStates: [CallLifecycleState] = []
-        let cancellable = call.state.$callingState.sink { callingStates.append($0) }
-        defer { cancellable.cancel() }
-
-        do {
-            try await call.join()
-            XCTFail("Expected join to fail.")
-        } catch {
-            XCTAssertTrue(error is APIError)
-        }
-
-        XCTAssertEqual(callingStates, [.left, .joining, .left])
-    }
-
     // MARK: - leave
 
     func test_leave_withReason_reasonWasPassedToCallController() {

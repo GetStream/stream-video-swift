@@ -1831,18 +1831,6 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             if reconnectionStatus != self.state.reconnectionStatus {
                 self.state.reconnectionStatus = reconnectionStatus
             }
-            /// A connection change matters only after the join. The first
-            /// ``CallLifecycleState/joined`` belongs to the joining stage.
-            switch (reconnectionStatus, self.state.callingState) {
-            case (.reconnecting, .joined), (.migrating, .joined):
-                self.update(callingState: .reconnecting)
-            case (.connected, .reconnecting):
-                self.update(callingState: .joined)
-            case (.disconnected, .joined), (.disconnected, .reconnecting):
-                self.update(callingState: .left)
-            default:
-                break
-            }
         }
 
         guard

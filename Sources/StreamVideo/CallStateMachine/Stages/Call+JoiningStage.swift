@@ -228,9 +228,8 @@ extension Call.StateMachine.Stage {
         /// a join that a leave cancelled cannot report the call as joined.
         @MainActor
         private func didJoin(_ call: Call) throws {
-            try Task.checkCancellation()
+            try update(callingState: .joined, of: call)
             streamVideo.state.activeCall = call
-            call.update(callingState: .joined)
 
             // The call is now fully joined (including any interceptor
             // delay). If the join was initiated from CallKit, invoke the

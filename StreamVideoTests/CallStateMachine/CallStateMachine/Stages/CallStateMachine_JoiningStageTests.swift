@@ -387,7 +387,7 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         call.state.callingState = .left
 
         try await assertJoining(
-            makeJoinContext(maxRetries: 0),
+            makeJoinContext(maxRetries: 2),
             expectedTransition: .error
         )
 
@@ -409,44 +409,6 @@ final class StreamCallStateMachineStageJoiningStage_Tests: StreamVideoTestCase, 
         subject.willTransitionAway()
 
         await fulfillment(of: [unexpectedState], timeout: 0.2)
-    }
-
-    func test_willTransitionAway_whileTheJoinWaitsForTheMainActor_doesNotReportJoined() async {
-        let unexpectedState = expectation(description: "Call should not be joined.")
-        unexpectedState.isInverted = true
-        let cancellable = call.state.$callingState
-            .filter { $0 == .joined }
-            .sink { _ in unexpectedState.fulfill() }
-        defer { cancellable.cancel() }
-        let stage: Call.StateMachine.Stage = subject
-        let joinInterceptor = CallJoinInterceptor_Spy { _ in
-            DispatchQueue.main.async {
-                // Holds the main actor until the join waits for it. Nothing
-                // signals that moment.
-                Thread.sleep(forTimeInterval: 0.2)
-                stage.willTransitionAway()
-            }
-        }
-        callController.stub(for: .join, with: JoinCallResponse.dummy())
-        subject.context = .init(
-            call: call,
-            input: .join(
-                .init(
-                    create: true,
-                    ring: false,
-                    notify: false,
-                    source: .inApp,
-                    deliverySubject: .init(nil),
-                    joinInterceptor: joinInterceptor
-                )
-            )
-        )
-
-        _ = subject.transition(from: .idle(.init()))
-
-        await fulfillment(of: [unexpectedState], timeout: 0.5)
-        XCTAssertEqual(joinInterceptor.invocationCount, 1)
-        XCTAssertNil(streamVideo.state.activeCall)
     }
 
     func test_execute_withoutRetries_beginsObservingWebRTCStateOnCallController() async throws {

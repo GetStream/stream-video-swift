@@ -684,29 +684,44 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     // MARK: - Calling state
 
     @MainActor
-    func test_rejoiningAndJoinedStages_joinedCall_callingStateIsReconnectingThenJoined() async {
+    func test_fastReconnectingThenJoinedStage_joinedCall_callingStateFollowsTheStageOrder() async {
         let call = Call.dummy(callController: subject)
         call.state.callingState = .joined
         var callingStates: [CallLifecycleState] = []
         let cancellable = call.state.$callingState.sink { callingStates.append($0) }
         defer { cancellable.cancel() }
+        leaveIdleStage()
+        subject.observeWebRTCStateUpdated()
+        let stateMachine = mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateMachine
 
-        await enterStage(.rejoining)
-        await fulfilmentInMainActor { call.state.reconnectionStatus == .reconnecting }
-        await enterStage(.joined)
-        await fulfilmentInMainActor { call.state.reconnectionStatus == .connected }
+        stateMachine.transition(MockTestOnlyStage(id: .fastReconnecting, context: .init()))
+        stateMachine.transition(MockTestOnlyStage(id: .joined, context: .init()))
+        await drainMainQueue()
 
         XCTAssertEqual(callingStates, [.joined, .reconnecting, .joined])
     }
 
     @MainActor
-    func test_migratingStage_joinedCall_callingStateIsReconnecting() async {
-        let call = Call.dummy(callController: subject)
-        call.state.callingState = .joined
+    func test_reconnectionStages_joinedCall_callingStateIsReconnecting() async {
+        let stages: [WebRTCCoordinator.StateMachine.Stage.ID] = [
+            .rejoining, .migrating, .disconnected, .fastReconnecting
+        ]
+        for stage in stages {
+            let call = Call.dummy(callController: subject)
+            call.state.callingState = .joined
 
-        await enterStage(.migrating)
+            await enterStage(stage)
+            await drainMainQueue()
 
-        await fulfilmentInMainActor { call.state.callingState == .reconnecting }
+            XCTAssertEqual(call.state.callingState, .reconnecting, "\(stage)")
+            // These two stages keep the reconnection status.
+            if stage == .disconnected || stage == .fastReconnecting {
+                XCTAssertEqual(call.state.reconnectionStatus, .connected, "\(stage)")
+            }
+        }
     }
 
     @MainActor
@@ -733,45 +748,16 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     @MainActor
-    func test_idleStage_joinedCall_callingStateIsLeft() async {
-        let call = Call.dummy(callController: subject)
-        call.state.callingState = .joined
+    func test_idleStage_callThatWasJoined_callingStateIsLeft() async {
+        for callingState in [CallLifecycleState.joined, .reconnecting] {
+            let call = Call.dummy(callController: subject)
+            call.state.callingState = callingState
 
-        await enterStage(.idle)
+            await enterStage(.idle)
+            await drainMainQueue()
 
-        await fulfilmentInMainActor { call.state.callingState == .left }
-    }
-
-    @MainActor
-    func test_idleStage_reconnectingCall_callingStateIsLeft() async {
-        let call = Call.dummy(callController: subject)
-        call.state.callingState = .reconnecting
-
-        await enterStage(.idle)
-
-        await fulfilmentInMainActor { call.state.callingState == .left }
-    }
-
-    @MainActor
-    func test_disconnectedStage_joinedCall_callingStateIsReconnecting() async {
-        let call = Call.dummy(callController: subject)
-        call.state.callingState = .joined
-
-        await enterStage(.disconnected)
-
-        await fulfilmentInMainActor { call.state.callingState == .reconnecting }
-        XCTAssertEqual(call.state.reconnectionStatus, .connected)
-    }
-
-    @MainActor
-    func test_fastReconnectingStage_joinedCall_callingStateIsReconnecting() async {
-        let call = Call.dummy(callController: subject)
-        call.state.callingState = .joined
-
-        await enterStage(.fastReconnecting)
-
-        await fulfilmentInMainActor { call.state.callingState == .reconnecting }
-        XCTAssertEqual(call.state.reconnectionStatus, .connected)
+            XCTAssertEqual(call.state.callingState, .left, "\(callingState)")
+        }
     }
 
     @MainActor
