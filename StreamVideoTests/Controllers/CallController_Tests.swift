@@ -2116,6 +2116,32 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         }
     }
 
+    @MainActor
+    func test_blockedEventReceived_forCurrentUser_leavesTheCall() async {
+        let call = MockCall(
+            .dummy(callType: callType, callId: callId, callController: subject)
+        )
+        streamVideo.state.activeCall = call
+        let callEnded = expectCallEnded(call, reason: "call.blocked_user")
+
+        await call.onEvent(
+            .coordinatorEvent(
+                .typeBlockedUserEvent(
+                    .init(
+                        callCid: call.cId,
+                        createdAt: .distantPast,
+                        user: .dummy(id: user.id)
+                    )
+                )
+            )
+        )
+
+        await fulfillment(of: [callEnded], timeout: defaultTimeout)
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall == nil }
+        // Clearing `activeCall` leaves the old call again, as on any leave.
+        XCTAssertEqual(call.leaveInitiators, [.remoteEvent, .unknown])
+    }
+
     // MARK: - subscribeToParticipantsCountUpdatesEvent
 
     @MainActor
