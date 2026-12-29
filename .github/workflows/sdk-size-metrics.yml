@@ -49,7 +49,8 @@ jobs:
     name: Metrics
     runs-on: { group: scaleway-macos }
     needs: guard
-    if: ${{ fromJSON(needs.guard.outputs.checks).size }}
+    # Dependabot runs get no repository secrets, so the bot token step fails.
+    if: ${{ fromJSON(needs.guard.outputs.checks).size && github.actor != 'dependabot[bot]' }}
     env:
       GITHUB_PR_NUM: ${{ github.event.pull_request.number }}
     steps:
