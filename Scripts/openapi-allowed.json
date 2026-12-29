@@ -293,6 +293,7 @@
     "WHIPIngress"
   ],
   "encodableModels": [
+    "AcceptCallRequest",
     "AudioSettingsRequest",
     "BackstageSettingsRequest",
     "BlockUserRequest",
