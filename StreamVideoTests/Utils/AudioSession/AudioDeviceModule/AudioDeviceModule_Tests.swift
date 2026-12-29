@@ -311,6 +311,22 @@ final class AudioDeviceModule_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(subject.isMicrophoneMuted)
     }
 
+    func test_setMuted_whenUnmutingAndStartFails_staysUnmutedForTheRetry() {
+        source.stub(for: \.isMicrophoneMuted, with: true)
+        makeSubject()
+        source.stub(for: .initAndStartRecording, with: -4001)
+        source.onInvoke = { [weak source] function in
+            guard function == .initAndStartRecording else { return }
+            source?.stub(for: \.isMicrophoneMuted, with: false)
+        }
+
+        XCTAssertThrowsError(try subject.setMuted(false))
+
+        XCTAssertEqual(source.timesCalled(.setMicrophoneMuted), 0)
+        XCTAssertFalse(subject.isMicrophoneMuted)
+        XCTAssertFalse(subject.isRecording)
+    }
+
     // MARK: - Stereo playout
 
     func test_setStereoPlayoutPreference_updatesMuteModePreferenceAndVPBypassed() {

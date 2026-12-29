@@ -547,6 +547,12 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
     /// - Important: Native mutations and publisher updates are serialized on
     ///   ``engineQueue`` with the other audio-engine operations.
     func setRecording(_ isEnabled: Bool) throws {
+        try setRecording(isEnabled, isUnmuting: false)
+    }
+
+    /// - Parameter isUnmuting: `true` when an unmute request starts capture.
+    ///   A failed start then stays unmuted, so the user is heard on the retry.
+    private func setRecording(_ isEnabled: Bool, isUnmuting: Bool) throws {
         try engineQueue.sync {
             // After a failed start `isRecording` is false, but WebRTC keeps
             // the request and retries it. Always send a stop to clear it.
@@ -567,8 +573,10 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
                     }
                 } catch {
                     // The native start unmutes and WebRTC retries a failed
-                    // start later, so restore the mute for that retry.
-                    if source.isMicrophoneMuted != isMicrophoneMuted {
+                    // start later with the mute state that we leave here.
+                    if isUnmuting {
+                        isMicrophoneMutedSubject.send(source.isMicrophoneMuted)
+                    } else if source.isMicrophoneMuted != isMicrophoneMuted {
                         log.throwing(
                             "Unable to restore mute.",
                             subsystems: .audioSession
@@ -662,7 +670,7 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
         }
 
         if !isMuted, startRecordingIfNeeded, !isRecording {
-            try setRecording(true)
+            try setRecording(true, isUnmuting: true)
         }
 
         try throwingExecution("Unable to setMicrophoneMuted:\(isMuted)") {
