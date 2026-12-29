@@ -1668,6 +1668,21 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         await fulfillment { audioSession.didPerformActivation }
     }
 
+    @MainActor
+    func test_leftCall_joinAgain_keepsDisconnectionTimeout() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        call.setDisconnectionTimeout(12)
+        try await joinAndLeave(call, stack: stack)
+
+        try await joinAgain(call, stack: stack)
+
+        XCTAssertEqual(
+            stack.coordinator.stateMachine.currentStage.context.disconnectionTimeout,
+            12
+        )
+    }
+
     // MARK: - collectUserFeedback
 
     func test_collectUserFeedback_duringCall_reportsSessionId() async throws {

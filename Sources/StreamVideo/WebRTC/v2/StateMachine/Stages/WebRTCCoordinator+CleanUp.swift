@@ -78,7 +78,11 @@ extension WebRTCCoordinator.StateMachine.Stage {
                     context.sfuEventObserver = nil
 
                     await coordinator.stateAdapter.cleanUp()
-                    context = .init(coordinator: context.coordinator)
+                    // The app set the timeout on the call, so it outlives a leave.
+                    context = .init(
+                        coordinator: context.coordinator,
+                        disconnectionTimeout: context.disconnectionTimeout
+                    )
                     coordinator.resetNegotiationFailures()
 
                     try transition?(.idle(context))
