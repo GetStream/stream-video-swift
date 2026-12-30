@@ -652,11 +652,10 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
     /// with the peer connections.
     func cleanUp() async {
         screenShareSessionProvider.activeSession = nil
-        videoCaptureSessionProvider.activeSession = nil
-        videoCaptureSessionProvider.stopCaptureSession()
         pendingPeerConnectionTracesDisposableBag.removeAll()
         peerConnectionsDisposableBag.removeAll()
         disposableBag.removeAll()
+        await videoCaptureSessionProvider.stopCamera()
         // Restore VP/APM before deactivating so the next never-music
         // call does not inherit a music session.
         await resetAudioBitrateProfile()

@@ -981,6 +981,29 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(captureSession.stopRunningCount, 1)
     }
 
+    func test_cleanUp_capturerIsWorking_stopsCaptureSessionAfterIt() async {
+        let captureSession = StopCountingCaptureSession()
+        let capturer = MockStreamVideoCapturer()
+        let sessionStopsWhenCapturerFinished = Atomic<[Int]>(wrappedValue: [])
+        let work: @Sendable () async -> Void = {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            sessionStopsWhenCapturerFinished.mutate { $0 + [captureSession.stopRunningCount] }
+        }
+        capturer.stub(for: .stopCapture, with: work)
+        let provider = await subject.videoCaptureSessionProvider
+        provider.captureSession = captureSession
+        provider.activeSession = .init(
+            position: .front,
+            localTrack: PeerConnectionFactory.mock().mockVideoTrack(forScreenShare: false),
+            capturer: capturer
+        )
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(sessionStopsWhenCapturerFinished.wrappedValue.first, 0)
+        XCTAssertEqual(captureSession.stopRunningCount, 1)
+    }
+
     func test_cleanUp_shouldResetProperties() async throws {
         let sfuStack = MockSFUStack()
         try await prepare(sfuStack: sfuStack)

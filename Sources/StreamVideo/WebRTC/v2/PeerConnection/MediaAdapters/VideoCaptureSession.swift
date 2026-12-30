@@ -42,10 +42,18 @@ final class VideoCaptureSessionProvider: @unchecked Sendable {
         }
     }
 
-    /// Stops ``captureSession`` for a call that does not use the camera.
+    /// Stops the camera for a call that does not use it.
     ///
-    /// The lobby can leave it running before there is a capturer to stop it.
-    func stopCaptureSession() {
+    /// It awaits the capturer first, because `stopRunning()` throws while the
+    /// capturer configures the session. It stops ``captureSession`` too, as
+    /// the lobby can leave it running before there is a capturer.
+    func stopCamera() async {
+        do {
+            try await activeSession?.capturer.stopCapture()
+        } catch {
+            log.error(error)
+        }
+        activeSession = nil
         captureSession?.stopRunning()
     }
 
