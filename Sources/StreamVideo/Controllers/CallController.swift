@@ -535,6 +535,9 @@ class CallController: @unchecked Sendable {
         guard call != nil else { return }
         resetPlaybackType(of: call)
         call = nil
+        // The next join observes again. Until then the old observer would
+        // leave the call on a failed attempt that the join retries.
+        webRTCClientStateObserver = nil
         webRTCCoordinator.leave(reason: reason, initiator: initiator)
     }
 

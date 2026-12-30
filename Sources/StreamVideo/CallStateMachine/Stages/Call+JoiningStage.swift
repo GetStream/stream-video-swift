@@ -170,6 +170,10 @@ extension Call.StateMachine.Stage {
 
             try Task.checkCancellation()
 
+            call.restoreAfterLeave()
+          
+            try Task.checkCancellation()
+          
             await MainActor.run {
                 call.callController.setVideoCaptureSession(call.state.videoCaptureSession)
             }

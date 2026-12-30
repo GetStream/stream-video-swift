@@ -144,6 +144,15 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         _ = stateMachine
     }
 
+    /// Restores what a leave removed, so that this object can join again.
+    func restoreAfterLeave() {
+        guard callController.call == nil else { return }
+        callController.call = self
+        _ = callCache.call(for: cId) { self }
+        hasSubscribedToRequiredAdapters = false
+        closedCaptionsAdapter = .init(self)
+    }
+
     /// Joins the current call.
     ///
     /// The SDK resolves the join source, performs the backend join request,

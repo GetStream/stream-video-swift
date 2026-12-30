@@ -167,7 +167,9 @@ extension WebRTCCoordinator.StateMachine.Stage {
 
                     try Task.checkCancellation()
 
-                    if updateSession {
+                    // A leave clears the session id.
+                    let needsSession = await coordinator.stateAdapter.sessionID.isEmpty
+                    if updateSession || needsSession {
                         /// By refreshing the session, we are asking the stateAdapter to update
                         /// the sessionId to a new one.
                         await coordinator.stateAdapter.refreshSession()
