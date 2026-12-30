@@ -80,6 +80,20 @@ final class StreamVideoCapturer: StreamVideoCapturing, @unchecked Sendable {
             ])
             : StreamVideoCaptureHandler(source: videoSource)
 
+        // An app-supplied capturer replaces the SDK's own camera (on a device
+        // and on the simulator alike).
+        if let override = InjectedValues[\.cameraCapturerOverride] {
+            return .init(
+                videoSource: videoSource,
+                videoCapturer: override.makeCapturer(videoCapturerDelegate),
+                videoCapturerDelegate: videoCapturerDelegate,
+                audioDeviceModule: audioDeviceModule,
+                actionHandlers: [
+                    CameraCapturerOverrideHandler(override)
+                ]
+            )
+        }
+
         #if targetEnvironment(simulator)
         let videoCapturer: RTCVideoCapturer = {
             if let videoURL = InjectedValues[\.simulatorStreamFile] {
