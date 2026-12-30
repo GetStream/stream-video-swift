@@ -345,6 +345,18 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
         }
     }
 
+    /// Stores the ring id of a VoIP push on the reported call, so that
+    /// answering or declining in CallKit sends it. A push without an id
+    /// clears the id of an earlier ring.
+    func storeRingId(_ ringId: String?, forCallCid cid: String) {
+        guard let call = callEntry(for: cid)?.call else {
+            return
+        }
+        Task(disposableBag: disposableBag) { @MainActor in
+            call.ringContext.didReceiveRing(ringId: ringId)
+        }
+    }
+
     /// Handle acceptance by the same user on another device.
     open func callAccepted(_ response: CallAcceptedEvent) {
         // Accepted elsewhere.
@@ -1045,13 +1057,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     private func buildProvider(
         supportedHandleTypes: Set<CXHandle.HandleType> = [.generic]
     ) -> CXProvider {
-        let configuration = {
-            if #available(iOS 14.0, *) {
-                return CXProviderConfiguration()
-            } else {
-                return CXProviderConfiguration(localizedName: "video.provider.configuration")
-            }
-        }()
+        let configuration = CXProviderConfiguration()
         configuration.supportsVideo = supportsVideo
         configuration.supportedHandleTypes = supportedHandleTypes
         configuration.iconTemplateImageData = iconTemplateImageData

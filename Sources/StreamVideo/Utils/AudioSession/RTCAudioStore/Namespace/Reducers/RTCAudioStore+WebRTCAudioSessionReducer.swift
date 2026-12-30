@@ -42,10 +42,8 @@ extension RTCAudioStore.Namespace {
                 updatedState.webRTCAudioSessionConfiguration.useManualAudio = value
 
             case let .setPrefersNoInterruptionsFromSystemAlerts(value):
-                if #available(iOS 14.5, *) {
-                    try source.setPrefersNoInterruptionsFromSystemAlerts(value)
-                    updatedState.webRTCAudioSessionConfiguration.prefersNoInterruptionsFromSystemAlerts = value
-                }
+                try source.setPrefersNoInterruptionsFromSystemAlerts(value)
+                updatedState.webRTCAudioSessionConfiguration.prefersNoInterruptionsFromSystemAlerts = value
             }
 
             return updatedState

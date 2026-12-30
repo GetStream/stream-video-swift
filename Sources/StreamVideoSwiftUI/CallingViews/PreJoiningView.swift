@@ -6,7 +6,6 @@ import StreamCoreUI
 import StreamVideo
 import SwiftUI
 
-@available(iOS 14.0, *)
 public struct LobbyView<Factory: ViewFactory, SettingsView: View>: View {
 
     @StateObject var viewModel: LobbyViewModel
@@ -131,7 +130,7 @@ struct LobbyContentView<Factory: ViewFactory, SettingsView: View>: View {
                     callId: callId,
                     callType: callType,
                     callParticipants: viewModel.participants,
-                    onJoinCallTap: onJoinCallTap
+                    onJoinCallTap: join
                 )
             }
             .padding(layout.spacingMd)
@@ -149,9 +148,13 @@ struct LobbyContentView<Factory: ViewFactory, SettingsView: View>: View {
     }
 
     private var textPrimary: Color { Color(colors.textPrimary) }
+
+    private func join() {
+        viewModel.handOverCamera(videoOn: callSettings.videoOn)
+        onJoinCallTap()
+    }
 }
 
-@available(iOS 14.0, *)
 extension LobbyView where SettingsView == CallSettingsView {
     init(
         viewFactory: Factory = DefaultViewFactory.shared,
@@ -258,13 +261,11 @@ struct JoinCallView<Factory: ViewFactory>: View {
                 .accessibility(identifier: "callParticipantsCount")
                 .streamAccessibility(value: "\(callParticipants.count)")
             
-            if #available(iOS 14, *) {
-                if !callParticipants.isEmpty {
-                    ParticipantsInCallView(
-                        viewFactory: viewFactory,
-                        callParticipants: callParticipants
-                    )
-                }
+            if !callParticipants.isEmpty {
+                ParticipantsInCallView(
+                    viewFactory: viewFactory,
+                    callParticipants: callParticipants
+                )
             }
             
             Button {
@@ -344,7 +345,6 @@ struct CallSettingsView: View {
     }
 }
 
-@available(iOS 14.0, *)
 struct ParticipantsInCallView<Factory: ViewFactory>: View {
 
     @Injected(\.fonts) private var fonts

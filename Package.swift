@@ -1,4 +1,4 @@
-// swift-tools-version:5.10
+// swift-tools-version:6.0
 
 import Foundation
 import PackageDescription
@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "StreamVideo",
     defaultLocalization: "en",
-    platforms: [.iOS(.v13)],
+    platforms: [.iOS(.v15)],
     products: [
         .library(
             name: "StreamVideo",
@@ -23,7 +23,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", "1.38.0"..."1.39.0"),
-        .package(url: "https://github.com/GetStream/stream-video-swift-webrtc.git", exact: "156.0.10"),
+        .package(url: "https://github.com/GetStream/stream-video-swift-webrtc.git", exact: "156.0.12"),
         .package(url: "https://github.com/GetStream/stream-core-swift.git", from: "0.16.0")
     ],
     targets: [

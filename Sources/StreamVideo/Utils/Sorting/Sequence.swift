@@ -14,7 +14,6 @@ public enum StreamSortOrder {
     ///
     /// - Returns: A `SortOrder` value corresponding to the enum case.
     ///   `.forward` for `.ascending` and `.reverse` for `.descending`.
-    @available(iOS 15.0, *)
     var rawValue: SortOrder {
         switch self {
         case .ascending:

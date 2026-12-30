@@ -27,11 +27,9 @@ struct CallsView: View {
                                     .bold()
                                     .foregroundColor(.green)
                             }
-                            if #available(iOS 15, *) {
-                                Text(call.state.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption)
-                                    .foregroundColor(.gray)
-                            }
+                            Text(call.state.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundColor(.gray)
                         }
                     }
                     .padding(.horizontal)

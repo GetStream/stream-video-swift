@@ -7,7 +7,6 @@ import StreamVideo
 import StreamVideoSwiftUI
 import SwiftUI
 
-@available(iOS 15.0, *)
 struct DemoBackgroundEffectSelector: View {
 
     @Injected(\.layout) private var layout
@@ -26,7 +25,6 @@ struct DemoBackgroundEffectSelector: View {
     }
 }
 
-@available(iOS 15.0, *)
 @MainActor
 struct DemoEffectButton: View {
 
@@ -99,7 +97,6 @@ struct DemoEffectButton: View {
 
 /// Kept out of `BackgroundEffect.swift`, which `StreamVideoTests` compiles
 /// without the SwiftUI SDK that owns the layout tokens.
-@available(iOS 15.0, *)
 extension BackgroundEffect {
     var padding: Double {
         let iconPadding = InjectedValues[\.layout].buttonPaddingXIconOnlyMd

@@ -9,7 +9,6 @@ import Foundation
 import UIKit
 import XCTest
 
-@available(iOS 15.0, *)
 final class StreamPictureInPictureAdapterTests: XCTestCase, @unchecked Sendable {
 
     private var mockStreamVideo: MockStreamVideo! = .init()

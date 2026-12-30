@@ -64,13 +64,10 @@ extension AVAudioSession.CategoryOptions {
             options.append(".allowAirPlay")
         }
 
-        // Checks if the `.overrideMutedMicrophoneInterruption` option is available
-        // in iOS 14.5+ and adds it if present, allowing sessions to override
-        // microphone interruptions when muted.
-        if #available(iOS 14.5, *) {
-            if contains(.overrideMutedMicrophoneInterruption) {
-                options.append(".overrideMutedMicrophoneInterruption")
-            }
+        // Adds ".overrideMutedMicrophoneInterruption" if present, allowing
+        // sessions to override microphone interruptions when muted.
+        if contains(.overrideMutedMicrophoneInterruption) {
+            options.append(".overrideMutedMicrophoneInterruption")
         }
 
         // If no options were appended, return ".noOptions". Otherwise, join

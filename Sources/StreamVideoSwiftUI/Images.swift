@@ -19,7 +19,7 @@ public class Images {
     public var speakerOn = Image(systemName: "speaker.wave.3.fill")
     public var speakerWave = Image(systemName: "speaker.wave.2.fill")
     public var speakerOff = Image(systemName: "speaker.slash.fill")
-    public var toggleCamera = Image(systemName: toggleCameraImageName)
+    public var toggleCamera = Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
     public var hangup = Image(systemName: "phone.down.fill")
     public var declineCall = Image(systemName: "phone.down.circle.fill")
     public var acceptCall = Image(systemName: "phone.circle.fill")
@@ -52,12 +52,4 @@ public class Images {
     public var viewfinder = Image(systemName: "viewfinder")
     public var participantVideoPaused = Image(systemName: "wifi.slash")
     public var settings = Image(systemName: "gear")
-
-    private static var toggleCameraImageName: String {
-        if #available(iOS 14, *) {
-            return "arrow.triangle.2.circlepath.camera.fill"
-        } else {
-            return "arrow.up.arrow.down"
-        }
-    }
 }

@@ -293,6 +293,7 @@
     "WHIPIngress"
   ],
   "encodableModels": [
+    "AcceptCallRequest",
     "AudioSettingsRequest",
     "BackstageSettingsRequest",
     "BlockUserRequest",
@@ -369,11 +370,20 @@
     "CallResponse": [
       "channelCid"
     ],
+    "CallSettingsRequest": [
+      "transcoding"
+    ],
+    "CallSettingsResponse": [
+      "transcoding"
+    ],
     "CallStatsReportReadyEvent": [
       "counts"
     ],
     "HealthCheckEvent": [
       "custom"
+    ],
+    "JoinCallRequest": [
+      "transcode"
     ],
     "OwnUserResponse": [
       "avgResponseTime",
@@ -401,6 +411,9 @@
   "retypedProperties": {
     "AudioSettings": {
       "hifiAudioEnabled": "Bool?"
+    },
+    "HLSSettingsResponse": {
+      "followRecording": "Bool?"
     },
     "OwnUserResponse": {
       "blockedUserIds": "[String]?"

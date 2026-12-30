@@ -8,7 +8,6 @@ import AVKit
 import UIKit
 import XCTest
 
-@available(iOS 15.0, *)
 final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
 
     private var mockStreamVideo: MockStreamVideo! = .init()
@@ -251,7 +250,6 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
     }
 }
 
-@available(iOS 15.0, *)
 @MainActor
 private final class Factory {
 

@@ -28,7 +28,6 @@ import SwiftUI
 ///
 /// Attach `.enablePictureInPicture(true)` to enable Picture in Picture. The
 /// app needs the "Audio, AirPlay, and Picture in Picture" background mode.
-@available(iOS 14.0, *)
 public struct LivestreamPlayer<Factory: ViewFactory>: View {
     
     /// Determines the join behavior for the livestream.
@@ -542,8 +541,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                     LiveIndicator()
                     if showParticipantCount {
                         LivestreamParticipantsView(
-                            participantsCount:
-                            Int(state.participantCount)
+                            participantsCount: Int(state.participantCount)
                         )
                     }
 

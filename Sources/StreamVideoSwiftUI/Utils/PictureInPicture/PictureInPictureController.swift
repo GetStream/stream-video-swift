@@ -15,7 +15,6 @@ import UIKit
 ///
 /// This controller manages the Picture-in-Picture window state and handles transitions
 /// between foreground and background states.
-@available(iOS 15.0, *)
 final class PictureInPictureController: @unchecked Sendable {
 
     private enum DisposableKey: String { case isPossible, isActive }

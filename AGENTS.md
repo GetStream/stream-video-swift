@@ -238,7 +238,6 @@ Do not:
 - Add Figma-only assets or L10n keys that the current layout does not use.
 - Use `tokens.layout.spacingNone` for zero spacing; write `spacing: 0`.
 - Invent Core avatar/size tokens from this SDK. If no public token matches, use the nearest public layout token (`buttonVisualHeightMd` / `Lg`, `spacing*`, `radius*`) rather than a magic number. Do not reach into StreamCoreUI’s internal `size64` / `size80` primitives.
-- Use iOS 14-only a11y modifiers (`.accessibilityLabel`, `.accessibilityHidden`); deployment is still iOS 13 in this module — use `.accessibility(label:)` / `.accessibility(hidden:)`.
 
 Typical substitutions from the lobby pass:
 

@@ -581,10 +581,6 @@
 				StreamVideoSwiftUI/CallingViews/CallingParticipantView.swift,
 				StreamVideoSwiftUI/CallingViews/IncomingCallView.swift,
 				StreamVideoSwiftUI/CallingViews/IncomingCallViewModel.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/BackportStateObject.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/IncomingCallView_iOS13.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/PreJoiningView_iOS13.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/VideoView_iOS13.swift,
 				StreamVideoSwiftUI/CallingViews/JoiningCallView.swift,
 				StreamVideoSwiftUI/CallingViews/LobbyViewModel.swift,
 				StreamVideoSwiftUI/CallingViews/MicrophoneChecker.swift,
@@ -757,10 +753,6 @@
 				StreamVideoSwiftUI/CallingViews/CallingParticipantView.swift,
 				StreamVideoSwiftUI/CallingViews/IncomingCallView.swift,
 				StreamVideoSwiftUI/CallingViews/IncomingCallViewModel.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/BackportStateObject.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/IncomingCallView_iOS13.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/PreJoiningView_iOS13.swift,
-				StreamVideoSwiftUI/CallingViews/iOS13/VideoView_iOS13.swift,
 				StreamVideoSwiftUI/CallingViews/JoiningCallView.swift,
 				StreamVideoSwiftUI/CallingViews/LobbyViewModel.swift,
 				StreamVideoSwiftUI/CallingViews/MicrophoneChecker.swift,
@@ -1953,7 +1945,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -2500,7 +2492,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -2561,7 +2553,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
@@ -3378,7 +3370,7 @@
 			repositoryURL = "https://github.com/GetStream/stream-video-swift-webrtc.git";
 			requirement = {
 				kind = exactVersion;
-				version = 156.0.10;
+				version = 156.0.12;
 			};
 		};
 		40F445C32A9E1D91004BE3DA /* XCRemoteSwiftPackageReference "stream-chat-swift-test-helpers" */ = {

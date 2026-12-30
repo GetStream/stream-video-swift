@@ -79,17 +79,11 @@ private func content() {
             struct BackgroundModifier: ViewModifier {
 
                 func body(content: Content) -> some View {
-                    if #available(iOS 15, *) {
-                        content
-                            .background(
-                                .ultraThinMaterial,
-                                in: RoundedRectangle(cornerRadius: 24)
-                            )
-                    } else {
-                        content
-                            .background(Color.black.opacity(0.8))
-                            .cornerRadius(24)
-                    }
+                    content
+                        .background(
+                            .ultraThinMaterial,
+                            in: RoundedRectangle(cornerRadius: 24)
+                        )
                 }
             }
 

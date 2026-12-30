@@ -6,7 +6,6 @@ import Foundation
 import StreamVideo
 import SwiftUI
 
-@available(iOS 15.0, *)
 enum BackgroundEffect: String, CaseIterable, Identifiable {
     case none
     case blur

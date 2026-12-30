@@ -44,14 +44,8 @@ public extension Publisher where Output: Sendable {
         file: StaticString = #file,
         line: UInt = #line
     ) async throws -> Output {
-        if #available(iOS 15.0, *) {
-            for try await value in self.values {
-                return value
-            }
-        } else {
-            for try await value in eraseAsAsyncStream() {
-                return value
-            }
+        for try await value in self.values {
+            return value
         }
 
         if Task<Never, Never>.isCancelled {

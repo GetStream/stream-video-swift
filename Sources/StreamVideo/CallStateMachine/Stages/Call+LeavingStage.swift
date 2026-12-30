@@ -79,10 +79,9 @@ extension Call.StateMachine.Stage {
             input.callController.leave(reason: reason, initiator: initiator)
             input.closedCaptionsAdapter.stop()
 
-            /// Upon `Call.leave` we remove the call from the cache. Any
-            /// further actions that are required to happen on the call object
-            /// (e.g. rejoin) will need to fetch a new instance from
-            /// `StreamVideo`.
+            /// A left call leaves the cache, so `StreamVideo` creates a new
+            /// instance next. Joining this one again restores it, see
+            /// ``Call/restoreAfterLeave()``.
             input.callCache.remove(for: call.cId)
             input.resetOutgoingRingingController()
             input.resetAudioFilter()
@@ -92,6 +91,7 @@ extension Call.StateMachine.Stage {
                     return
                 }
 
+                call.ringContext.reset()
                 if call.streamVideo.state.ringingCall?.cId == call.cId {
                     call.streamVideo.state.ringingCall = nil
                 }
@@ -103,6 +103,10 @@ extension Call.StateMachine.Stage {
                    activeCall.cId == call.cId || shouldCascadeActiveCallTeardown {
                     call.streamVideo.state.activeCall = nil
                 }
+
+                // The next join picks its own source. A CallKit source would
+                // make it wait for an activation that does not come.
+                call.state.joinSource = nil
 
                 do {
                     try transition?(.idle(.init(call: call)))

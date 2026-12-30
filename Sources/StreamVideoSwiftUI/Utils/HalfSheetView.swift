@@ -42,7 +42,8 @@ struct DraggableSheetView<Content: View>: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 DragHandleView()
-                    .background(Color(colors
+                    .background(Color(
+                        colors
                             .backgroundCoreElevation1
                     )) // Give the view "volume" so the DragGesture is effective from it's whole width.
                     .padding(.vertical, 5)

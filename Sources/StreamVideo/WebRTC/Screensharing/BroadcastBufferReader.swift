@@ -34,10 +34,11 @@ private class Message {
             return -1
         }
         
-        guard let contentLengthStr = CFHTTPMessageCopyHeaderFieldValue(
-            framedMessage,
-            BroadcastConstants.contentLength as CFString
-        )?.takeRetainedValue(),
+        guard
+            let contentLengthStr = CFHTTPMessageCopyHeaderFieldValue(
+                framedMessage,
+                BroadcastConstants.contentLength as CFString
+            )?.takeRetainedValue(),
             let body = CFHTTPMessageCopyBody(framedMessage)?.takeRetainedValue()
         else {
             return -1

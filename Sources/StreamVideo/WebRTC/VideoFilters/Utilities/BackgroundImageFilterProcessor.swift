@@ -13,7 +13,6 @@ import Vision
 /// to match the video frame size, and blends the original image with a provided
 /// background image using the mask. This allows for effects like background
 /// replacement or blurring.
-@available(iOS 15.0, *)
 final class BackgroundImageFilterProcessor: @unchecked Sendable {
     private let requestHandler = VNSequenceRequestHandler()
     private let request: VNGeneratePersonSegmentationRequest

@@ -41,9 +41,16 @@ extension RTCAudioStore.Namespace {
                 // Activation prepares the session before capture starts.
                 // Starting playout while WebRTC audio is disabled would start
                 // the native engine before audio configuration is complete.
-                try updatedState.audioDeviceModule?.setPlayout(
-                    value && state.webRTCAudioSessionConfiguration.isAudioEnabled
-                )
+                // A failed start must not undo the activation above. WebRTC
+                // retries it later, such as after an interruption ends.
+                log.throwing(
+                    "Unable to update playout.",
+                    subsystems: .audioSession
+                ) {
+                    try updatedState.audioDeviceModule?.setPlayout(
+                        value && state.webRTCAudioSessionConfiguration.isAudioEnabled
+                    )
+                }
 
             case let .setInterrupted(value):
                 updatedState.isInterrupted = value
