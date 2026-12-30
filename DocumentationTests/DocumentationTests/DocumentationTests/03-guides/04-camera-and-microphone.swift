@@ -70,9 +70,9 @@ private func content() {
     asyncContainer {
         guard
             AVCaptureMultiCamSession.isMultiCamSupported,
-            let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-            let frontCamera = FrontCamera(device: device)
+            let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
         else { return }
+        let frontCamera = try FrontCamera(device: device)
 
         // The SDK adds the back camera to this session.
         try call.setVideoCaptureSession(frontCamera.session)
@@ -86,57 +86,42 @@ final class FrontCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
     private let lock = NSLock()
     private var frame: CIImage?
 
-    var videoFilter: VideoFilter {
-        VideoFilter(id: "front-camera", name: "Front camera") { input in
-            self.draw(on: input)
-        }
-    }
-
-    init?(device: AVCaptureDevice) {
+    init(device: AVCaptureDevice) throws {
         super.init()
-        let output = AVCaptureVideoDataOutput()
-        guard
-            let input = try? AVCaptureDeviceInput(device: device),
-            let format = device.formats.first(where: {
-                $0.isMultiCamSupported && $0.formatDescription.dimensions.width >= 640
-            }),
-            session.canAddInput(input),
-            session.canAddOutput(output),
-            (try? device.lockForConfiguration()) != nil
-        else { return nil }
-        device.activeFormat = format
-        device.unlockForConfiguration()
+        // A multi-camera session supports only some camera formats.
+        if let format = device.formats.first(where: {
+            $0.isMultiCamSupported && $0.formatDescription.dimensions.width >= 640
+        }) {
+            try device.lockForConfiguration()
+            device.activeFormat = format
+            device.unlockForConfiguration()
+        }
 
+        let output = AVCaptureVideoDataOutput()
         output.setSampleBufferDelegate(self, queue: DispatchQueue(label: "front-camera"))
-        session.addInputWithNoConnections(input)
-        session.addOutputWithNoConnections(output)
-        let ports = input.ports.filter { $0.mediaType == .video }
-        let connection = AVCaptureConnection(inputPorts: ports, output: output)
-        guard session.canAddConnection(connection) else { return nil }
-        session.addConnection(connection)
+        session.addInput(try AVCaptureDeviceInput(device: device))
+        session.addOutput(output)
     }
 
+    /// Keeps the latest frame of the front camera.
     func captureOutput(
         _ output: AVCaptureOutput,
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
         guard let pixelBuffer = sampleBuffer.imageBuffer else { return }
-        let image = CIImage(cvPixelBuffer: pixelBuffer)
-        lock.withLock { frame = image }
+        lock.withLock { frame = CIImage(cvPixelBuffer: pixelBuffer) }
     }
 
-    private func draw(on input: VideoFilter.Input) -> CIImage {
-        let background = input.originalImage
-        guard var front = lock.withLock({ frame }) else { return background }
-        // In landscape, the two cameras are upside down to each other.
-        if [.up, .down].contains(input.originalImageOrientation) {
-            front = front.oriented(.down)
+    /// Draws the front camera in a corner of the back camera.
+    var videoFilter: VideoFilter {
+        VideoFilter(id: "front-camera", name: "Front camera") { [self] input in
+            let back = input.originalImage
+            guard let front = lock.withLock({ frame }) else { return back }
+            let scale = back.extent.width / 4 / front.extent.width
+            return front
+                .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                .composited(over: back)
         }
-        let scale = background.extent.width / 4 / front.extent.width
-        return front
-            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            .composited(over: background)
-            .cropped(to: background.extent)
     }
 }
