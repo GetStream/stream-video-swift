@@ -610,6 +610,11 @@ class CallController: @unchecked Sendable {
         webRTCCoordinator.setDisconnectionTimeout(timeout)
     }
 
+    /// Sets the capture session that the camera capturer uses.
+    func setVideoCaptureSession(_ videoCaptureSession: AVCaptureSession) {
+        webRTCCoordinator.setVideoCaptureSession(videoCaptureSession)
+    }
+
     /// Sets how many consecutive publisher negotiations the SFU may reject
     /// before the call is left.
     ///

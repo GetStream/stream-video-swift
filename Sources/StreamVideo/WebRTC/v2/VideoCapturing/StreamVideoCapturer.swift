@@ -68,7 +68,7 @@ final class StreamVideoCapturer: StreamVideoCapturing, @unchecked Sendable {
     ///   - usesProcessingPipeline: Whether to process frames through pipeline nodes.
     static func cameraCapturer(
         with videoSource: RTCVideoSource,
-        videoCaptureSession: AVCaptureSession = .init(),
+        videoCaptureSession: AVCaptureSession,
         audioDeviceModule: AudioDeviceModule,
         usesProcessingPipeline: Bool,
         usesNewCapturingPipeline: Bool
@@ -122,6 +122,8 @@ final class StreamVideoCapturer: StreamVideoCapturing, @unchecked Sendable {
             actionHandlers.append(systemPressureHandler)
             actionHandlers.append(CameraCaptureSessionConfigurationHandler())
         }
+
+        videoCaptureSession.removeStaleVideoDataOutputs()
 
         let streamCapturer = StreamVideoCapturer(
             videoSource: videoSource,

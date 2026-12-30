@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - Accepting, rejecting and joining a ringing call now send the ring id, so the backend can match each answer to its ring. [#1512](https://github.com/GetStream/stream-video-swift/pull/1512)
 - Add `followRecording` to the HLS settings, `qualityGrade` to `CallStatsReportSummaryResponse` and `model` to `CallTranscription`. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
+- Add `Call.setVideoCaptureSession(_:)` to supply the `AVCaptureSession` of the call's camera. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
 
 ### 🐞 Fixed
 - Video, call state and leaving now work after you leave a call and join the same `Call` object again. [#1538](https://github.com/GetStream/stream-video-swift/pull/1538)
@@ -21,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### 🔄 Changed
 - Updated WebRTC to 156.0.12. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
+- The camera of `LobbyView` now stays on when you join. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
 - `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - Deprecate `ReportHLSStatsRequest.timestamp`, which the backend ignores. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
 
