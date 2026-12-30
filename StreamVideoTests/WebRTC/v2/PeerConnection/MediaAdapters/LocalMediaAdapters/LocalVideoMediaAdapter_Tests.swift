@@ -170,22 +170,6 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(input.1 === videoCaptureSessionProvider.captureSession)
     }
 
-    func test_setUp_videoOffOrNoCapability_stopsTheCaptureSession() async throws {
-        let captureSession = StopCountingCaptureSession()
-        videoCaptureSessionProvider.captureSession = captureSession
-
-        try await subject.setUp(
-            with: .init(videoOn: false),
-            ownCapabilities: [.sendVideo]
-        )
-        try await subject.setUp(
-            with: .init(videoOn: true),
-            ownCapabilities: []
-        )
-
-        XCTAssertEqual(captureSession.stopCount, 2)
-    }
-
     func test_setUp_doesNotHaveVideoCapability_doesNotAddTrack() async throws {
         try await assertTrackEvent(
             isInverted: true
@@ -1413,9 +1397,4 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
             )
         )!
     }
-}
-
-private final class StopCountingCaptureSession: AVCaptureSession, @unchecked Sendable {
-    nonisolated(unsafe) var stopCount = 0
-    override nonisolated func stopRunning() { stopCount += 1 }
 }

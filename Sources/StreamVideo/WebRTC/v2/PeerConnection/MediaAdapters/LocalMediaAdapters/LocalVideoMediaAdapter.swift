@@ -167,8 +167,6 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         guard ownCapabilities.contains(.sendVideo), settings.videoOn else {
             try await videoCaptureSessionProvider.activeSession?.capturer.stopCapture()
             videoCaptureSessionProvider.activeSession = nil
-            // `LobbyView` leaves the session running when the user joins.
-            videoCaptureSessionProvider.captureSession?.stopRunning()
             log.debug("Active video capture session stopped because user has no capabilities for video.")
             return
         }
