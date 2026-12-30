@@ -42,6 +42,12 @@ final class AVCaptureSession_Tests: XCTestCase, @unchecked Sendable {
 private final class SampleBufferDelegate: NSObject,
     AVCaptureVideoDataOutputSampleBufferDelegate {}
 
+/// The simulator has no camera, so this only records stop requests.
+final class StopCountingCaptureSession: AVCaptureSession, @unchecked Sendable {
+    private(set) nonisolated(unsafe) var stopRunningCount = 0
+    override nonisolated func stopRunning() { stopRunningCount += 1 }
+}
+
 /// Behaves like a session before iOS 16.0 that has a video output.
 final class FullCaptureSession: AVCaptureSession, @unchecked Sendable {
     override nonisolated func canAddOutput(_ output: AVCaptureOutput) -> Bool { false }

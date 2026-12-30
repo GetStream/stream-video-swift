@@ -42,6 +42,13 @@ final class VideoCaptureSessionProvider: @unchecked Sendable {
         }
     }
 
+    /// Stops ``captureSession`` for a call that does not use the camera.
+    ///
+    /// The lobby can leave it running before there is a capturer to stop it.
+    func stopCaptureSession() {
+        captureSession?.stopRunning()
+    }
+
     /// Cleans up resources when the instance is deallocated.
     ///
     /// This deinitializer ensures that any active capture is stopped when the provider is destroyed.

@@ -971,6 +971,16 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(state.activeSessionIdentifier, "")
     }
 
+    func test_cleanUp_stopsCaptureSession() async {
+        let captureSession = StopCountingCaptureSession()
+        let provider = await subject.videoCaptureSessionProvider
+        provider.captureSession = captureSession
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(captureSession.stopRunningCount, 1)
+    }
+
     func test_cleanUp_shouldResetProperties() async throws {
         let sfuStack = MockSFUStack()
         try await prepare(sfuStack: sfuStack)

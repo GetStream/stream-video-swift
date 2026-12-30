@@ -1507,10 +1507,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// replaces your input for that camera. It removes video outputs that have
     /// no delegate. A non-multicam session keeps one camera. The SDK starts the
     /// session when the camera turns on. It stops it when the camera turns
-    /// off and at the end of the call. If the user joins with the camera off,
-    /// stop your preview before you join. Do not add a camera input while the
-    /// camera is on. Before iOS 16.0 the session accepts only one
-    /// `AVCaptureVideoDataOutput`.
+    /// off, when you join without video, and at the end of the call. Do not
+    /// add a camera input while the camera is on. Before iOS 16.0 the session
+    /// accepts only one `AVCaptureVideoDataOutput`.
     ///
     /// - Parameter videoCaptureSession: The session of the camera.
     /// - Throws: `ClientError` when the session does not accept the video
