@@ -1101,6 +1101,9 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
     ) {
         guard
             event.participant.sessionID == sessionID,
+            // The SFU also echoes our own mute. It can arrive after we turned
+            // the track on again, so applying it would turn the track off.
+            event.cause != .userMuted,
             event.type == .audio || event.type == .video
         else {
             return

@@ -2197,6 +2197,34 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_updateCallSettings_lateEventForOwnAudioMute_audioStaysOn() async {
+        await assertOwnMuteIsIgnored(.audio)
+    }
+
+    func test_updateCallSettings_lateEventForOwnVideoMute_videoStaysOn() async {
+        await assertOwnMuteIsIgnored(.video)
+    }
+
+    func test_updateCallSettings_moderationMute_audioAndVideoTurnOff() async {
+        mockPermissions.stubMicrophonePermission(.granted)
+        mockPermissions.stubCameraPermission(.granted)
+        await subject.enqueueOwnCapabilities { [.sendAudio, .sendVideo] }
+        await subject.enqueueCallSettings { _ in .init(audioOn: true, videoOn: true) }
+
+        for type in [Stream_Video_Sfu_Models_TrackType.audio, .video] {
+            var event = Stream_Video_Sfu_Event_TrackUnpublished()
+            event.participant.sessionID = await subject.sessionID
+            event.type = type
+            event.cause = .moderation
+            await subject.updateCallSettings(from: event)
+        }
+
+        await fulfillment {
+            let currentValue = await self.subject.callSettings
+            return currentValue.audioOn == false && currentValue.videoOn == false
+        }
+    }
+
     // MARK: - enqueueCallSettings
 
     func test_enqueueCallSettings_withChanges_publisherWasUpdated() async throws {
@@ -2547,6 +2575,32 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { mock.decryptCalls.count == 1 }
         XCTAssertEqual(mock.decryptCalls.first?.userId, "user-1")
         XCTAssertEqual(mock.decryptCalls.first?.trackType, .video)
+    }
+
+    private func assertOwnMuteIsIgnored(
+        _ type: Stream_Video_Sfu_Models_TrackType,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        mockPermissions.stubMicrophonePermission(.granted)
+        mockPermissions.stubCameraPermission(.granted)
+        await subject.enqueueOwnCapabilities { [.sendAudio, .sendVideo] }
+        // The track was turned off and on again before the SFU event for the
+        // off step arrives.
+        await subject.enqueueCallSettings { _ in .init(audioOn: true, videoOn: true) }
+        var event = Stream_Video_Sfu_Event_TrackUnpublished()
+        event.participant.sessionID = await subject.sessionID
+        event.type = type
+        event.cause = .userMuted
+
+        await subject.updateCallSettings(from: event)
+        // The queue is serial, so this runs after anything the event queued.
+        await subject.enqueueCallSettings { $0.withUpdatedSpeakerState(false) }
+
+        await fulfillment { await self.subject.callSettings.speakerOn == false }
+        let currentValue = await subject.callSettings
+        XCTAssertTrue(currentValue.audioOn, file: file, line: line)
+        XCTAssertTrue(currentValue.videoOn, file: file, line: line)
     }
 
     private func makeReceiver() throws -> RTCRtpReceiver {

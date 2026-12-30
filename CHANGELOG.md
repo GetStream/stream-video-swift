@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add `Call.setVideoCaptureSession(_:)` to supply the `AVCaptureSession` of the call's camera. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
 
 ### 🐞 Fixed
+- The camera and microphone no longer turn off by themselves after a quick off and on, for example from the proximity sensor.
 - Video, call state and leaving now work after you leave a call and join the same `Call` object again. [#1538](https://github.com/GetStream/stream-video-swift/pull/1538)
 - Stopped audio no longer restarts, and a muted microphone stays muted, after the audio engine fails to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
 - The audio session now deactivates at the end of a call when playout failed to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
