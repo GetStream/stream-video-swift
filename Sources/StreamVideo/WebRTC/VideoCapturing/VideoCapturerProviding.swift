@@ -25,6 +25,7 @@ protocol VideoCapturerProviding {
     /// which can be further configured to process video frames.
     func buildCameraCapturer(
         source: RTCVideoSource,
+        videoCaptureSession: AVCaptureSession,
         audioDeviceModule: AudioDeviceModule,
         usesProcessingPipeline: Bool,
         usesNewCapturingPipeline: Bool
@@ -70,12 +71,14 @@ final class StreamVideoCapturerFactory: VideoCapturerProviding {
     /// where a camera is the video input source.
     func buildCameraCapturer(
         source: RTCVideoSource,
+        videoCaptureSession: AVCaptureSession,
         audioDeviceModule: AudioDeviceModule,
         usesProcessingPipeline: Bool,
         usesNewCapturingPipeline: Bool
     ) -> StreamVideoCapturing {
         StreamVideoCapturer.cameraCapturer(
             with: source,
+            videoCaptureSession: videoCaptureSession,
             audioDeviceModule: audioDeviceModule,
             usesProcessingPipeline: usesProcessingPipeline,
             usesNewCapturingPipeline: usesNewCapturingPipeline

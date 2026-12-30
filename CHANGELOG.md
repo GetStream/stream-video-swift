@@ -18,8 +18,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - Add the `OwnCapability` values `sendClosedCaptionsCall`, `startFrameRecordCall`, `stopFrameRecordCall`, `startIndividualRecordCall`, `stopIndividualRecordCall`, `startRawRecordCall` and `stopRawRecordCall`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 - Add the `TranscriptionSettingsLanguage` and `TranscriptionSettingsRequestLanguage` values `bg`, `et`, `sk` and `sl`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- Accepting, rejecting and joining a ringing call now send the ring id, so the backend can match each answer to its ring. [#1512](https://github.com/GetStream/stream-video-swift/pull/1512)
+- Add `followRecording` to the HLS settings, `qualityGrade` to `CallStatsReportSummaryResponse` and `model` to `CallTranscription`. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
+- Add `Call.setVideoCaptureSession(_:)` to supply the `AVCaptureSession` of the call's camera. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
+- Add the `OwnCapability` value `transcodeCall` and the `PlaybackResponseReason` values `aboveMax` and `platformCapacity`. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
 
 ### 🐞 Fixed
+- Video, call state and leaving now work after you leave a call and join the same `Call` object again. [#1538](https://github.com/GetStream/stream-video-swift/pull/1538)
+- Stopped audio no longer restarts, and a muted microphone stays muted, after the audio engine fails to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
+- The audio session now deactivates at the end of a call when playout failed to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
 - Joining another call now leaves the current call before starting the new join. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - A call now leaves with the reason `repeated_negotiation_failures` when the SFU keeps rejecting published tracks, instead of staying joined without outgoing media. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - A second call answered through CallKit now uses the speaker when requested. [#1518](https://github.com/GetStream/stream-video-swift/pull/1518)
@@ -32,6 +39,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - String enums in the API models, such as `OwnCapability`, are now `RawRepresentable` classes with a static property for each value. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 - Unknown server values keep their `rawValue` and no longer decode as `.unknown`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 - `IngressAudioEncodingOptionsRequestChannels` and `IngressSourceRequestFps` are now typealiases of `Int`, so `._1`, `._2`, `._30` and `._60` no longer compile. Use `Int` values instead. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
+- Updated WebRTC to 156.0.12. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
+- The camera of `LobbyView` now stays on when you join. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
+- Deprecate `ReportHLSStatsRequest.timestamp`, which the backend ignores. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
 
 # [1.59.0](https://github.com/GetStream/stream-video-swift/releases/tag/1.59.0)
 _December 18, 2026_

@@ -741,8 +741,7 @@ final class Sorting_Tests: XCTestCase, @unchecked Sendable {
         )
     }
 
-    func test_defaultComparators_someSpeakingWhileDominantSpeakerIsVisible_orderSetsToShowDominanFirstAndTheOthersSortedBasedOnOtherCriteria(
-    ) {
+    func test_defaultComparators_someSpeakingWhileDominantSpeakerIsVisible_orderSetsToShowDominanFirstAndTheOthersSortedBasedOnOtherCriteria() {
         let combined = combineComparators(defaultSortPreset)
 
         assertSort(

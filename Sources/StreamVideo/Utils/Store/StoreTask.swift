@@ -16,6 +16,7 @@ import Foundation
 ///   `CurrentValueSubject` which is only mutated within the task's
 ///   execution context.
 final class StoreTask<Namespace: StoreNamespace>: Sendable {
+
     // MARK: - Private Types
 
     /// Internal lifecycle states for the task.

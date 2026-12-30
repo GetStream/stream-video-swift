@@ -13,6 +13,7 @@ public final class CallStatsReportSummaryResponse: Sendable, Decodable {
     public let createdAt: Date?
     public let firstStatsTime: Date
     public let minUserRating: Int?
+    public let qualityGrade: String?
     public let qualityScore: Int?
 
     public init(
@@ -23,6 +24,7 @@ public final class CallStatsReportSummaryResponse: Sendable, Decodable {
         createdAt: Date? = nil,
         firstStatsTime: Date,
         minUserRating: Int? = nil,
+        qualityGrade: String? = nil,
         qualityScore: Int? = nil
     ) {
         self.callCid = callCid
@@ -32,6 +34,7 @@ public final class CallStatsReportSummaryResponse: Sendable, Decodable {
         self.createdAt = createdAt
         self.firstStatsTime = firstStatsTime
         self.minUserRating = minUserRating
+        self.qualityGrade = qualityGrade
         self.qualityScore = qualityScore
     }
 
@@ -44,6 +47,7 @@ public final class CallStatsReportSummaryResponse: Sendable, Decodable {
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         self.firstStatsTime = try container.decode(Date.self, forKey: .firstStatsTime)
         self.minUserRating = try container.decodeIfPresent(Int.self, forKey: .minUserRating)
+        self.qualityGrade = try container.decodeIfPresent(String.self, forKey: .qualityGrade)
         self.qualityScore = try container.decodeIfPresent(Int.self, forKey: .qualityScore)
     }
 }
@@ -57,6 +61,7 @@ extension CallStatsReportSummaryResponse: Hashable {
             lhs.createdAt == rhs.createdAt &&
             lhs.firstStatsTime == rhs.firstStatsTime &&
             lhs.minUserRating == rhs.minUserRating &&
+            lhs.qualityGrade == rhs.qualityGrade &&
             lhs.qualityScore == rhs.qualityScore
     }
 
@@ -68,6 +73,7 @@ extension CallStatsReportSummaryResponse: Hashable {
         hasher.combine(createdAt)
         hasher.combine(firstStatsTime)
         hasher.combine(minUserRating)
+        hasher.combine(qualityGrade)
         hasher.combine(qualityScore)
     }
 }

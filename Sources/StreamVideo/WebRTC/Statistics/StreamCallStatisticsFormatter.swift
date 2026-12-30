@@ -144,11 +144,11 @@ struct StreamCallStatisticsFormatter {
         /// Attempts to find a related transport and candidate pair to determine round trip time.
         if let transport = statistics
             .first(where: { $0.type == RTCStatisticType.transport.rawValue && $0.id == statistic.transportId }),
-            transport.dtlsState == RTCTransportDtlsState.connected.rawValue,
-            let selectedCandidatePairId: String = transport.selectedCandidatePairId,
-            let candidatePairStatistic = statistics
-            .first(where: { $0.type == RTCStatisticType.candidatePair.rawValue && $0.id == selectedCandidatePairId }),
-            let currentRoundTripTime: Double = candidatePairStatistic.currentRoundTripTime {
+           transport.dtlsState == RTCTransportDtlsState.connected.rawValue,
+           let selectedCandidatePairId: String = transport.selectedCandidatePairId,
+           let candidatePairStatistic = statistics
+               .first(where: { $0.type == RTCStatisticType.candidatePair.rawValue && $0.id == selectedCandidatePairId }),
+           let currentRoundTripTime: Double = candidatePairStatistic.currentRoundTripTime {
             roundTripTime = currentRoundTripTime
         }
 

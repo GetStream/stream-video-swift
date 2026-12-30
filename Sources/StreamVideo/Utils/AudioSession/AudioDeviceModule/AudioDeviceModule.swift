@@ -474,7 +474,9 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
     /// - Note: Serialized on ``engineQueue`` with other engine mutations.
     func setPlayout(_ isActive: Bool) throws {
         try engineQueue.sync {
-            guard isActive != isPlaying else {
+            // After a failed start `isPlaying` is false, but WebRTC keeps
+            // the request and retries it. Always send a stop to clear it.
+            if isActive, isPlaying {
                 return
             }
             if isActive {
@@ -491,20 +493,6 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
                 try throwingExecution("Unable to stop playout") {
                     source.stopPlayout()
                 }
-            }
-        }
-    }
-
-    /// Forces WebRTC playout to stop and start again.
-    ///
-    /// This is intentionally lower level than ``setPlayout(_:)`` because
-    /// recovery paths may need to restart playout even when the cached ADM
-    /// state still reports `isPlaying == true` after a failed engine start.
-    /// - Note: Serialized on ``engineQueue`` with other engine mutations.
-    func resetPlayout() {
-        engineQueue.sync {
-            log.throwing(subsystems: .audioSession) {
-                try resetPlayoutLocked()
             }
         }
     }
@@ -559,20 +547,46 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
     /// - Important: Native mutations and publisher updates are serialized on
     ///   ``engineQueue`` with the other audio-engine operations.
     func setRecording(_ isEnabled: Bool) throws {
+        try setRecording(isEnabled, isUnmuting: false)
+    }
+
+    /// - Parameter isUnmuting: `true` when an unmute request starts capture.
+    ///   A failed start then stays unmuted, so the user is heard on the retry.
+    private func setRecording(_ isEnabled: Bool, isUnmuting: Bool) throws {
         try engineQueue.sync {
-            guard isEnabled != isRecording else {
+            // After a failed start `isRecording` is false, but WebRTC keeps
+            // the request and retries it. Always send a stop to clear it.
+            if isEnabled, isRecording {
                 return
             }
             let isMicrophoneMuted = self.isMicrophoneMuted
             if isEnabled {
-                if source.isRecordingInitialized {
-                    try throwingExecution("Unable to start recording") {
-                        source.startRecording()
+                do {
+                    if source.isRecordingInitialized {
+                        try throwingExecution("Unable to start recording") {
+                            source.startRecording()
+                        }
+                    } else {
+                        try throwingExecution("Unable to initAndStart recording") {
+                            source.initAndStartRecording()
+                        }
                     }
-                } else {
-                    try throwingExecution("Unable to initAndStart recording") {
-                        source.initAndStartRecording()
+                } catch {
+                    // The native start unmutes and WebRTC retries a failed
+                    // start later with the mute state that we leave here.
+                    if isUnmuting {
+                        isMicrophoneMutedSubject.send(source.isMicrophoneMuted)
+                    } else if source.isMicrophoneMuted != isMicrophoneMuted {
+                        log.throwing(
+                            "Unable to restore mute.",
+                            subsystems: .audioSession
+                        ) {
+                            try throwingExecution("Unable to restore mute") {
+                                source.setMicrophoneMuted(isMicrophoneMuted)
+                            }
+                        }
                     }
+                    throw error
                 }
             } else {
                 try throwingExecution("Unable to stop recording") {
@@ -656,7 +670,7 @@ final class AudioDeviceModule: NSObject, RTCAudioDeviceModuleDelegate, Encodable
         }
 
         if !isMuted, startRecordingIfNeeded, !isRecording {
-            try setRecording(true)
+            try setRecording(true, isUnmuting: true)
         }
 
         try throwingExecution("Unable to setMicrophoneMuted:\(isMuted)") {

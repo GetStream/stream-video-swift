@@ -123,6 +123,55 @@ final class CallKitPushNotificationAdapterTests: XCTestCase, @unchecked Sendable
     }
 
     @MainActor
+    func test_pushRegistryDidReceiveIncomingPush_withRingId_storesTheRingId() async throws {
+        await assertDidReceivePushNotification(
+            .init(
+                cid: "default:123",
+                localizedCallerName: "TestUser",
+                callerId: "test_user",
+                hasVideo: false,
+                ringId: "ring-1"
+            )
+        )
+
+        let stored = try XCTUnwrap(callKitService.storeRingIdWasCalled)
+        XCTAssertEqual(stored.ringId, "ring-1")
+        XCTAssertEqual(stored.cid, "default:123")
+    }
+
+    @MainActor
+    func test_pushRegistryDidReceiveIncomingPush_withoutRingId_storesNilRingId() async throws {
+        await assertDidReceivePushNotification(
+            .init(
+                cid: "default:123",
+                localizedCallerName: "TestUser",
+                callerId: "test_user",
+                hasVideo: false
+            )
+        )
+
+        let stored = try XCTUnwrap(callKitService.storeRingIdWasCalled)
+        XCTAssertNil(stored.ringId)
+        XCTAssertEqual(stored.cid, "default:123")
+    }
+
+    func test_decodePayload_withRingId_returnsTheRingId() {
+        let payload = MockPKPushPayload()
+        payload.stubDictionaryPayload = [
+            "stream": ["call_cid": "default:123", "ring_id": "ring-1"]
+        ]
+
+        XCTAssertEqual(subject.decodePayload(payload).ringId, "ring-1")
+    }
+
+    func test_decodePayload_withoutRingId_returnsNilRingId() {
+        let payload = MockPKPushPayload()
+        payload.stubDictionaryPayload = ["stream": ["call_cid": "default:123"]]
+
+        XCTAssertNil(subject.decodePayload(payload).ringId)
+    }
+
+    @MainActor
     func test_pushRegistryDidReceiveIncomingPush_typeIsNotVoIP_reportIncomingCallWasNotCalled() async {
         await assertDidReceivePushNotification(contentType: .fileProvider)
     }
@@ -150,6 +199,11 @@ final class CallKitPushNotificationAdapterTests: XCTestCase, @unchecked Sendable
 
         if let hasVideo = content?.hasVideo, var streamPayload = payload["stream"] as? [String: Any] {
             streamPayload["video"] = hasVideo
+            payload["stream"] = streamPayload
+        }
+
+        if let ringId = content?.ringId, var streamPayload = payload["stream"] as? [String: Any] {
+            streamPayload["ring_id"] = ringId
             payload["stream"] = streamPayload
         }
 

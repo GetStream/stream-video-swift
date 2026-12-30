@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 @testable import StreamVideo
 import StreamWebRTC
 
@@ -28,6 +29,7 @@ final class MockVideoCapturerFactory: VideoCapturerProviding, Mockable, @uncheck
     enum MockFunctionInputKey: Payloadable {
         case buildCameraCapturer(
             source: RTCVideoSource,
+            videoCaptureSession: AVCaptureSession,
             audioDeviceModule: AudioDeviceModule,
             usesProcessingPipeline: Bool,
             usesNewCapturingPipeline: Bool
@@ -41,8 +43,8 @@ final class MockVideoCapturerFactory: VideoCapturerProviding, Mockable, @uncheck
 
         var payload: Any {
             switch self {
-            case let .buildCameraCapturer(source, audioDeviceModule, usesProcessingPipeline, usesNewCapturingPipeline):
-                return (source, audioDeviceModule, usesProcessingPipeline, usesNewCapturingPipeline)
+            case let .buildCameraCapturer(source, session, audioDeviceModule, usesProcessingPipeline, usesNewCapturingPipeline):
+                return (source, session, audioDeviceModule, usesProcessingPipeline, usesNewCapturingPipeline)
             case let .buildScreenCapturer(type, source, audioDeviceModule, includeAudio):
                 return (type, source, audioDeviceModule, includeAudio)
             }
@@ -58,6 +60,7 @@ final class MockVideoCapturerFactory: VideoCapturerProviding, Mockable, @uncheck
 
     func buildCameraCapturer(
         source: RTCVideoSource,
+        videoCaptureSession: AVCaptureSession,
         audioDeviceModule: AudioDeviceModule,
         usesProcessingPipeline: Bool,
         usesNewCapturingPipeline: Bool
@@ -66,6 +69,7 @@ final class MockVideoCapturerFactory: VideoCapturerProviding, Mockable, @uncheck
             .append(
                 .buildCameraCapturer(
                     source: source,
+                    videoCaptureSession: videoCaptureSession,
                     audioDeviceModule: audioDeviceModule,
                     usesProcessingPipeline: usesProcessingPipeline,
                     usesNewCapturingPipeline: usesNewCapturingPipeline

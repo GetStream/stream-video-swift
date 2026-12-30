@@ -48,6 +48,7 @@ public final class OwnCapability: RawRepresentable, Decodable, CustomStringConve
     public static let stopRawRecordCall = OwnCapability(rawValue: "stop-raw-record-call")
     public static let stopRecordCall = OwnCapability(rawValue: "stop-record-call")
     public static let stopTranscriptionCall = OwnCapability(rawValue: "stop-transcription-call")
+    public static let transcodeCall = OwnCapability(rawValue: "transcode-call")
     public static let updateCall = OwnCapability(rawValue: "update-call")
     public static let updateCallMember = OwnCapability(rawValue: "update-call-member")
     public static let updateCallPermissions = OwnCapability(rawValue: "update-call-permissions")

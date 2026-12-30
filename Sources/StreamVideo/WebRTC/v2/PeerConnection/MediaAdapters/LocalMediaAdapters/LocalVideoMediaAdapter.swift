@@ -663,9 +663,13 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         track: RTCVideoTrack
     ) async throws {
         if videoCaptureSessionProvider.activeSession == nil {
+            guard let captureSession = videoCaptureSessionProvider.captureSession else {
+                throw ClientError("The call has no AVCaptureSession for its camera.")
+            }
             // Create the capturer once and honor the configured processing pipeline flag.
             let cameraCapturer = capturerFactory.buildCameraCapturer(
                 source: track.source,
+                videoCaptureSession: captureSession,
                 audioDeviceModule: audioDeviceModule,
                 usesProcessingPipeline: videoConfig.usesProcessingPipeline,
                 usesNewCapturingPipeline: videoConfig.usesNewCapturingPipeline

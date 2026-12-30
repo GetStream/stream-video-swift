@@ -535,6 +535,9 @@ class CallController: @unchecked Sendable {
         guard call != nil else { return }
         resetPlaybackType(of: call)
         call = nil
+        // The next join observes again. Until then the old observer would
+        // leave the call on a failed attempt that the join retries.
+        webRTCClientStateObserver = nil
         webRTCCoordinator.leave(reason: reason, initiator: initiator)
     }
 
@@ -605,6 +608,11 @@ class CallController: @unchecked Sendable {
     /// - Parameter timeout: The time interval to set as the timeout.
     func setDisconnectionTimeout(_ timeout: TimeInterval) {
         webRTCCoordinator.setDisconnectionTimeout(timeout)
+    }
+
+    /// Sets the capture session that the camera capturer uses.
+    func setVideoCaptureSession(_ videoCaptureSession: AVCaptureSession) {
+        webRTCCoordinator.setVideoCaptureSession(videoCaptureSession)
     }
 
     /// Sets how many consecutive publisher negotiations the SFU may reject
@@ -792,6 +800,7 @@ class CallController: @unchecked Sendable {
             notify: notify,
             playbackCapabilities: declaresPlaybackCapabilities ? [PlaybackResponseType.hls.rawValue] : nil,
             ring: ring,
+            ringId: await call?.ringContext.ringId,
             unifiedSessionId: webRTCCoordinator.stateAdapter.unifiedSessionId
         )
 

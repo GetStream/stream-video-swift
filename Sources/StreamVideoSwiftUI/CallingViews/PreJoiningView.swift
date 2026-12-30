@@ -130,7 +130,7 @@ struct LobbyContentView<Factory: ViewFactory, SettingsView: View>: View {
                     callId: callId,
                     callType: callType,
                     callParticipants: viewModel.participants,
-                    onJoinCallTap: onJoinCallTap
+                    onJoinCallTap: join
                 )
             }
             .padding(layout.spacingMd)
@@ -148,6 +148,11 @@ struct LobbyContentView<Factory: ViewFactory, SettingsView: View>: View {
     }
 
     private var textPrimary: Color { Color(colors.textPrimary) }
+
+    private func join() {
+        viewModel.handOverCamera(videoOn: callSettings.videoOn)
+        onJoinCallTap()
+    }
 }
 
 extension LobbyView where SettingsView == CallSettingsView {

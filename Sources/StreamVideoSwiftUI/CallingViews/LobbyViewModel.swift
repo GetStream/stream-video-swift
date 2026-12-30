@@ -11,7 +11,7 @@ import SwiftUI
 public class LobbyViewModel: ObservableObject, @unchecked Sendable {
     @Injected(\.callAudioRecorder) private var callAudioRecorder
 
-    private let camera = Camera()
+    private let camera: Camera
     private var imagesTask: Task<Void, Never>?
     private let disposableBag = DisposableBag()
 
@@ -25,6 +25,7 @@ public class LobbyViewModel: ObservableObject, @unchecked Sendable {
             callType: callType,
             callId: callId
         )
+        camera = Camera(captureSession: call.state.videoCaptureSession)
         imagesTask = Task {
             await handleCameraPreviews()
         }
@@ -59,6 +60,13 @@ public class LobbyViewModel: ObservableObject, @unchecked Sendable {
         camera.stop()
     }
     
+    /// Leaves the camera running for the call when the user joins with video.
+    func handOverCamera(videoOn: Bool) {
+        if videoOn {
+            camera.handOver()
+        }
+    }
+
     public func cleanUp() {
         disposableBag.removeAll()
         callAudioRecorder.stopRecording()

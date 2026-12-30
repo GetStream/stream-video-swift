@@ -541,8 +541,7 @@ public struct LivestreamPlayer<Factory: ViewFactory>: View {
                     LiveIndicator()
                     if showParticipantCount {
                         LivestreamParticipantsView(
-                            participantsCount:
-                            Int(state.participantCount)
+                            participantsCount: Int(state.participantCount)
                         )
                     }
 

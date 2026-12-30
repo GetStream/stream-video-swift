@@ -68,8 +68,7 @@ final class CallParticipant_TrackSubscriptionTests: XCTestCase, @unchecked Senda
         XCTAssertEqual(result.last?.trackType, .screenShareAudio)
     }
 
-    func test_trackSubscriptionDetails_givenParticipantHasVideoAndVideoIsDisabled_whenVideoDisabled_thenDoesNotAddVideoTrackDetails(
-    ) {
+    func test_trackSubscriptionDetails_givenParticipantHasVideoAndVideoIsDisabled_whenVideoDisabled_thenDoesNotAddVideoTrackDetails() {
         // Given
         let participant = CallParticipant.dummy(
             id: "session1",
