@@ -142,6 +142,23 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertEqual(httpClient.requestCounter, 1)
     }
 
+    func test_ringRequest_responseWithRingId_storesTheRingIdOnTheCall() async throws {
+        let httpClient = HTTPClient_Mock()
+        httpClient.dataResponses = [
+            httpClient.decoder.decodingData(
+                for: RingCallResponse(duration: "1", membersIds: ["callee"], ringId: "ring-1")
+            )
+        ]
+        let subject = StreamVideo.mock(httpClient: httpClient)
+        self.streamVideo = subject
+        subject.state.connection = .connected
+        let call = subject.call(callType: callType, callId: callId)
+
+        try await call.ring(request: .init(membersIds: ["callee"]))
+
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
+    }
+
     func test_streamVideo_activeCallAndLeave() async throws {
         // Given
         let streamVideo = StreamVideo.mock(httpClient: HTTPClient_Mock())
@@ -228,6 +245,35 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         XCTAssertTrue(subject.state.activeCall === nextActiveCall)
         XCTAssertNil(subject.state.ringingCall)
+    }
+
+    func test_callLeave_withReason_postsCallEndedNotificationWithLeaveReason() async {
+        await assertCallEndedLeaveReason("custom_reason")
+    }
+
+    func test_callLeave_withoutReason_postsCallEndedNotificationWithoutLeaveReason() async {
+        await assertCallEndedLeaveReason(nil)
+    }
+
+    @MainActor
+    func test_differentRingingCall_activeCallLeavesNormally_preservesRingingCall() async throws {
+        let subject = StreamVideo.mock(httpClient: HTTPClient_Mock())
+        self.streamVideo = subject
+        let activeCall = subject.call(callType: callType, callId: String(String.unique.prefix(10)))
+        let ringingCall = subject.call(callType: callType, callId: callId)
+        subject.state.activeCall = activeCall
+        subject.state.ringingCall = ringingCall
+
+        activeCall.leave()
+        await fulfilmentInMainActor { subject.state.activeCall == nil }
+        // Let any task queued by the `activeCall` update reach the main actor.
+        await Task { @MainActor in }.value
+
+        XCTAssertTrue(subject.state.ringingCall === ringingCall)
+
+        subject.state.activeCall = ringingCall
+
+        await fulfilmentInMainActor { subject.state.ringingCall == nil }
     }
 
     @MainActor
@@ -386,6 +432,28 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
         // Then
         XCTAssert(streamVideo.state.ringingCall == nil)
         XCTAssert(streamVideo.state.activeCall?.cId == call.cId)
+    }
+
+    func test_ringEvent_storesTheRingIdOnTheCallItCreates() async throws {
+        let streamVideo = StreamVideo.mock(httpClient: HTTPClient_Mock())
+        self.streamVideo = streamVideo
+        let ringEvent = CallRingEvent(
+            call: makeCallResponse(),
+            callCid: cId,
+            createdAt: Date(),
+            members: [],
+            ringId: "ring-1",
+            sessionId: callId,
+            user: makeUserResponse(),
+            video: true
+        )
+
+        streamVideo.eventNotificationCenter.process(
+            WrappedEvent.coordinatorEvent(.typeCallRingEvent(ringEvent))
+        )
+
+        let call = streamVideo.call(callType: callType, callId: callId)
+        await fulfilmentInMainActor { call.ringContext.ringId == "ring-1" }
     }
 
     func test_streamVideo_incomingCallReject() async throws {
@@ -621,6 +689,40 @@ final class StreamVideo_Tests: StreamVideoTestCase, @unchecked Sendable {
     }
 
     // MARK: - private
+
+    private func assertCallEndedLeaveReason(
+        _ reason: String?,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        let call = streamVideo.call(callType: callType, callId: callId)
+        let callEnded = XCTNSNotificationExpectation(
+            name: NSNotification.Name(CallNotification.callEnded)
+        )
+        callEnded.handler = { notification in
+            guard (notification.object as? Call)?.cId == call.cId else {
+                return false
+            }
+            let userInfo = notification.userInfo ?? [:]
+            XCTAssertEqual(
+                userInfo[CallNotification.leaveReasonUserInfoKey] as? String,
+                reason,
+                file: file,
+                line: line
+            )
+            XCTAssertEqual(
+                userInfo.keys.contains(CallNotification.leaveReasonUserInfoKey),
+                reason != nil,
+                file: file,
+                line: line
+            )
+            return true
+        }
+
+        call.leave(reason: reason)
+
+        await fulfillment(of: [callEnded], timeout: defaultTimeout)
+    }
 
     private func makeCallResponse() -> CallResponse {
         let callResponse = MockResponseBuilder().makeCallResponse(cid: cId)

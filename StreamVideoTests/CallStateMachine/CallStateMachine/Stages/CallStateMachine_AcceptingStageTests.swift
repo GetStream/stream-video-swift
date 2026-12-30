@@ -104,6 +104,31 @@ final class StreamCallStateMachineStageAcceptingStage_Tests: StreamVideoTestCase
         XCTAssertEqual(mockDefaultAPI.timesCalled(.acceptCall), 1)
     }
 
+    func test_execute_withRingId_sendsTheRingId() async throws {
+        await MainActor.run { call.ringContext.didReceiveRing(ringId: "ring-1") }
+        mockDefaultAPI.stub(for: .acceptCall, with: AcceptCallResponse(duration: "10"))
+        subject.transition = { self.transitionedToStage = $0 }
+
+        _ = subject.transition(from: .idle(.init(call: call)))
+
+        await fulfilmentInMainActor { self.transitionedToStage?.id == .accepted }
+        let request = try XCTUnwrap(acceptRequests.first)
+        XCTAssertEqual(acceptRequests.count, 1)
+        XCTAssertEqual(request.ringId, "ring-1")
+    }
+
+    func test_execute_withoutRingId_sendsNoRingId() async throws {
+        mockDefaultAPI.stub(for: .acceptCall, with: AcceptCallResponse(duration: "10"))
+        subject.transition = { self.transitionedToStage = $0 }
+
+        _ = subject.transition(from: .idle(.init(call: call)))
+
+        await fulfilmentInMainActor { self.transitionedToStage?.id == .accepted }
+        let request = try XCTUnwrap(acceptRequests.first)
+        XCTAssertEqual(acceptRequests.count, 1)
+        XCTAssertNil(request.ringId)
+    }
+
     func test_execute_acceptCallFails_transitionsToError() async {
         mockDefaultAPI.stub(for: .acceptCall, with: ClientError())
         subject.transition = { self.transitionedToStage = $0 }
@@ -112,6 +137,14 @@ final class StreamCallStateMachineStageAcceptingStage_Tests: StreamVideoTestCase
 
         await fulfilmentInMainActor { self.transitionedToStage?.id == .error }
         XCTAssertEqual(mockDefaultAPI.timesCalled(.acceptCall), 1)
+    }
+
+    // MARK: - Private Helpers
+
+    private var acceptRequests: [AcceptCallRequest] {
+        mockDefaultAPI
+            .recordedInputPayload((String, String, AcceptCallRequest).self, for: .acceptCall)?
+            .map(\.2) ?? []
     }
 }
 

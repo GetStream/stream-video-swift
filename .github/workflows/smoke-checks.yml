@@ -102,15 +102,13 @@ jobs:
         name: test-coverage-${{ github.event.pull_request.number }}
         path: reports/sonarqube-generic-coverage.xml
 
-  # Optional: a Sonar failure (for example a license issue) must not fail
-  # the checks that depend on the LLC tests.
+  # Disabled until IOS-2326 replaces Sonar: SonarCloud can no longer read our PRs.
   sonar:
     name: Sonar Analysis
     runs-on: { group: github-public-amd64 }
     needs: test-llc-debug
     continue-on-error: true
-    # Secrets are not available to forks.
-    if: ${{ !cancelled() && needs.test-llc-debug.result == 'success' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: false
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -148,7 +146,7 @@ jobs:
     - name: Generate release bot token
       id: app-token
       if: ${{ github.event.inputs.record_snapshots_swiftui == 'true' }}
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ vars.IOS_RELEASE_BOT_CLIENT_ID }}
         private-key: ${{ secrets.IOS_RELEASE_BOT_PRIVATE_KEY }}
@@ -188,7 +186,7 @@ jobs:
     - name: Generate release bot token
       id: app-token
       if: ${{ github.event.inputs.record_snapshots_uikit == 'true' }}
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ vars.IOS_RELEASE_BOT_CLIENT_ID }}
         private-key: ${{ secrets.IOS_RELEASE_BOT_PRIVATE_KEY }}

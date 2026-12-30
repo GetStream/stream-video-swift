@@ -733,6 +733,123 @@ final class RTCPeerConnectionCoordinator_Tests: XCTestCase, @unchecked Sendable 
         XCTAssertNotNil(publisher.remoteDescription)
     }
 
+    func test_negotiate_setPublisherRejected_emitsFalseBeforeRollback()
+        async throws {
+        let publisher = try prepareRejectingPublisher()
+        let observed = observePublisherNegotiations(of: publisher)
+        defer { observed.cancellable.cancel() }
+
+        subject.completeSetUp()
+        mockPeerConnection.subject.send(StreamRTCPeerConnection.ShouldNegotiateEvent())
+        await fulfillment { observed.outcomes.wrappedValue.count == 1 }
+
+        XCTAssertEqual(observed.outcomes.wrappedValue.map(\.0), [false])
+        XCTAssertEqual(observed.outcomes.wrappedValue.map(\.1), [.haveLocalOffer])
+    }
+
+    func test_negotiate_setPublisherRejectedAndRollbackFails_stillEmitsFalse()
+        async throws {
+        let publisher = try prepareRejectingPublisher()
+        let rolledBack = stubRollback(on: publisher, failing: true)
+        let observed = observePublisherNegotiations(of: publisher)
+        defer { observed.cancellable.cancel() }
+
+        subject.completeSetUp()
+        mockPeerConnection.subject.send(StreamRTCPeerConnection.ShouldNegotiateEvent())
+        await safeFulfillment(of: [rolledBack])
+
+        XCTAssertEqual(observed.outcomes.wrappedValue.map(\.0), [false])
+    }
+
+    func test_negotiate_setPublisherAcceptedAndSetRemoteDescriptionFails_emitsTrue()
+        async throws {
+        mockSFUStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        let publisher = try makeNativePeerConnection(trackTypes: [.audio])
+        mockPeerConnection.wrappedPeerConnection = publisher
+        stubOffer(of: publisher)
+        var response = Stream_Video_Sfu_Signal_SetPublisherResponse()
+        response.sdp = .unique
+        mockSFUStack.service.stub(for: .setPublisher, with: response)
+        let setRemote: @Sendable (RTCSessionDescription) async throws -> Void = {
+            description in
+            if description.type == .answer {
+                throw ClientError("Injected local answer failure")
+            }
+            try await publisher.setRemoteDescription(description)
+        }
+        mockPeerConnection.stub(for: .setRemoteDescription, with: setRemote)
+        let rolledBack = stubRollback(on: publisher)
+        let observed = observePublisherNegotiations(of: publisher)
+        defer { observed.cancellable.cancel() }
+
+        subject.completeSetUp()
+        mockPeerConnection.subject.send(StreamRTCPeerConnection.ShouldNegotiateEvent())
+        await safeFulfillment(of: [rolledBack])
+
+        XCTAssertEqual(observed.outcomes.wrappedValue.map(\.0), [true])
+    }
+
+    func test_negotiate_transportFailure_emitsNothing() async throws {
+        mockSFUStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        let publisher = try makeNativePeerConnection(trackTypes: [.audio])
+        mockPeerConnection.wrappedPeerConnection = publisher
+        stubOffer(of: publisher)
+        let setPublisher: @Sendable (Stream_Video_Sfu_Signal_SetPublisherRequest)
+            async throws -> Stream_Video_Sfu_Signal_SetPublisherResponse = { _ in
+                throw ClientError("Injected transport failure")
+            }
+        mockSFUStack.service.stub(for: .setPublisher, with: setPublisher)
+        let rolledBack = stubRollback(on: publisher)
+        let observed = observePublisherNegotiations(of: publisher)
+        defer { observed.cancellable.cancel() }
+
+        subject.completeSetUp()
+        mockPeerConnection.subject.send(StreamRTCPeerConnection.ShouldNegotiateEvent())
+        // The rollback is the last step of a failed negotiation.
+        await safeFulfillment(of: [rolledBack])
+
+        XCTAssertTrue(observed.outcomes.wrappedValue.isEmpty)
+    }
+
+    func test_negotiate_closingDuringSetPublisherRejection_emitsNothing()
+        async throws {
+        mockSFUStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        _ = subject
+        let peerConnection = mockPeerConnection!
+        mockPeerConnection.stub(
+            for: .offer,
+            with: RTCSessionDescription(type: .offer, sdp: .unique)
+        )
+        let started = expectation(description: "SetPublisher started")
+        let rejected = expectation(description: "SetPublisher rejected")
+        let gate = Atomic(wrappedValue: [CheckedContinuation<Void, Never>]())
+        defer { gate.mutate { $0.popLast()?.resume() } }
+        let setPublisher: @Sendable (Stream_Video_Sfu_Signal_SetPublisherRequest)
+            async throws -> Stream_Video_Sfu_Signal_SetPublisherResponse = { _ in
+                await withCheckedContinuation { continuation in
+                    gate.mutate { $0.append(continuation) }
+                    started.fulfill()
+                }
+                rejected.fulfill()
+                throw Stream_Video_Sfu_Models_Error()
+            }
+        mockSFUStack.service.stub(for: .setPublisher, with: setPublisher)
+        let observed = observePublisherNegotiations()
+        defer { observed.cancellable.cancel() }
+        subject.completeSetUp()
+        mockPeerConnection.subject.send(StreamRTCPeerConnection.ShouldNegotiateEvent())
+        await safeFulfillment(of: [started])
+
+        await subject.prepareForClosing()
+        gate.mutate { $0.popLast()?.resume() }
+        await safeFulfillment(of: [rejected])
+        // The deinit closes the peer after the negotiation released it.
+        subject = nil
+        await fulfillment { peerConnection.timesCalled(.close) == 1 }
+
+        XCTAssertTrue(observed.outcomes.wrappedValue.isEmpty)
+    }
+
     func test_handleSubscriberOffer_answerFails_nextValidOfferSucceeds()
         async throws {
         peerType = .subscriber
@@ -1238,6 +1355,59 @@ final class RTCPeerConnectionCoordinator_Tests: XCTestCase, @unchecked Sendable 
     }
 
     // MARK: - Private helpers
+
+    /// Stubs a connected SFU that rejects `SetPublisher`.
+    private func prepareRejectingPublisher() throws -> StreamRTCPeerConnection {
+        mockSFUStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        let publisher = try makeNativePeerConnection(trackTypes: [.audio])
+        mockPeerConnection.wrappedPeerConnection = publisher
+        stubOffer(of: publisher)
+        var response = Stream_Video_Sfu_Signal_SetPublisherResponse()
+        response.error.code = .requestValidationFailed
+        response.error.message = "Injected SetPublisher rejection"
+        mockSFUStack.service.stub(for: .setPublisher, with: response)
+        return publisher
+    }
+
+    private func stubOffer(of publisher: StreamRTCPeerConnection) {
+        let offer: @Sendable () async throws -> RTCSessionDescription = {
+            try await publisher.offer(for: .defaultConstraints)
+        }
+        mockPeerConnection.stub(for: .offer, with: offer)
+    }
+
+    /// Records each outcome with the signaling state at emission time.
+    private func observePublisherNegotiations(
+        of publisher: StreamRTCPeerConnection? = nil
+    ) -> (
+        outcomes: Atomic<[(Bool, RTCSignalingState?)]>,
+        cancellable: AnyCancellable
+    ) {
+        let outcomes = Atomic<[(Bool, RTCSignalingState?)]>(wrappedValue: [])
+        let cancellable = subject.publisherNegotiationPublisher.sink { accepted in
+            outcomes.mutate { $0.append((accepted, publisher?.signalingState)) }
+        }
+        return (outcomes, cancellable)
+    }
+
+    /// Fulfills once the native rollback of `publisher` ran or failed.
+    private func stubRollback(
+        on publisher: StreamRTCPeerConnection,
+        failing: Bool = false
+    ) -> XCTestExpectation {
+        let rolledBack = expectation(description: "Rollback")
+        let setLocal: @Sendable (RTCSessionDescription) async throws -> Void = {
+            description in
+            guard description.type == .rollback else {
+                return try await publisher.setLocalDescription(description)
+            }
+            defer { rolledBack.fulfill() }
+            if failing { throw ClientError("Injected rollback failure") }
+            try await publisher.setLocalDescription(description)
+        }
+        mockPeerConnection.stub(for: .setLocalDescription, with: setLocal)
+        return rolledBack
+    }
 
     private func makeNativePeerConnection(
         trackTypes: [TrackType] = []

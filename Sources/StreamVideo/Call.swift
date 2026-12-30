@@ -57,6 +57,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     /// Provides access to moderation.
     public lazy var moderation = Moderation.Manager(self)
 
+    /// The ring that accept, reject and join answer.
+    let ringContext = CallRingContext()
+
     private let disposableBag = DisposableBag()
     internal let callController: CallController
     internal let coordinatorClient: DefaultAPIEndpoints
@@ -302,6 +305,9 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
     ) async throws -> GetCallResponse {
         if ring {
             try await streamVideo.requireCoordinatorConnection()
+            // The response has no ring id. Clear a stale one before the
+            // request, so that an id from the new ring event stays.
+            await ringContext.didReceiveRing(ringId: nil)
         }
         let response = try await coordinatorClient.getCall(
             type: callType,
@@ -455,7 +461,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             id: callId,
             getOrCreateCallRequest: request
         )
-        await state.update(from: response)
+        await MainActor.run {
+            state.update(from: response)
+            ringContext.didReceiveResponse(ringId: response.ringId)
+        }
         if ring {
             configureOutgoingRingingController()
             await MainActor.run { streamVideo.state.ringingCall = self }
@@ -478,6 +487,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
             id: callId,
             ringCallRequest: request
         )
+        await ringContext.didReceiveResponse(ringId: response.ringId)
         return response
     }
 
@@ -800,6 +810,7 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         case disconnected
         case rejoinAttemptLimitExceeded = "rejoin_attempt_limit_exceeded"
         case appTerminated = "app_terminated"
+        case repeatedNegotiationFailures = "repeated_negotiation_failures"
     }
 
     /// Starts noise cancellation asynchronously.
@@ -1615,6 +1626,29 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         callController.setDisconnectionTimeout(timeout)
     }
 
+    /// Sets how many consecutive publisher negotiations the SFU may reject
+    /// before the SDK leaves the call.
+    ///
+    /// The SDK requests a rejoin after each rejection below the limit. At the
+    /// limit, it leaves the call with the reason
+    /// `repeated_negotiation_failures`. An accepted negotiation resets the
+    /// streak. A rejection that finishes during join applies once the call
+    /// reaches `joined`. Clean-up resets the failure count, but the limit
+    /// you set stays on this `Call` instance.
+    ///
+    /// A high value may never be reached. The SDK also limits rejoins in a
+    /// short time window. If rejections reach that limit first, the call ends
+    /// with the reason `rejoin_attempt_limit_exceeded`.
+    ///
+    /// - Note: Unlike the JS SDK, `camera.enable()`, `microphone.enable()` and
+    ///   `startScreensharing()` do not throw for a rejection.
+    ///
+    /// - Parameter count: The maximum number of consecutive rejections.
+    ///   Defaults to `3`. Values below `1` are clamped to `1`.
+    public func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        callController.setMaxConsecutiveNegotiationFailures(count)
+    }
+
     /// Updates video publishing options with the preferred video codec and max bitrate for video
     /// streaming.
     ///
@@ -1839,6 +1873,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         await Task(disposableBag: disposableBag) { @MainActor [weak self] in
             guard let self else { return }
             self.state.updateState(from: videoEvent)
+            self.ringContext.didReceiveEvent(
+                videoEvent,
+                currentUserId: self.streamVideo.user.id
+            )
         }.value
 
         eventSubject.send(event)

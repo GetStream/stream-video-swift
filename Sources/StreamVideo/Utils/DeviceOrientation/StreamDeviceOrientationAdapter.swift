@@ -4,12 +4,12 @@
 
 // swiftlint:disable discourage_task_init
 
+import AVFoundation
 import Combine
 import Foundation
 #if canImport(UIKit)
 import UIKit
 #endif
-import AVFoundation
 
 /// An enumeration representing device orientations: portrait or landscape.
 public enum StreamDeviceOrientation: Equatable, Sendable {

@@ -12,6 +12,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         case join
         case leave
         case setDisconnectionTimeout
+        case setMaxConsecutiveNegotiationFailures
         case observeWebRTCStateUpdated
         case trace
         case changeAudioState
@@ -26,6 +27,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
 
     enum MockFunctionInputKey: Payloadable {
         case setDisconnectionTimeout(timeout: TimeInterval)
+        case setMaxConsecutiveNegotiationFailures(count: Int)
 
         case join(
             create: Bool = true,
@@ -64,6 +66,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
             switch self {
             case let .setDisconnectionTimeout(timeout):
                 return timeout
+            case let .setMaxConsecutiveNegotiationFailures(count):
+                return count
             case let .join(
                 create,
                 callSettings,
@@ -110,6 +114,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         .reduce(into: [FunctionKey: [MockFunctionInputKey]]()) { $0[$1] = [] }
     var setAudioBitrateProfileHandler: (@Sendable (AudioBitrateProfile) async throws -> Void)?
     var sessionIDHandler: (@Sendable () async -> Void)?
+    /// Runs when `joinCall` starts, before it records or answers.
+    var joinCallHandler: (@Sendable () -> Void)?
 
     /// Makes the player that the stats of an HLS player watch, instead of the
     /// HLS player. An HLS player cannot report a time control status that a
@@ -153,6 +159,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         enableHLSPlayback: Bool = false,
         coordinatorJoinAttemptCount: Int = 0
     ) async throws -> JoinCallResponse {
+        joinCallHandler?()
         recordedEnableHLSPlayback.append(enableHLSPlayback)
         stubbedFunctionInput[.join]?.append(
             .join(
@@ -206,6 +213,11 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
     override func setDisconnectionTimeout(_ timeout: TimeInterval) {
         stubbedFunctionInput[.setDisconnectionTimeout]?
             .append(.setDisconnectionTimeout(timeout: timeout))
+    }
+
+    override func setMaxConsecutiveNegotiationFailures(_ count: Int) {
+        stubbedFunctionInput[.setMaxConsecutiveNegotiationFailures]?
+            .append(.setMaxConsecutiveNegotiationFailures(count: count))
     }
 
     @Atomic var leaveInitiators: [Call.LeaveInitiator] = []

@@ -232,7 +232,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
             with: .init(videoOn: true),
             ownCapabilities: [.sendVideo]
         )
-        subject.primaryTrack.isEnabled = true
+        try await subject.publish()
 
         try await subject.didUpdateCallSettings(.init(videoOn: false))
 
@@ -350,6 +350,66 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func test_primaryTrackEnabledBeforeFirstPublish_applyVideoOn_startsCaptureAndPublishes(
+    ) async throws {
+        appStateAdapter.makeShared()
+        mockVideoCapturer.stub(for: .supportsBackgrounding, with: true)
+        let captureDevice = MockCaptureDevice()
+        captureDevice.stub(for: \.position, with: .front)
+        mockCaptureDeviceProvider.stubbedFunction[.deviceForAVPosition] = captureDevice
+        let transceiver = try makeTransceiver(
+            of: .video,
+            videoOptions: publishOptions[0]
+        )
+        mockPeerConnection.stub(for: .addTransceiver, with: transceiver)
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: [.sendVideo]
+        )
+        // Something other than the adapter enables the track before the
+        // first publish, for example the Picture-in-Picture track adapter.
+        subject.primaryTrack.isEnabled = true
+
+        try await subject.didUpdateCallSettings(.init(videoOn: true))
+        try await subject.didUpdateCallSettings(.init(videoOn: true))
+
+        let unmuteRequests = mockSFUStack.service.updateMuteStatesCompletedRequests
+            .filter { $0.sessionID == sessionId && $0.muteStates.first?.muted == false }
+        XCTAssertEqual(unmuteRequests.count, 1)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.startCapture), 1)
+        XCTAssertEqual(mockPeerConnection.timesCalled(.addTransceiver), 1)
+        XCTAssertEqual(transceiver.sender.track?.isEnabled, true)
+    }
+
+    func test_primaryTrackDisabledAfterPublish_applyVideoOff_stopsCaptureAndMutesSender(
+    ) async throws {
+        let captureDevice = MockCaptureDevice()
+        captureDevice.stub(for: \.position, with: .front)
+        mockCaptureDeviceProvider.stubbedFunction[.deviceForAVPosition] = captureDevice
+        let transceiver = try makeTransceiver(
+            of: .video,
+            videoOptions: publishOptions[0]
+        )
+        mockPeerConnection.stub(for: .addTransceiver, with: transceiver)
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: [.sendVideo]
+        )
+        try await subject.didUpdateCallSettings(.init(videoOn: true))
+        let senderTrack = try XCTUnwrap(transceiver.sender.track)
+        XCTAssertTrue(senderTrack.isEnabled)
+        // Something other than the adapter disables only the primary track.
+        subject.primaryTrack.isEnabled = false
+
+        try await subject.didUpdateCallSettings(.init(videoOn: false))
+
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 1)
+        XCTAssertFalse(senderTrack.isEnabled)
+        let muteRequests = mockSFUStack.service.updateMuteStatesCompletedRequests
+            .filter { $0.sessionID == sessionId && $0.muteStates.first?.muted == true }
+        XCTAssertEqual(muteRequests.count, 1)
+    }
+
     // MARK: - didUpdateOwnCapabilities
 
     func test_didUpdateOwnCapabilities_addsVideoCapability_trackCanBeRegistered() async throws {
@@ -422,8 +482,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     // MARK: - didUpdatePublishOptions
 
-    func test_didUpdatePublishOptions_primaryTrackIsNotEnabled_nothingHappens() async throws {
-        subject.primaryTrack.isEnabled = false
+    func test_didUpdatePublishOptions_notPublished_nothingHappens() async throws {
         try await subject.didUpdatePublishOptions(
             .dummy(
                 video: [.dummy(codec: .av1)]
@@ -433,7 +492,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(mockPeerConnection.timesCalled(.addTransceiver), 0)
     }
 
-    func test_didUpdatePublishOptions_primaryTrackIsEnabled_currentlyPublishedTransceiveExists_noTransceiverWasAdded() async throws {
+    func test_didUpdatePublishOptions_published_currentlyPublishedTransceiveExists_noTransceiverWasAdded() async throws {
         publishOptions = [.dummy(codec: .h264)]
         try publishOptions.forEach { publishOption in
             mockPeerConnection.stub(
@@ -441,7 +500,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
                 with: try makeTransceiver(of: .video, videoOptions: publishOption)
             )
         }
-        subject.primaryTrack.isEnabled = true
+        try await subject.publish()
 
         try await subject.didUpdatePublishOptions(.init(video: publishOptions))
 
@@ -449,17 +508,17 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(mockPeerConnection.timesCalled(.addTransceiver), 1)
     }
 
-    func test_didUpdatePublishOptions_primaryTrackIsEnabled_currentlyPublishedTransceiverDoesNotExist_transceiverWasAdded(
+    func test_didUpdatePublishOptions_published_currentlyPublishedTransceiverDoesNotExist_transceiverWasAdded(
     ) async throws {
-        publishOptions = [.dummy(codec: .h264)]
-        subject.primaryTrack.isEnabled = true
+        publishOptions = []
+        try await subject.publish()
 
-        try await subject.didUpdatePublishOptions(.init(video: publishOptions))
+        try await subject.didUpdatePublishOptions(.init(video: [.dummy(codec: .h264)]))
 
         await fulfillment { self.mockPeerConnection.timesCalled(.addTransceiver) == 1 }
     }
 
-    func test_didUpdatePublishOptions_primaryTrackIsEnabled_newTransceiverAddedForNewPublishOption() async throws {
+    func test_didUpdatePublishOptions_published_newTransceiverAddedForNewPublishOption() async throws {
         publishOptions = [.dummy(id: 0, codec: .h264)]
         try publishOptions.forEach { publishOption in
             mockPeerConnection.stub(
@@ -481,7 +540,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.mockPeerConnection.timesCalled(.addTransceiver) == 2 }
     }
 
-    func test_didUpdatePublishOptions_primaryTrackIsEnabled_existingTransceiverNotInPublishOptionsGetsTrackNullified() async throws {
+    func test_didUpdatePublishOptions_published_existingTransceiverNotInPublishOptionsGetsTrackNullified() async throws {
         publishOptions = [.dummy(codec: .h264)]
         let h264Transceiver = try makeTransceiver(of: .video, videoOptions: .dummy(codec: .h264))
         let av1Transceiver = try makeTransceiver(of: .video, videoOptions: .dummy(codec: .av1))
@@ -497,6 +556,30 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         )
 
         await fulfillment { h264Transceiver.sender.track == nil }
+    }
+
+    func test_publicationStateDiffersFromPrimary_updatePublishOptions_usesPublicationState(
+    ) async throws {
+        publishOptions = [.dummy(id: 0, codec: .h264)]
+        let h264Transceiver = try makeTransceiver(of: .video, videoOptions: .dummy(id: 0, codec: .h264))
+        let av1Options = PublishOptions.VideoPublishOptions.dummy(id: 1, codec: .av1)
+        let av1Transceiver = try makeTransceiver(of: .video, videoOptions: av1Options)
+        mockPeerConnection.stub(for: .addTransceiver, with: h264Transceiver)
+        subject.primaryTrack.isEnabled = true
+
+        try await subject.didUpdatePublishOptions(.init(video: publishOptions))
+
+        XCTAssertEqual(mockPeerConnection.timesCalled(.addTransceiver), 0)
+
+        try await subject.publish()
+        XCTAssertEqual(mockPeerConnection.timesCalled(.addTransceiver), 1)
+        subject.primaryTrack.isEnabled = false
+        mockPeerConnection.stub(for: .addTransceiver, with: av1Transceiver)
+
+        try await subject.didUpdatePublishOptions(.init(video: [av1Options]))
+
+        XCTAssertEqual(mockPeerConnection.timesCalled(.addTransceiver), 2)
+        XCTAssertEqual(av1Transceiver.sender.track?.isEnabled, true)
     }
 
     // MARK: - trackInfo
@@ -703,14 +786,14 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         await fulfillment { self.mockVideoCapturer.timesCalled(.stopCapture) == 1 }
     }
 
-    func test_unpublish_enabledLocalTrack_whenCaptureStopThrows_propagatesError() async {
+    func test_unpublish_published_whenCaptureStopThrows_propagatesError() async throws {
         videoCaptureSessionProvider.activeSession = .init(
             position: .front,
             device: MockCaptureDevice(),
             localTrack: subject.primaryTrack,
             capturer: MockThrowingStreamVideoCapturer(shouldThrowOnStopCapture: true)
         )
-        subject.primaryTrack.isEnabled = true
+        try await subject.publish()
 
         do {
             try await subject.unpublish()

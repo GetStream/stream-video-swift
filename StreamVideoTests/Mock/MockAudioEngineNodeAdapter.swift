@@ -8,6 +8,7 @@ import Foundation
 @testable import StreamVideo
 
 final class MockAudioEngineNodeAdapter: AudioEngineNodeAdapting, Mockable, @unchecked Sendable {
+
     // MARK: - Mockable
 
     typealias FunctionKey = MockFunctionKey

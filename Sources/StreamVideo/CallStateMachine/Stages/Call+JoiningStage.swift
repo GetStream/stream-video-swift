@@ -166,6 +166,10 @@ extension Call.StateMachine.Stage {
         ) async throws -> JoinCallResponse {
             try Task.checkCancellation()
 
+            try await leavePreviousActiveCallIfNeeded(for: call)
+
+            try Task.checkCancellation()
+
             let response = try await call.callController.joinCall(
                 create: input.create,
                 callSettings: input.callSettings,
@@ -230,6 +234,20 @@ extension Call.StateMachine.Stage {
             return response
         }
 
+        /// Leaves the active call when it is a different call.
+        ///
+        /// The previous call starts to leave before this call joins.
+        @MainActor
+        private func leavePreviousActiveCallIfNeeded(for call: Call) throws {
+            try Task.checkCancellation()
+            if let active = streamVideo.state.activeCall, active.cId != call.cId {
+                active.leave(
+                    initiator: .unknown,
+                    reason: Call.LeaveReason.activeCallReplaced.rawValue
+                )
+            }
+        }
+
         /// Stores the session id and the join response on the call state.
         ///
         /// The cancellation check and the update share one main-actor hop. A
@@ -244,6 +262,7 @@ extension Call.StateMachine.Stage {
             try Task.checkCancellation()
             call.state.sessionId = sessionID
             call.state.update(from: response)
+            call.ringContext.didReceiveResponse(ringId: response.ringId)
         }
 
         /// Runs the optional join interceptor without letting it block the join

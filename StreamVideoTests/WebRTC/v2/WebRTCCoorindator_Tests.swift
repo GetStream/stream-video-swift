@@ -90,6 +90,43 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(subject.stateMachine.currentStage.id, .idle)
     }
 
+    // MARK: - negotiation failures
+
+    func test_publisherNegotiationRejections_rejoinBelowLimitAndLeaveAtLimit() async throws {
+        // Offline, so the disconnected stage stays in place.
+        let previousObserver = InjectedValues[\.internetConnectionObserver]
+        let internetConnection = MockInternetConnection()
+        InjectedValues[\.internetConnectionObserver] = internetConnection
+        addTeardownBlock { InjectedValues[\.internetConnectionObserver] = previousObserver }
+        internetConnection.subject.send(.unknown)
+        try await prepareAsConnected(videoFilter: nil)
+        let publisher = try await XCTAsyncUnwrap(
+            await subject.stateAdapter.publisher as? MockRTCPeerConnectionCoordinator
+        )
+        subject.setMaxConsecutiveNegotiationFailures(2)
+
+        enterJoined()
+        publisher.stubPublisherNegotiationSubject.send(false)
+        await fulfillment { self.subject.stateMachine.currentStage.id == .disconnected }
+        XCTAssertEqual(subject.stateMachine.currentStage.context.reconnectionStrategy, .rejoin)
+
+        enterJoined()
+        publisher.stubPublisherNegotiationSubject.send(false)
+        await fulfillment { await !self.mockClientEventReporter.abortedFailures.isEmpty }
+        let failures = await mockClientEventReporter.abortedFailures
+        let failure = try XCTUnwrap(failures.last)
+        XCTAssertEqual(failure.leaveReason, "repeated_negotiation_failures")
+        XCTAssertEqual(failure.leaveInitiator, .sdkError)
+    }
+
+    func test_cleanUp_keepsMaxConsecutiveNegotiationFailures() async {
+        subject.setMaxConsecutiveNegotiationFailures(5)
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(subject.maxConsecutiveNegotiationFailures, 5)
+    }
+
     // MARK: - connect
 
     func test_connect_shouldSetInitialCallSettingsAndTransitionStateMachine() async throws {
@@ -857,6 +894,18 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
     ) async rethrows {
         let value = try await expression()
         XCTAssertNil(value, file: file, line: line)
+    }
+
+    /// A stage that accepts any previous stage, so a test can place the
+    /// coordinator in `joined` without running the join flow.
+    private final class StubStage: WebRTCCoordinator.StateMachine.Stage, @unchecked Sendable {
+        override func transition(from previousStage: WebRTCCoordinator.StateMachine.Stage) -> Self? { self }
+    }
+
+    private func enterJoined() {
+        subject.stateMachine.transition(
+            StubStage(id: .joined, context: subject.stateMachine.currentStage.context)
+        )
     }
 
     private func prepareAsConnected(

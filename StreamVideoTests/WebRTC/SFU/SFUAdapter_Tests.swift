@@ -403,6 +403,53 @@ final class SFUAdapterTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func test_setPublisher_responseHasError_throwsSFUResponseError() async throws {
+        mockWebSocket.simulate(state: connectedState)
+        var response = Stream_Video_Sfu_Signal_SetPublisherResponse()
+        response.error.code = .requestValidationFailed
+        response.error.message = "rejected"
+        mockService.stub(for: .setPublisher, with: response)
+
+        do {
+            _ = try await subject.setPublisher(sessionDescription: .unique, tracks: [], for: .unique)
+            XCTFail("Expected setPublisher to throw.")
+        } catch {
+            XCTAssertTrue(error is Stream_Video_Sfu_Models_Error)
+            XCTAssertTrue(error.isSFUResponseError)
+        }
+    }
+
+    func test_setPublisher_serviceThrowsSFUResponseError_doesNotRetry() async throws {
+        let calls = try await setPublisherCalls(
+            failingWith: NSError(domain: "stream", code: 1, userInfo: ["message": "rejected"])
+        )
+
+        XCTAssertEqual(calls, 1)
+    }
+
+    func test_setPublisher_serviceThrowsTransportOrMessagelessStreamError_retries() async throws {
+        for error in [ClientError("transport") as Error, NSError(domain: "stream", code: 123)] {
+            let calls = try await setPublisherCalls(failingWith: error)
+
+            XCTAssertEqual(calls, 2, "\(error)")
+        }
+    }
+
+    private func setPublisherCalls(failingWith error: Error) async throws -> Int {
+        mockWebSocket.simulate(state: connectedState)
+        let calls = Atomic(wrappedValue: 0)
+        let operation: @Sendable (Stream_Video_Sfu_Signal_SetPublisherRequest)
+            async throws -> Stream_Video_Sfu_Signal_SetPublisherResponse = { _ in
+                calls.mutate { $0 += 1 }
+                if calls.wrappedValue == 1 { throw error }
+                return Stream_Video_Sfu_Signal_SetPublisherResponse()
+            }
+        mockService.stub(for: .setPublisher, with: operation)
+
+        _ = try? await subject.setPublisher(sessionDescription: .unique, tracks: [], for: .unique)
+        return calls.wrappedValue
+    }
+
     // MARK: - updateSubscriptions
 
     func test_updateSubscriptions_serviceWasCalledWithCorrectRequest() async throws {

@@ -114,6 +114,8 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
     private let rtcPeerConnectionCoordinatorFactory: RTCPeerConnectionCoordinatorProviding
     private let disposableBag = DisposableBag()
     private let peerConnectionsDisposableBag = DisposableBag()
+    private nonisolated let publisherNegotiationSubject =
+        PassthroughSubject<Bool, Never>()
     /// Holds temporary peer-connection trace subscriptions created before the
     /// stats adapter is available.
     private let pendingPeerConnectionTracesDisposableBag = DisposableBag()
@@ -414,6 +416,15 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         audioBitrateProfileApplicator.requestedAudioFilter
     }
 
+    /// Forwards the publisher's negotiation outcomes: `true` when the SFU
+    /// accepts one and `false` when it rejects one.
+    ///
+    /// It outlives the peer connections, so a subscriber stays attached
+    /// across rejoins.
+    nonisolated var publisherNegotiationPublisher: AnyPublisher<Bool, Never> {
+        publisherNegotiationSubject.eraseToAnyPublisher()
+    }
+
     // MARK: - Client Capabilities
 
     func enableClientCapabilities(_ capabilities: Set<ClientCapability>) {
@@ -523,6 +534,11 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         /// Encrypt local tracks added after `setUp`. Must run before
         /// ``RTCPeerConnectionCoordinator/setUp(with:ownCapabilities:)``.
         publisher.attachE2EE(e2eeManager)
+        // Forward synchronously, so the order of the outcomes is kept.
+        publisher
+            .publisherNegotiationPublisher
+            .sink { [weak self] in self?.publisherNegotiationSubject.send($0) }
+            .store(in: peerConnectionsDisposableBag)
 
         trace(
             .init(

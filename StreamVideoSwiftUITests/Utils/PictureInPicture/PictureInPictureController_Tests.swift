@@ -58,6 +58,30 @@ final class PictureInPictureControllerTests: XCTestCase, @unchecked Sendable {
         XCTAssertNotNil(configured.subject)
     }
 
+    @MainActor
+    func test_activeWindow_sourceViewCleared_storeIsInactive() async {
+        let configured = await makeConfiguredSubject(callFirst: true)
+        configured.store.dispatch(.setActive(true))
+        await fulfilmentInMainActor { configured.store.state.isActive }
+
+        configured.store.dispatch(.setSourceView(nil))
+
+        await fulfilmentInMainActor { configured.store.state.isActive == false }
+        withExtendedLifetime(configured.subject) {}
+    }
+
+    @MainActor
+    func test_activeWindow_callCleared_storeIsInactive() async {
+        let configured = await makeConfiguredSubject(callFirst: true)
+        configured.store.dispatch(.setActive(true))
+        await fulfilmentInMainActor { configured.store.state.isActive }
+
+        configured.store.dispatch(.setCall(nil))
+
+        await fulfilmentInMainActor { configured.store.state.isActive == false }
+        withExtendedLifetime(configured.subject) {}
+    }
+
     // MARK: - Content source
 
     @MainActor

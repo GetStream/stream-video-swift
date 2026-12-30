@@ -372,6 +372,7 @@ final class CallAudioSession: @unchecked Sendable {
         configureCurrentRouteObservation()
         configureCallOptionsObservation()
         configureMutedSpeechDetectionObservation()
+        observeCallKitActivation()
 
         statsAdapter?.trace(.init(audioSession: traceRepresentation))
     }
@@ -478,6 +479,39 @@ final class CallAudioSession: @unchecked Sendable {
         default:
             break
         }
+    }
+
+    /// Applies the last speaker override again after a later CallKit
+    /// activation, because CallKit can change the route. Only
+    /// play-and-record uses a route-only override.
+    private func observeCallKitActivation() {
+        audioStore
+            .publisher(\.callKitActivationCount)
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: processingQueue)
+            .sink { [weak self] _ in self?.didActivateCallKitAudioSession() }
+            .store(in: disposableBag)
+    }
+
+    private func didActivateCallKitAudioSession() {
+        guard
+            let lastAppliedConfiguration,
+            lastAppliedConfiguration.category == .playAndRecord
+        else {
+            return
+        }
+
+        audioStore.dispatch(
+            .conditioned(
+                .activeSessionIdentifier(identifier),
+                action: .avAudioSession(
+                    .setOverrideOutputAudioPort(
+                        lastAppliedConfiguration.overrideOutputAudioPort ?? .none
+                    )
+                )
+            )
+        )
     }
 
     private func reevaluateMutedSpeechDetection() {
