@@ -21,6 +21,7 @@ struct VideoCaptureSession: Sendable {
 final class VideoCaptureSessionProvider: @unchecked Sendable {
 
     private let disposableBag = DisposableBag()
+    private let stopQueue = UnfairQueue()
 
     /// Set from the call state before each join.
     var captureSession: AVCaptureSession?
@@ -54,7 +55,9 @@ final class VideoCaptureSessionProvider: @unchecked Sendable {
             log.error(error)
         }
         activeSession = nil
-        captureSession?.stopRunning()
+        // Two clean ups can overlap when a join fails or the user cancels it.
+        // Concurrent `stopRunning()` calls block one of them for 9 seconds.
+        stopQueue.sync { captureSession?.stopRunning() }
     }
 
     /// Cleans up resources when the instance is deallocated.
