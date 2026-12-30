@@ -52,6 +52,8 @@ final class CameraCapturePhotoHandler: StreamVideoCapturerActionHandler, @unchec
         capturePhotoOutput: AVCapturePhotoOutput,
         captureSession: AVCaptureSession
     ) throws {
+        // The session outlives `leave()`, so a rejoin can find it attached.
+        guard !captureSession.outputs.contains(capturePhotoOutput) else { return }
         guard
             captureSession.canAddOutput(capturePhotoOutput)
         else {

@@ -12,6 +12,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
         case join
         case leave
         case setDisconnectionTimeout
+        case setVideoCaptureSession
         case setMaxConsecutiveNegotiationFailures
         case observeWebRTCStateUpdated
         case trace
@@ -27,6 +28,7 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
 
     enum MockFunctionInputKey: Payloadable {
         case setDisconnectionTimeout(timeout: TimeInterval)
+        case setVideoCaptureSession(videoCaptureSession: AVCaptureSession)
         case setMaxConsecutiveNegotiationFailures(count: Int)
 
         case join(
@@ -66,6 +68,8 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
             switch self {
             case let .setDisconnectionTimeout(timeout):
                 return timeout
+            case let .setVideoCaptureSession(videoCaptureSession):
+                return videoCaptureSession
             case let .setMaxConsecutiveNegotiationFailures(count):
                 return count
             case let .join(
@@ -213,6 +217,11 @@ final class MockCallController: CallController, Mockable, @unchecked Sendable {
     override func setDisconnectionTimeout(_ timeout: TimeInterval) {
         stubbedFunctionInput[.setDisconnectionTimeout]?
             .append(.setDisconnectionTimeout(timeout: timeout))
+    }
+
+    override func setVideoCaptureSession(_ videoCaptureSession: AVCaptureSession) {
+        stubbedFunctionInput[.setVideoCaptureSession]?
+            .append(.setVideoCaptureSession(videoCaptureSession: videoCaptureSession))
     }
 
     override func setMaxConsecutiveNegotiationFailures(_ count: Int) {

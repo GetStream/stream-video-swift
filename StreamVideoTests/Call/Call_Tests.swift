@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Combine
 import Foundation
 @testable import StreamVideo
@@ -842,6 +843,22 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
+    // MARK: - setVideoCaptureSession
+
+    @MainActor
+    func test_setVideoCaptureSession_sessionDoesNotAcceptVideoOutput_throwsAndKeepsTheSession() throws {
+        let call = MockCall(.dummy(callController: MockCallController()))
+        call.stub(for: \.state, with: .init(.dummy()))
+        let captureSession = AVCaptureSession()
+        try call.setVideoCaptureSession(captureSession)
+
+        XCTAssertThrowsError(
+            try call.setVideoCaptureSession(FullCaptureSession())
+        ) { XCTAssertTrue($0 is ClientError) }
+
+        XCTAssertTrue(call.state.videoCaptureSession === captureSession)
+    }
+
     // MARK: - setMaxConsecutiveNegotiationFailures
 
     func test_setMaxConsecutiveNegotiationFailures_setMaxConsecutiveNegotiationFailuresOnCallController() async throws {
@@ -1224,6 +1241,23 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
                 for: .join
             )?.first?.5,
             expectedJoinSource
+        )
+    }
+
+    func test_join_sessionOfTheStateWasPassedToCallController() async throws {
+        let mockCallController = MockCallController()
+        let call = MockCall(.dummy(callController: mockCallController))
+        call.stub(for: \.state, with: .init(.dummy()))
+        mockCallController.stub(for: .join, with: JoinCallResponse.dummy())
+        let captureSession = await call.state.videoCaptureSession
+
+        _ = try await call.join()
+
+        XCTAssertTrue(
+            mockCallController.recordedInputPayload(
+                AVCaptureSession.self,
+                for: .setVideoCaptureSession
+            )?.first === captureSession
         )
     }
 

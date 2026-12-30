@@ -2042,6 +2042,22 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
+    // MARK: - setVideoCaptureSession
+
+    func test_setVideoCaptureSession_updatesWebRTCCoordinator() async throws {
+        try await prepareAsConnected()
+        let captureSession = AVCaptureSession()
+
+        subject.setVideoCaptureSession(captureSession)
+
+        let videoCaptureSessionProvider = await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .videoCaptureSessionProvider
+        XCTAssertTrue(videoCaptureSessionProvider.captureSession === captureSession)
+    }
+
     // MARK: - updatePublishOptions
 
     func test_updatePublishOptions_shouldCallUpdatePublishOptionsCoordinator() async throws {

@@ -170,6 +170,10 @@ extension Call.StateMachine.Stage {
 
             try Task.checkCancellation()
 
+            await MainActor.run {
+                call.callController.setVideoCaptureSession(call.state.videoCaptureSession)
+            }
+
             let response = try await call.callController.joinCall(
                 create: input.create,
                 callSettings: input.callSettings,

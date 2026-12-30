@@ -26,7 +26,7 @@ public class LobbyViewModel: ObservableObject, @unchecked Sendable {
             callId: callId
         )
         if #available(iOS 14, *) {
-            camera = Camera()
+            camera = Camera(captureSession: call.state.videoCaptureSession)
             imagesTask = Task {
                 await handleCameraPreviews()
             }
@@ -71,6 +71,13 @@ public class LobbyViewModel: ObservableObject, @unchecked Sendable {
         }
     }
     
+    /// Leaves the camera running for the call when the user joins with video.
+    func handOverCamera(videoOn: Bool) {
+        if #available(iOS 14, *), videoOn {
+            (camera as? Camera)?.handOver()
+        }
+    }
+
     public func cleanUp() {
         disposableBag.removeAll()
         callAudioRecorder.stopRecording()

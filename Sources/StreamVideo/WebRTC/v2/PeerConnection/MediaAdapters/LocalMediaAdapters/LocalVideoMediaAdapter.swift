@@ -167,6 +167,8 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         guard ownCapabilities.contains(.sendVideo), settings.videoOn else {
             try await videoCaptureSessionProvider.activeSession?.capturer.stopCapture()
             videoCaptureSessionProvider.activeSession = nil
+            // `LobbyView` leaves the session running when the user joins.
+            videoCaptureSessionProvider.captureSession?.stopRunning()
             log.debug("Active video capture session stopped because user has no capabilities for video.")
             return
         }
@@ -663,9 +665,13 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         track: RTCVideoTrack
     ) async throws {
         if videoCaptureSessionProvider.activeSession == nil {
+            guard let captureSession = videoCaptureSessionProvider.captureSession else {
+                throw ClientError("The call has no AVCaptureSession for its camera.")
+            }
             // Create the capturer once and honor the configured processing pipeline flag.
             let cameraCapturer = capturerFactory.buildCameraCapturer(
                 source: track.source,
+                videoCaptureSession: captureSession,
                 audioDeviceModule: audioDeviceModule,
                 usesProcessingPipeline: videoConfig.usesProcessingPipeline,
                 usesNewCapturingPipeline: videoConfig.usesNewCapturingPipeline

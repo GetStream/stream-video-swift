@@ -128,7 +128,7 @@ struct LobbyContentView<Factory: ViewFactory, SettingsView: View>: View {
                     callId: callId,
                     callType: callType,
                     callParticipants: viewModel.participants,
-                    onJoinCallTap: onJoinCallTap
+                    onJoinCallTap: join
                 )
             }
             .padding()
@@ -140,6 +140,11 @@ struct LobbyContentView<Factory: ViewFactory, SettingsView: View>: View {
             viewModel.stopCamera()
             viewModel.cleanUp()
         }
+    }
+
+    private func join() {
+        viewModel.handOverCamera(videoOn: callSettings.videoOn)
+        onJoinCallTap()
     }
 }
 
