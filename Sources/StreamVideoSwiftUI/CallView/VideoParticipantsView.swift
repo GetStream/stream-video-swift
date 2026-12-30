@@ -155,8 +155,6 @@ public struct VideoCallParticipantOptionsModifier: ViewModifier {
     @Injected(\.layout) var layout
     @Injected(\.images) var images
 
-    @State private var presentActionSheet: Bool = false
-
     public var participant: CallParticipant
     public var call: Call?
 
@@ -213,29 +211,14 @@ public struct VideoCallParticipantOptionsModifier: ViewModifier {
 
     @ViewBuilder
     private var contentView: some View {
-        if #available(iOS 14.0, *) {
-            Menu {
-                ForEach(elements, id: \.title) { element in
-                    Button(
-                        action: element.action,
-                        label: { Text(element.title) }
-                    )
-                }
-            } label: { optionsButtonView }
-        } else {
-            Button {
-                presentActionSheet.toggle()
-            } label: {
-                optionsButtonView
-            }
-            .actionSheet(isPresented: $presentActionSheet) {
-                ActionSheet(
-                    title: Text("\(participant.name)"),
-                    buttons: elements
-                        .map { ActionSheet.Button.default(Text($0.title), action: $0.action) } + [ActionSheet.Button.cancel()]
+        Menu {
+            ForEach(elements, id: \.title) { element in
+                Button(
+                    action: element.action,
+                    label: { Text(element.title) }
                 )
             }
-        }
+        } label: { optionsButtonView }
     }
 
     private func unpin() {

@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Local video now starts when a call is joined after Picture-in-Picture was used, without a camera toggle. [#1510](https://github.com/GetStream/stream-video-swift/pull/1510)
 
 ### 🔄 Changed
+- **Breaking:** The minimum supported version is now iOS 15, and the package requires Swift 6.0 (Xcode 16). [#1528](https://github.com/GetStream/stream-video-swift/pull/1528)
+- **Breaking:** Remove `CallContainer_iOS13`, `IncomingCallView_iOS13`, `LobbyView_iOS13`, `LocalParticipantViewModifier_iOS13`, `BackportStateObject`, `PublishedObject` and the `View.onChange(of:perform:)` backport. Use the types without the `_iOS13` suffix and the SwiftUI equivalents. [#1528](https://github.com/GetStream/stream-video-swift/pull/1528)
 - `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - String enums in the API models, such as `OwnCapability`, are now `RawRepresentable` classes with a static property for each value. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
 - Unknown server values keep their `rawValue` and no longer decode as `.unknown`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)

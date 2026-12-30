@@ -128,7 +128,6 @@ private final class CallEndedViewModifierViewModel: ObservableObject, @unchecked
     }
 }
 
-@available(iOS 14.0, *)
 private struct CallEndedViewModifier<Subview: View>: ViewModifier {
 
     private var presentationValidator: (Call?) -> Bool
@@ -161,36 +160,6 @@ private struct CallEndedViewModifier<Subview: View>: ViewModifier {
     }
 }
 
-@available(iOS, introduced: 13, deprecated: 14)
-private struct CallEndedViewModifier_iOS13<Subview: View>: ViewModifier {
-
-    private var presentationValidator: (Call?) -> Bool
-    private var subviewProvider: (Call?, @escaping () -> Void) -> Subview
-
-    @BackportStateObject private var viewModel: CallEndedViewModifierViewModel
-
-    init(
-        presentationValidator: @escaping (Call?) -> Bool,
-        @ViewBuilder subviewProvider: @escaping (Call?, @escaping () -> Void) -> Subview
-    ) {
-        self.presentationValidator = presentationValidator
-        self.subviewProvider = subviewProvider
-        _viewModel = .init(wrappedValue: .init())
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(isPresented: $viewModel.isPresentingSubview) {
-                subviewProvider(viewModel.lastCall) {
-                    viewModel.isPresentingSubview = false
-                }
-            }
-            .onReceive(viewModel.callEnded) {
-                viewModel.didEnd($0, presentationValidator: presentationValidator)
-            }
-    }
-}
-
 extension View {
 
     /// A viewModifier that observes callState from StreamVideo. Once the following criteria are being
@@ -211,20 +180,11 @@ extension View {
         presentationValidator: @escaping (Call?) -> Bool = { _ in true },
         @ViewBuilder _ content: @escaping (Call?, @escaping () -> Void) -> some View
     ) -> some View {
-        if #available(iOS 14.0, *) {
-            modifier(
-                CallEndedViewModifier(
-                    presentationValidator: presentationValidator,
-                    subviewProvider: content
-                )
+        modifier(
+            CallEndedViewModifier(
+                presentationValidator: presentationValidator,
+                subviewProvider: content
             )
-        } else {
-            modifier(
-                CallEndedViewModifier_iOS13(
-                    presentationValidator: presentationValidator,
-                    subviewProvider: content
-                )
-            )
-        }
+        )
     }
 }

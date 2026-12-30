@@ -30,7 +30,6 @@ public struct ScreenshareIconView: View {
     }
 }
 
-@available(iOS 14.0, *)
 public struct BroadcastIconView: View {
     
     @ObservedObject var viewModel: CallViewModel

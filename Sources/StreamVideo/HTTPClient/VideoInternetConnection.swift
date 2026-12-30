@@ -126,7 +126,7 @@ protocol InternetConnectionMonitor: AnyObject {
 // MARK: - Internet Connection Monitor
 
 extension VideoInternetConnection {
-    /// The default Internet connection monitor for iOS 12+.
+    /// The default Internet connection monitor.
     /// It uses Apple Network API.
     class Monitor: InternetConnectionMonitor, @unchecked Sendable {
         private var monitor: NWPathMonitor?

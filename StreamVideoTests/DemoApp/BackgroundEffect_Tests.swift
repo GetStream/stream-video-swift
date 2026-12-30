@@ -4,7 +4,6 @@
 
 import XCTest
 
-@available(iOS 15.0, *)
 final class BackgroundEffect_Tests: XCTestCase, @unchecked Sendable {
 
     func test_allCases_id_isUniqueForEachEffect() {

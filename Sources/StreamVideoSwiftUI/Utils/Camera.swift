@@ -8,7 +8,6 @@ import os.log
 import StreamVideo
 import UIKit
 
-@available(iOS 14.0, *)
 class Camera: NSObject, @unchecked Sendable {
     @Injected(\.orientationAdapter) private var orientationAdapter
     @Injected(\.permissions) private var permissions
@@ -289,7 +288,6 @@ class Camera: NSObject, @unchecked Sendable {
     }
 }
 
-@available(iOS 14.0, *)
 extension Camera: AVCaptureVideoDataOutputSampleBufferDelegate {
     
     func captureOutput(

@@ -234,15 +234,11 @@ extension View {
 
     @ViewBuilder
     fileprivate func withoutListSeparator() -> some View {
-        if #available(iOS 15.0, *) {
-            self
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
-                .listRowSeparatorTint(.clear)
-                .listSectionSeparatorTint(.clear)
-        } else {
-            listRowInsets(EdgeInsets(top: -1, leading: -1, bottom: -1, trailing: -1))
-        }
+        self
+            .listRowSeparator(.hidden)
+            .listSectionSeparator(.hidden)
+            .listRowSeparatorTint(.clear)
+            .listSectionSeparatorTint(.clear)
     }
 }
 

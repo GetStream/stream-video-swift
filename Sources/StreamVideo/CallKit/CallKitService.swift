@@ -1045,13 +1045,7 @@ open class CallKitService: NSObject, CXProviderDelegate, @unchecked Sendable {
     private func buildProvider(
         supportedHandleTypes: Set<CXHandle.HandleType> = [.generic]
     ) -> CXProvider {
-        let configuration = {
-            if #available(iOS 14.0, *) {
-                return CXProviderConfiguration()
-            } else {
-                return CXProviderConfiguration(localizedName: "video.provider.configuration")
-            }
-        }()
+        let configuration = CXProviderConfiguration()
         configuration.supportsVideo = supportsVideo
         configuration.supportedHandleTypes = supportedHandleTypes
         configuration.iconTemplateImageData = iconTemplateImageData

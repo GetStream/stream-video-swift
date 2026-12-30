@@ -133,10 +133,6 @@ struct HorizontalContainer<Content: View>: View {
     @ViewBuilder var content: () -> Content
     
     var body: some View {
-        if #available(iOS 14.0, *) {
-            LazyHStack(spacing: layout.spacingXs, content: content)
-        } else {
-            HStack(spacing: layout.spacingXs, content: content)
-        }
+        LazyHStack(spacing: layout.spacingXs, content: content)
     }
 }

@@ -34,14 +34,14 @@ extension RTCAudioStore.StoreState.AVAudioSessionConfiguration {
         }
 
         // .playback
-        var playbackModes: Set<AVAudioSession.Mode> = makeModes(
+        let playbackModes: Set<AVAudioSession.Mode> = makeModes(
             [
                 .default,
                 .moviePlayback,
-                .spokenAudio
+                .spokenAudio,
+                .voicePrompt
             ]
         )
-        if #available(iOS 15.0, *) { playbackModes.insert(.voicePrompt) }
         map[.playback] = AllowedConfiguration(
             modes: playbackModes,
             options: [
@@ -54,7 +54,7 @@ extension RTCAudioStore.StoreState.AVAudioSessionConfiguration {
         )
 
         // .playAndRecord
-        var playAndRecordModes: Set<AVAudioSession.Mode> =
+        let playAndRecordModes: Set<AVAudioSession.Mode> =
             makeModes(
                 [
                     .default,
@@ -63,10 +63,10 @@ extension RTCAudioStore.StoreState.AVAudioSessionConfiguration {
                     .gameChat,
                     .videoRecording,
                     .measurement,
-                    .spokenAudio
+                    .spokenAudio,
+                    .voicePrompt
                 ]
             )
-        if #available(iOS 15.0, *) { playAndRecordModes.insert(.voicePrompt) }
         var playAndRecordOptions: AVAudioSession.CategoryOptions =
             [
                 .mixWithOthers,

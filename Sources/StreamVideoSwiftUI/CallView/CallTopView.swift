@@ -27,9 +27,7 @@ public struct CallTopView<Factory: ViewFactory>: View {
         Group {
             HStack(spacing: 0) {
                 HStack(spacing: layout.spacingXs) {
-                    if
-                        #available(iOS 14.0, *),
-                        viewModel.callParticipants.count > 1 {
+                    if viewModel.callParticipants.count > 1 {
                         LayoutMenuView(viewModel: viewModel)
                             .opacity(hideLayoutMenu ? 0 : 1)
                             .accessibility(identifier: "viewMenu")

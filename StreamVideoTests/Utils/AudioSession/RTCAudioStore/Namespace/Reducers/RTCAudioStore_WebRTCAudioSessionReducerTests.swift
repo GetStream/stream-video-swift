@@ -85,10 +85,6 @@ final class RTCAudioStore_WebRTCAudioSessionReducerTests: XCTestCase, @unchecked
     }
 
     func test_reduce_setPrefersNoInterruptions_updatesSessionAndState() async throws {
-        guard #available(iOS 14.5, macOS 11.3, *) else {
-            throw XCTSkip("setPrefersNoInterruptionsFromSystemAlerts available from iOS 14.5 / macOS 11.3.")
-        }
-
         let state = makeState(
             webRTCAudioSessionConfiguration: .init(
                 isAudioEnabled: true,
@@ -110,10 +106,6 @@ final class RTCAudioStore_WebRTCAudioSessionReducerTests: XCTestCase, @unchecked
     }
 
     func test_reduce_setPrefersNoInterruptions_propagatesError() async throws {
-        guard #available(iOS 14.5, macOS 11.3, *) else {
-            throw XCTSkip("setPrefersNoInterruptionsFromSystemAlerts available from iOS 14.5 / macOS 11.3.")
-        }
-
         session.stub(
             for: .setPrefersNoInterruptionsFromSystemAlerts,
             with: TestError.stub

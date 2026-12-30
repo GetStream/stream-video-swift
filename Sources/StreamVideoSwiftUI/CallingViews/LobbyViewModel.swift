@@ -11,7 +11,7 @@ import SwiftUI
 public class LobbyViewModel: ObservableObject, @unchecked Sendable {
     @Injected(\.callAudioRecorder) private var callAudioRecorder
 
-    private let camera: Any
+    private let camera = Camera()
     private var imagesTask: Task<Void, Never>?
     private let disposableBag = DisposableBag()
 
@@ -25,26 +25,18 @@ public class LobbyViewModel: ObservableObject, @unchecked Sendable {
             callType: callType,
             callId: callId
         )
-        if #available(iOS 14, *) {
-            camera = Camera()
-            imagesTask = Task {
-                await handleCameraPreviews()
-            }
-        } else {
-            camera = NSObject()
+        imagesTask = Task {
+            await handleCameraPreviews()
         }
         loadCurrentMembers()
         subscribeForCallJoinUpdates()
         subscribeForCallLeaveUpdates()
     }
     
-    @available(iOS 14, *)
     func handleCameraPreviews() async {
-        let imageStream = (camera as? Camera)?.previewStream.dropFirst()
+        let imageStream = camera.previewStream.dropFirst()
             .map(\.image)
         
-        guard let imageStream = imageStream else { return }
-
         for await image in imageStream {
             await MainActor.run {
                 viewfinderImage = image
@@ -53,22 +45,18 @@ public class LobbyViewModel: ObservableObject, @unchecked Sendable {
     }
     
     public func startCamera(front: Bool) {
-        if #available(iOS 14, *) {
-            if front {
-                (camera as? Camera)?.switchCaptureDevice()
-            }
-            Task {
-                await (camera as? Camera)?.start()
-            }
+        if front {
+            camera.switchCaptureDevice()
+        }
+        Task {
+            await camera.start()
         }
     }
     
     public func stopCamera() {
         imagesTask?.cancel()
         imagesTask = nil
-        if #available(iOS 14, *) {
-            (camera as? Camera)?.stop()
-        }
+        camera.stop()
     }
     
     public func cleanUp() {

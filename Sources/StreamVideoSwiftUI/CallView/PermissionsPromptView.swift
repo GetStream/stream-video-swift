@@ -107,20 +107,12 @@ public struct PermissionsPromptView: View {
 
     @ViewBuilder
     private var settingsButtonLabel: some View {
-        if #available(iOS 14.0, *) {
-            Label {
-                Text(L10n.Call.Permissions.Missing.Cta.title)
-            } icon: {
-                images.settings
-            }
-            .minimumScaleFactor(0.7)
-        } else {
-            HStack(alignment: .center, spacing: layout.spacingXxs) {
-                images.settings
-                Text(L10n.Call.Permissions.Missing.Cta.title)
-            }
-            .minimumScaleFactor(0.7)
+        Label {
+            Text(L10n.Call.Permissions.Missing.Cta.title)
+        } icon: {
+            images.settings
         }
+        .minimumScaleFactor(0.7)
     }
 
     private var alertContentView: Alert {
