@@ -55,8 +55,9 @@ final class CameraVideoOutputHandler: StreamVideoCapturerActionHandler, @uncheck
         videoOutput: AVCaptureVideoDataOutput,
         captureSession: AVCaptureSession
     ) throws {
-        // The session outlives `leave()`, so a rejoin can find it attached.
-        guard !captureSession.outputs.contains(videoOutput) else { return }
+        // The session outlives `leave()`. After a rejoin, an output that is
+        // still attached has no connection to the new camera input.
+        captureSession.removeOutput(videoOutput)
         guard
             captureSession.canAddOutput(videoOutput)
         else {

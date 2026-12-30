@@ -12,7 +12,7 @@ final class CameraOutputHandlers_Tests: XCTestCase, @unchecked Sendable {
 
     private let captureSession = AVCaptureSession()
 
-    func test_handle_addVideoOutput_alreadyAttached_keepsIt() async throws {
+    func test_handle_addVideoOutput_alreadyAttached_addsItAgain() async throws {
         let subject = CameraVideoOutputHandler()
         let output = AVCaptureVideoDataOutput()
         let action = StreamVideoCapturer.Action.addVideoOutput(
@@ -26,7 +26,7 @@ final class CameraOutputHandlers_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(captureSession.outputs, [output])
     }
 
-    func test_handle_addCapturePhotoOutput_alreadyAttached_keepsIt() async throws {
+    func test_handle_addCapturePhotoOutput_alreadyAttached_addsItAgain() async throws {
         let subject = CameraCapturePhotoHandler()
         let output = AVCapturePhotoOutput()
         let action = StreamVideoCapturer.Action.addCapturePhotoOutput(
