@@ -1493,9 +1493,10 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
 
     /// Sets the `AVCaptureSession` that the camera of this call uses.
     ///
-    /// Set it before you join. A later one applies at the next join.
-    /// The SDK adds its input and output, and replaces your input for that
-    /// camera. A non-multicam session keeps one camera. The SDK starts the
+    /// Set it before you join, and before you show `LobbyView`. A later one
+    /// applies at the next join. The SDK adds its input and output, and
+    /// replaces your input for that camera. It removes video outputs that have
+    /// no delegate. A non-multicam session keeps one camera. The SDK starts the
     /// session when the camera turns on. It stops it when the camera turns
     /// off and at the end of the call. If the user joins with the camera off,
     /// stop your preview before you join. Do not add a camera input while the

@@ -57,7 +57,9 @@ private func content() {
            session.canAddInput(input) {
             session.addInput(input)
         }
+        // Add this layer to your view.
         let previewLayer = AVCaptureVideoPreviewLayer(session: session)
+        previewLayer.videoGravity = .resizeAspectFill
         DispatchQueue.global(qos: .userInitiated).async {
             session.startRunning()
         }

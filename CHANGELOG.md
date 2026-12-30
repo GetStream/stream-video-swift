@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### 🔄 Changed
 - Updated WebRTC to 156.0.12. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
-- The camera of `LobbyView` now stays on when you join, because the call reuses its capture session. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
+- The camera of `LobbyView` now stays on when you join. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
 - `activeCall` is now `nil` while a new call replaces the current call. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - Deprecate `ReportHLSStatsRequest.timestamp`, which the backend ignores. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
 
