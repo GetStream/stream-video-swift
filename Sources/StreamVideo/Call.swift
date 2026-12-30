@@ -1491,6 +1491,31 @@ public class Call: @unchecked Sendable, WSEventsSubscriber {
         try await callController.removeVideoOutput(videoOutput)
     }
 
+    /// Sets the `AVCaptureSession` that the camera of this call uses.
+    ///
+    /// Set it before you join, and before you show `LobbyView`. A later one
+    /// applies at the next join. The SDK adds its input and output, and
+    /// replaces your input for that camera. It removes video outputs that have
+    /// no delegate. A non-multicam session keeps one camera. The SDK starts the
+    /// session when the camera turns on. It stops it when the camera turns
+    /// off and at the end of the call. If the user joins with the camera off,
+    /// stop your preview before you join. Do not add a camera input while the
+    /// camera is on. Before iOS 16.0 the session accepts only one
+    /// `AVCaptureVideoDataOutput`.
+    ///
+    /// - Parameter videoCaptureSession: The session of the camera.
+    /// - Throws: `ClientError` when the session does not accept the video
+    ///   output of the SDK.
+    @MainActor
+    public func setVideoCaptureSession(_ videoCaptureSession: AVCaptureSession) throws {
+        guard videoCaptureSession.acceptsVideoDataOutput else {
+            throw ClientError(
+                "The AVCaptureSession does not accept another AVCaptureVideoDataOutput. Remove yours before you set the session."
+            )
+        }
+        state.videoCaptureSession = videoCaptureSession
+    }
+
     /// Zooms the camera video by the specified factor.
     ///
     /// This method attempts to zoom the camera's video feed by adjusting the `videoZoomFactor` of

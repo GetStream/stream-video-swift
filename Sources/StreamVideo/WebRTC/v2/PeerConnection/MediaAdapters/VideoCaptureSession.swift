@@ -22,6 +22,9 @@ final class VideoCaptureSessionProvider: @unchecked Sendable {
 
     private let disposableBag = DisposableBag()
 
+    /// Set from the call state before each join.
+    var captureSession: AVCaptureSession?
+
     /// The currently active screen sharing session, if any.
     ///
     /// When set to nil, it automatically stops the capture of the previous session.

@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Combine
 @testable import StreamVideo
 @preconcurrency import StreamWebRTC
@@ -15,7 +16,12 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     private lazy var mockSFUStack: MockSFUStack! = MockSFUStack()
     private lazy var mockCapturerFactory: MockVideoCapturerFactory! = .init()
     private lazy var spySubject: PassthroughSubject<TrackEvent, Never>! = .init()
-    private lazy var videoCaptureSessionProvider: VideoCaptureSessionProvider! = .init()
+    private lazy var videoCaptureSessionProvider: VideoCaptureSessionProvider! = {
+        let provider = VideoCaptureSessionProvider()
+        provider.captureSession = .init()
+        return provider
+    }()
+
     private lazy var mockVideoCapturer: MockStreamVideoCapturer! = .init()
     private lazy var mockCaptureDeviceProvider: MockCaptureDeviceProvider! = .init()
     private lazy var mockAudioDeviceModule: MockRTCAudioDeviceModule! = .init()
@@ -147,6 +153,21 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(videoCaptureSessionProvider.activeSession?.capturer === mockVideoCapturer)
         XCTAssertEqual(videoCaptureSessionProvider.activeSession?.localTrack.trackId, subject.primaryTrack.trackId)
         XCTAssertEqual(videoCaptureSessionProvider.activeSession?.position, .back)
+    }
+
+    func test_setUp_videoCaptureSessionWasSet_buildsCameraCapturerWithThatSession() async throws {
+        try await subject.setUp(
+            with: .init(videoOn: true, cameraPosition: .front),
+            ownCapabilities: [.sendVideo]
+        )
+
+        let input = try XCTUnwrap(
+            mockCapturerFactory.recordedInputPayload(
+                (RTCVideoSource, AVCaptureSession, AudioDeviceModule, Bool, Bool).self,
+                for: .buildCameraCapturer
+            )?.first
+        )
+        XCTAssertTrue(input.1 === videoCaptureSessionProvider.captureSession)
     }
 
     func test_setUp_doesNotHaveVideoCapability_doesNotAddTrack() async throws {
