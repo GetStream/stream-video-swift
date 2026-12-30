@@ -485,6 +485,11 @@ final class WebRTCCoordinator: @unchecked Sendable {
         log.debug("Disconnection timeout was set to \(timeout).")
     }
 
+    /// Sets the capture session that the camera capturer uses.
+    func setVideoCaptureSession(_ videoCaptureSession: AVCaptureSession) {
+        stateAdapter.videoCaptureSessionProvider.captureSession = videoCaptureSession
+    }
+
     /// How many consecutive publisher negotiations the SFU may reject before
     /// the call is left. The value is always at least `1`.
     var maxConsecutiveNegotiationFailures: Int {

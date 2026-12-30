@@ -2,6 +2,7 @@
 // Copyright © 2026 Stream.io Inc. All rights reserved.
 //
 
+import AVFoundation
 import Combine
 import Foundation
 import StreamCore
@@ -153,6 +154,10 @@ public class CallState: ObservableObject {
     /// session. This enum supports different policies like none, manual, or
     /// disabled, each potentially applying to specific session IDs.
     @Published public internal(set) var incomingVideoQualitySettings: IncomingVideoQualitySettings = .none
+
+    /// The session of the call's camera. The SDK creates it, unless the app
+    /// sets one with ``Call/setVideoCaptureSession(_:)``.
+    public internal(set) var videoCaptureSession: AVCaptureSession = .init()
     
     /// This property holds the error that indicates the user has been disconnected
     /// due to a network-related issue. When the user’s connection is disrupted for longer than the specified

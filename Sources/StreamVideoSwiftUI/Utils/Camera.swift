@@ -12,8 +12,10 @@ class Camera: NSObject, @unchecked Sendable {
     @Injected(\.orientationAdapter) private var orientationAdapter
     @Injected(\.permissions) private var permissions
 
-    private lazy var captureSession = AVCaptureSession()
+    private let captureSession: AVCaptureSession
     private var isCaptureSessionConfigured = false
+    /// Whether the call uses the session now.
+    private var isHandedOver = false
     private var deviceInput: AVCaptureDeviceInput?
     private var photoOutput: AVCapturePhotoOutput?
     private var videoOutput: AVCaptureVideoDataOutput?
@@ -111,13 +113,14 @@ class Camera: NSObject, @unchecked Sendable {
         }
     }()
         
-    override init() {
+    init(captureSession: AVCaptureSession) {
+        self.captureSession = captureSession
         super.init()
         initialize()
     }
 
     deinit {
-        if let deviceInput {
+        if let deviceInput, !isHandedOver {
             captureSession.removeInput(deviceInput)
         }
 
@@ -157,7 +160,10 @@ class Camera: NSObject, @unchecked Sendable {
             return
         }
 
-        captureSession.sessionPreset = AVCaptureSession.Preset.medium
+        // A multi-camera session raises an exception for this preset.
+        if captureSession.canSetSessionPreset(.medium) {
+            captureSession.sessionPreset = .medium
+        }
 
         let videoOutput = AVCaptureVideoDataOutput()
         videoOutput.setSampleBufferDelegate(self, queue: frameProcessingQueue)
@@ -238,6 +244,7 @@ class Camera: NSObject, @unchecked Sendable {
     }
     
     func start() async {
+        isHandedOver = false
         guard canRequestCameraAccess else {
             return
         }
@@ -248,6 +255,7 @@ class Camera: NSObject, @unchecked Sendable {
         }
         
         if isCaptureSessionConfigured {
+            videoOutput?.setSampleBufferDelegate(self, queue: frameProcessingQueue)
             if !captureSession.isRunning {
                 sessionQueue.async { [self] in
                     self.captureSession.startRunning()
@@ -268,13 +276,20 @@ class Camera: NSObject, @unchecked Sendable {
         guard canRequestCameraAccess else {
             return
         }
-        if captureSession.isRunning {
+        // The SDK can replace an output that has no delegate.
+        videoOutput?.setSampleBufferDelegate(nil, queue: nil)
+        if !isHandedOver, captureSession.isRunning {
             sessionQueue.async {
                 self.captureSession.stopRunning()
             }
         }
     }
-    
+
+    /// Leaves the session running for the call.
+    func handOver() {
+        isHandedOver = true
+    }
+
     func switchCaptureDevice() {
         guard canRequestCameraAccess else {
             return

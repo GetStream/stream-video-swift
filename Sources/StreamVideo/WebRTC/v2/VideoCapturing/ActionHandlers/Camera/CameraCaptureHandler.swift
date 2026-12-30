@@ -196,6 +196,8 @@ final class CameraCaptureHandler: StreamVideoCapturerActionHandler, @unchecked S
         format: AVCaptureDevice.Format,
         configuration: Configuration
     ) async throws {
+        videoCapturer.captureSession.removeCameraInputs(otherThan: device)
+
         try await videoCapturer.startCapture(
             with: device,
             format: format,

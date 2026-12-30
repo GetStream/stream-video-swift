@@ -10,9 +10,7 @@ final class OSLogDestination: BaseLogDestination, @unchecked Sendable {
 
     private let loggers: [String: os.Logger] = LogSubsystem
         .allCases
-        .reduce(into: [String: os.Logger]()) {
-            partialResult,
-                subsystem in
+        .reduce(into: [String: os.Logger]()) { partialResult, subsystem in
             partialResult[subsystem.description] = .init(
                 subsystem: subsystem.description,
                 category: "Video"

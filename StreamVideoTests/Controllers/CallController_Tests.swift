@@ -1116,6 +1116,18 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         XCTAssertNil(request.prefer)
     }
 
+    func test_authenticateCall_withRingId_setsJoinRequestRingId() async throws {
+        let request = try await joinRequest(declaresPlaybackCapabilities: false, ringId: "ring-1")
+
+        XCTAssertEqual(request.ringId, "ring-1")
+    }
+
+    func test_authenticateCall_withoutRingId_leavesJoinRequestRingIdNil() async throws {
+        let request = try await joinRequest(declaresPlaybackCapabilities: false, ringId: nil)
+
+        XCTAssertNil(request.ringId)
+    }
+
     func test_joinCall_withoutHighScaleHint_clearsRequestHint() async throws {
         let defaultAPI = MockDefaultAPIEndpoints()
         let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
@@ -1528,6 +1540,159 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
 
         await fulfilmentInMainActor { self.streamVideo.state.activeCall === nextCall }
         await assertAudioOwner(of: nextStack, in: audioStore)
+    }
+
+    // MARK: - joinCall (same call after a leave)
+
+    @MainActor
+    func test_leftCall_joinAgain_sendsNewSessionID() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        try await joinAndLeave(call, stack: stack)
+
+        try await joinAgain(call, stack: stack)
+
+        let sessionIDs = sentSessionIDs(stack)
+        XCTAssertEqual(sessionIDs.count, 2)
+        XCTAssertFalse(sessionIDs.contains(""))
+        XCTAssertNotEqual(sessionIDs.first, sessionIDs.last)
+    }
+
+    @MainActor
+    func test_leftCall_joinAgain_callStateHasOnlyNewParticipants() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        try await join(call, stack: stack)
+        stack.participantJoined(.dummy(id: sentSessionIDs(stack)[0]))
+        await fulfilmentInMainActor { call.state.participantsMap.count == 1 }
+        call.leave()
+        await fulfilmentInMainActor {
+            stack.coordinator.stateMachine.currentStage.id == .idle
+                && self.streamVideo.state.activeCall == nil
+        }
+        let remote = CallParticipant.dummy()
+
+        try await joinAgain(call, stack: stack, participants: [remote])
+
+        await fulfilmentInMainActor {
+            Array(call.state.participantsMap.keys) == [remote.sessionId]
+        }
+    }
+
+    @MainActor
+    func test_leftCall_joinAgain_leaveReachesTheCoordinator() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        try await joinAndLeave(call, stack: stack)
+        try await joinAgain(call, stack: stack)
+
+        call.leave()
+
+        await fulfilmentInMainActor {
+            stack.coordinator.stateMachine.currentStage.id == .idle
+                && self.streamVideo.state.activeCall == nil
+        }
+        await fulfillment {
+            await stack.coordinator.stateAdapter.sessionID.isEmpty
+        }
+    }
+
+    @MainActor
+    func test_leftCall_joinAgain_callIsCachedAgain() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        try await joinAndLeave(call, stack: stack)
+
+        try await joinAgain(call, stack: stack)
+
+        XCTAssertTrue(
+            InjectedValues[\.callCache].call(
+                for: call.cId,
+                factory: { Call.dummy() }
+            ) === call
+        )
+    }
+
+    @MainActor
+    func test_leftCall_joinAgain_callStateReceivesClosedCaptions() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        try await joinAndLeave(call, stack: stack)
+        try await joinAgain(call, stack: stack)
+
+        await call.onEvent(
+            .coordinatorEvent(
+                .typeClosedCaptionEvent(
+                    .init(
+                        callCid: call.cId,
+                        closedCaption: .init(
+                            endTime: .init(),
+                            id: .unique,
+                            language: "en",
+                            speakerId: .unique,
+                            startTime: .init(),
+                            text: .unique,
+                            translated: false,
+                            user: .dummy()
+                        ),
+                        createdAt: .init()
+                    )
+                )
+            )
+        )
+
+        await fulfilmentInMainActor { call.state.closedCaptions.count == 1 }
+    }
+
+    @MainActor
+    func test_leftCall_joinAgain_retriesAFailedAttempt() async throws {
+        extendJoinTimeouts()
+        let defaultAPI = MockDefaultAPIEndpoints()
+        let (call, stack) = makeWebRTCCall(defaultAPI: defaultAPI)
+        try await joinAndLeave(call, stack: stack)
+        let attempts = defaultAPI.timesCalled(.joinCall)
+        defaultAPI.stub(for: .joinCall, with: ClientError("join.failed"))
+
+        do {
+            _ = try await call.join()
+            XCTFail("The join must fail.")
+        } catch {
+            XCTAssertFalse(error is TimeOutError)
+        }
+
+        XCTAssertEqual(defaultAPI.timesCalled(.joinCall) - attempts, 3)
+    }
+
+    @MainActor
+    func test_callKitCall_joinAgain_joinsAsInApp() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        call.state.joinSource = .callKit(.init {})
+        try await joinAndLeave(call, stack: stack)
+
+        try await joinAgain(call, stack: stack)
+
+        XCTAssertEqual(
+            stack.coordinator.stateMachine.currentStage.context.joinSource,
+            .inApp
+        )
+        let audioSession = await stack.coordinator.stateAdapter.audioSession
+        await fulfillment { audioSession.didPerformActivation }
+    }
+
+    @MainActor
+    func test_leftCall_joinAgain_keepsDisconnectionTimeout() async throws {
+        extendJoinTimeouts()
+        let (call, stack) = makeWebRTCCall()
+        call.setDisconnectionTimeout(12)
+        try await joinAndLeave(call, stack: stack)
+
+        try await joinAgain(call, stack: stack)
+
+        XCTAssertEqual(
+            stack.coordinator.stateMachine.currentStage.context.disconnectionTimeout,
+            12
+        )
     }
 
     // MARK: - collectUserFeedback
@@ -2030,6 +2195,22 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         )
     }
 
+    // MARK: - setVideoCaptureSession
+
+    func test_setVideoCaptureSession_updatesWebRTCCoordinator() async throws {
+        try await prepareAsConnected()
+        let captureSession = AVCaptureSession()
+
+        subject.setVideoCaptureSession(captureSession)
+
+        let videoCaptureSessionProvider = await mockWebRTCCoordinatorFactory
+            .mockCoordinatorStack
+            .coordinator
+            .stateAdapter
+            .videoCaptureSessionProvider
+        XCTAssertTrue(videoCaptureSessionProvider.captureSession === captureSession)
+    }
+
     // MARK: - updatePublishOptions
 
     func test_updatePublishOptions_shouldCallUpdatePublishOptionsCoordinator() async throws {
@@ -2383,7 +2564,8 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// Sends a join request through the coordinator's authentication closure
     /// and returns the request that reached the API.
     private func joinRequest(
-        declaresPlaybackCapabilities: Bool
+        declaresPlaybackCapabilities: Bool,
+        ringId: String? = nil
     ) async throws -> JoinCallRequest {
         let defaultAPI = MockDefaultAPIEndpoints()
         defaultAPI.stub(for: .joinCall, with: JoinCallResponse.dummy())
@@ -2401,6 +2583,8 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
             cachedLocation: cachedLocation,
             webRTCCoordinatorFactory: webRTCCoordinatorFactory
         )
+        let call = Call.dummy(callType: callType, callId: callId, callController: subject)
+        await MainActor.run { call.ringContext.didReceiveRing(ringId: ringId) }
         _ = await subject.sessionID()
 
         _ = try await webRTCCoordinatorFactory
@@ -2416,12 +2600,15 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
                 declaresPlaybackCapabilities
             )
 
-        return try XCTUnwrap(
+        let request = try XCTUnwrap(
             defaultAPI.recordedInputPayload(
                 (String, String, JoinCallRequest).self,
                 for: .joinCall
             )?.first?.2
         )
+        // The controller holds the call weakly.
+        withExtendedLifetime(call) {}
+        return request
     }
 
     @MainActor
@@ -2592,9 +2779,10 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     /// A call on its own mock WebRTC stack. The join API answers with a
     /// response for the call, and the SFU answers when the test says so.
     @MainActor
-    private func makeWebRTCCall() -> (call: Call, stack: MockWebRTCCoordinatorStack) {
+    private func makeWebRTCCall(
+        defaultAPI: MockDefaultAPIEndpoints = .init()
+    ) -> (call: Call, stack: MockWebRTCCoordinatorStack) {
         let callId = String.unique
-        let defaultAPI = MockDefaultAPIEndpoints()
         let webRTCCoordinatorFactory = MockWebRTCCoordinatorFactory(
             videoConfig: Self.videoConfig
         )
@@ -2635,21 +2823,24 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
     @MainActor
     private func beginJoin(
         _ call: Call,
-        stack: MockWebRTCCoordinatorStack
+        stack: MockWebRTCCoordinatorStack,
+        connectCount: Int = 1
     ) async -> Task<JoinCallResponse, Error> {
+        let sends = stack.sfuStack.webSocket.timesCalled(.send)
         let joinTask = Task {
             try await call.join(
                 create: false,
                 callSettings: .init(audioOn: false, videoOn: false)
             )
         }
-        await fulfilmentInMainActor { stack.sfuStack.webSocket.timesCalled(.connect) == 1 }
+        let connects = connectCount
+        await fulfilmentInMainActor { stack.sfuStack.webSocket.timesCalled(.connect) == connects }
         stack.sfuStack.setConnectionState(to: .authenticating)
         await fulfilmentInMainActor {
             stack.coordinator.stateMachine.currentStage.id == .joining
                 && stack.coordinator.stateMachine.currentStage.context.sfuEventObserver != nil
         }
-        await fulfilmentInMainActor { stack.sfuStack.webSocket.timesCalled(.send) >= 1 }
+        await fulfilmentInMainActor { stack.sfuStack.webSocket.timesCalled(.send) > sends }
         return joinTask
     }
 
@@ -2667,6 +2858,53 @@ final class CallController_Tests: StreamVideoTestCase, @unchecked Sendable {
         releaseJoinResponse(of: stack)
         _ = try await joinTask.value
         await fulfilmentInMainActor { self.streamVideo.state.activeCall === call }
+    }
+
+    /// Joins, leaves and waits until both state machines are done leaving.
+    @MainActor
+    private func joinAndLeave(
+        _ call: Call,
+        stack: MockWebRTCCoordinatorStack
+    ) async throws {
+        try await join(call, stack: stack)
+        call.leave()
+        await fulfilmentInMainActor {
+            stack.coordinator.stateMachine.currentStage.id == .idle
+                && self.streamVideo.state.activeCall == nil
+        }
+    }
+
+    /// Joins the same `Call` again, after ``joinAndLeave(_:stack:)``.
+    @MainActor
+    private func joinAgain(
+        _ call: Call,
+        stack: MockWebRTCCoordinatorStack,
+        participants: [CallParticipant] = []
+    ) async throws {
+        // The clean-up replaces the stage context and its authenticator.
+        stack.coordinator.stateMachine.currentStage.context.authenticator =
+            CallAuthenticationBackedWebRTCAuthenticator(sfuAdapter: stack.sfuStack.adapter)
+        stack.sfuStack.setConnectionState(to: .disconnected(source: .userInitiated))
+        let joinTask = await beginJoin(call, stack: stack, connectCount: 2)
+        stack.sfuStack.setConnectionState(to: .connected(healthCheckInfo: .init()))
+        stack.joinResponse(participants)
+        _ = try await joinTask.value
+        await fulfilmentInMainActor { self.streamVideo.state.activeCall === call }
+    }
+
+    private func sentSessionIDs(
+        _ stack: MockWebRTCCoordinatorStack
+    ) -> [String] {
+        stack
+            .sfuStack
+            .webSocket
+            .recordedInputPayload(Stream_Video_Sfu_Event_SfuRequest.self, for: .send)?
+            .compactMap {
+                guard case let .joinRequest(request) = $0.requestPayload else {
+                    return nil
+                }
+                return request.sessionID
+            } ?? []
     }
 
     /// Expects the end of `call` with the given leave reason.

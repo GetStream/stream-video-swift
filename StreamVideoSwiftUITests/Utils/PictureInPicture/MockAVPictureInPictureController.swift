@@ -8,6 +8,7 @@ import Foundation
 @testable import StreamVideoSwiftUI
 
 final class MockAVPictureInPictureController: StreamPictureInPictureControllerProtocol, Mockable {
+
     // MARK: - Mockable
 
     typealias FunctionKey = MockFunctionKey
