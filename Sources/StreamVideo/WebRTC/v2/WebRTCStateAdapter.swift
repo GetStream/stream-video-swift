@@ -660,9 +660,11 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         await resetAudioBitrateProfile()
         await audioSession.deactivate()
         await hlsAudioSession.deactivate()
-        await videoCaptureSessionProvider.stopCamera()
         await publisher?.close()
         await subscriber?.close()
+        // After `close()`: the stop waits for a camera start in progress, and
+        // a publish that ends meanwhile must find the connection closed.
+        await videoCaptureSessionProvider.stopCamera()
         self.publisher = nil
         self.subscriber = nil
         pendingDecryptors.removeAll()

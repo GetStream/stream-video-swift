@@ -166,6 +166,9 @@ final class LocalScreenShareMediaAdapter: LocalMediaAdapting, @unchecked Sendabl
                     )
                 }
 
+                // The connection can close while this runs, or before it.
+                guard !peerConnection.isClosed else { throw CancellationError() }
+
                 let activePublishOptions = Set(self.publishOptions)
 
                 transceiverStorage
@@ -189,6 +192,7 @@ final class LocalScreenShareMediaAdapter: LocalMediaAdapting, @unchecked Sendabl
                 )
             } catch {
                 primaryTrack.isEnabled = false
+                _ = try? await stopScreenShareCapturingSession()
                 throw error
             }
         }
@@ -404,6 +408,10 @@ final class LocalScreenShareMediaAdapter: LocalMediaAdapting, @unchecked Sendabl
             return
         }
 
+        // A closed connection must not start capture. It also must not stop a
+        // session a new publisher may now use.
+        guard !peerConnection.isClosed else { throw CancellationError() }
+
         try await configureActiveScreenShareSession(
             screenSharingType: type,
             track: primaryTrack,
@@ -476,7 +484,7 @@ final class LocalScreenShareMediaAdapter: LocalMediaAdapting, @unchecked Sendabl
         }
 
         guard
-            let transceiver = peerConnection.addTransceiver(
+            let transceiver = try peerConnection.addTransceiver(
                 trackType: .screenshare,
                 with: track,
                 init: .init(

@@ -89,9 +89,15 @@ final class PeerConnectionFactory: @unchecked Sendable {
         _ = factory
 
         if let audioDeviceModuleSource {
-            audioDeviceModuleStorage = .init(audioDeviceModuleSource)
+            audioDeviceModuleStorage = .init(
+                audioDeviceModuleSource,
+                factory: factory
+            )
         } else {
-            audioDeviceModuleStorage = .init(factory.audioDeviceModule)
+            audioDeviceModuleStorage = .init(
+                factory.audioDeviceModule,
+                factory: factory
+            )
         }
     }
 

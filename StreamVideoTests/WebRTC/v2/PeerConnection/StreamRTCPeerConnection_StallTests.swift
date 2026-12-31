@@ -26,7 +26,7 @@ final class StreamRTCPeerConnection_StallTests: XCTestCase, @unchecked Sendable 
         let factory = PeerConnectionFactory.mock()
         let subject = try StreamRTCPeerConnection(factory, configuration: RTCConfiguration())
         let track = factory.mockVideoTrack(forScreenShare: false)
-        _ = try XCTUnwrap(subject.addTransceiver(trackType: .video, with: track, init: .init()))
+        _ = try XCTUnwrap(try subject.addTransceiver(trackType: .video, with: track, init: .init()))
         let enteredOperation = expectation(description: "First operation entered native API")
         let pendingStarted = expectation(description: "Pending operation started")
         let pendingEnteredNative = expectation(description: "Pending operation entered native API")

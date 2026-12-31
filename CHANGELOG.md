@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add `Call.setVideoCaptureSession(_:)` to supply the `AVCaptureSession` of the call's camera. [#1541](https://github.com/GetStream/stream-video-swift/pull/1541)
 
 ### 🐞 Fixed
+- Cancelling a join while the call is still connecting no longer crashes the app. [#1545](https://github.com/GetStream/stream-video-swift/pull/1545)
 - The camera of `LobbyView` now turns off when the call you join does not use it. [#1544](https://github.com/GetStream/stream-video-swift/pull/1544)
 - Video, call state and leaving now work after you leave a call and join the same `Call` object again. [#1538](https://github.com/GetStream/stream-video-swift/pull/1538)
 - Stopped audio no longer restarts, and a muted microphone stays muted, after the audio engine fails to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)

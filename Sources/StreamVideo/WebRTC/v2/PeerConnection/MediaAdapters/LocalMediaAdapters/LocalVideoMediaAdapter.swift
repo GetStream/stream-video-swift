@@ -247,6 +247,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         else {
             return
         }
+        // A publish queued before a leave must not start capture. Outside the
+        // `catch`, which would stop a session a new publisher may now use.
+        guard !peerConnection.isClosed else { throw CancellationError() }
         try await startVideoCapturingSession()
 
         primaryTrack.isEnabled = true
@@ -257,6 +260,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                     with: primaryTrack.clone(from: peerConnectionFactory)
                 )
             }
+
+            // The connection can close while this runs, or before it.
+            guard !peerConnection.isClosed else { throw CancellationError() }
 
             let activePublishOptions = Set(self.publishOptions)
 
@@ -832,7 +838,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         }
 
         guard
-            let transceiver = peerConnection.addTransceiver(
+            let transceiver = try peerConnection.addTransceiver(
                 trackType: .video,
                 with: track,
                 init: .init(

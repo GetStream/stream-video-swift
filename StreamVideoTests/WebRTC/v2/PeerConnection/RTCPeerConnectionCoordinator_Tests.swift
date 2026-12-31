@@ -1423,7 +1423,7 @@ final class RTCPeerConnectionCoordinator_Tests: XCTestCase, @unchecked Sendable 
             let track: RTCMediaStreamTrack = trackType == .audio
                 ? peerConnectionFactory.mockAudioTrack()
                 : peerConnectionFactory.mockVideoTrack(forScreenShare: false)
-            _ = result.addTransceiver(
+            _ = try result.addTransceiver(
                 trackType: trackType, with: track, init: .init()
             )
         }

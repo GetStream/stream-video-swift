@@ -993,6 +993,31 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(audioWasActive.wrappedValue.first, false)
     }
 
+    func test_cleanUp_cameraStopIsWaiting_peerConnectionsAreClosed() async throws {
+        try await prepare()
+        let publisher = try await XCTAsyncUnwrap(await subject!.publisher as? MockRTCPeerConnectionCoordinator)
+        let subscriber = try await XCTAsyncUnwrap(await subject!.subscriber as? MockRTCPeerConnectionCoordinator)
+        let capturer = MockStreamVideoCapturer()
+        let closesWhenStopStarted = Atomic<[Int]>(wrappedValue: [])
+        // A stop waits for a camera start that is in progress.
+        let work: @Sendable () async -> Void = {
+            closesWhenStopStarted.mutate {
+                $0 + [publisher.timesCalled(.close) + subscriber.timesCalled(.close)]
+            }
+        }
+        capturer.stub(for: .stopCapture, with: work)
+        let provider = await subject.videoCaptureSessionProvider
+        provider.activeSession = .init(
+            position: .front,
+            localTrack: PeerConnectionFactory.mock().mockVideoTrack(forScreenShare: false),
+            capturer: capturer
+        )
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(closesWhenStopStarted.wrappedValue.first, 2)
+    }
+
     func test_cleanUp_stopsCaptureSession() async {
         let captureSession = StopCountingCaptureSession()
         let provider = await subject.videoCaptureSessionProvider
