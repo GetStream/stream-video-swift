@@ -190,6 +190,27 @@ final class WebRTCCoordinator_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_connect_cancelledTask_throwsAndStaysIdle() async {
+        let connect = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await subject.connect(
+                callSettings: nil,
+                options: nil,
+                ring: false,
+                notify: false,
+                source: .inApp,
+                joinResponseHandler: .init()
+            )
+        }
+
+        let result = await connect.result
+
+        XCTAssertThrowsError(try result.get()) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+        XCTAssertEqual(subject.stateMachine.currentStage.id, .idle)
+    }
+
     func test_connect_rejectedTransition_keepsHighScaleHint() async throws {
         let canAuthenticate = CurrentValueSubject<Bool, Never>(false)
         mockWebRTCAuthenticator.onAuthenticate = { @Sendable in
