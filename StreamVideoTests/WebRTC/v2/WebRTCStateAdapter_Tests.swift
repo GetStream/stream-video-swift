@@ -971,6 +971,74 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(state.activeSessionIdentifier, "")
     }
 
+    func test_cleanUp_deactivatesAudioBeforeStoppingCamera() async throws {
+        let capturer = MockStreamVideoCapturer()
+        let audioWasActive = Atomic<[Bool]>(wrappedValue: [])
+        let audioStore = mockAudioStore.audioStore
+        let work: @Sendable () async -> Void = {
+            audioWasActive.mutate { $0 + [audioStore.state.isActive] }
+        }
+        capturer.stub(for: .stopCapture, with: work)
+        let provider = await subject.videoCaptureSessionProvider
+        provider.activeSession = .init(
+            position: .front,
+            localTrack: PeerConnectionFactory.mock().mockVideoTrack(forScreenShare: false),
+            capturer: capturer
+        )
+        try await subject.hlsAudioSession.activate()
+        XCTAssertTrue(audioStore.state.isActive)
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(audioWasActive.wrappedValue.first, false)
+    }
+
+    func test_cleanUp_stopsCaptureSession() async {
+        let captureSession = StopCountingCaptureSession()
+        let provider = await subject.videoCaptureSessionProvider
+        provider.captureSession = captureSession
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(captureSession.stopRunningCount, 1)
+    }
+
+    func test_cleanUp_capturerIsWorking_stopsCaptureSessionAfterIt() async {
+        let captureSession = StopCountingCaptureSession()
+        let capturer = MockStreamVideoCapturer()
+        let sessionStopsWhenCapturerFinished = Atomic<[Int]>(wrappedValue: [])
+        let work: @Sendable () async -> Void = {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            sessionStopsWhenCapturerFinished.mutate { $0 + [captureSession.stopRunningCount] }
+        }
+        capturer.stub(for: .stopCapture, with: work)
+        let provider = await subject.videoCaptureSessionProvider
+        provider.captureSession = captureSession
+        provider.activeSession = .init(
+            position: .front,
+            localTrack: PeerConnectionFactory.mock().mockVideoTrack(forScreenShare: false),
+            capturer: capturer
+        )
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(sessionStopsWhenCapturerFinished.wrappedValue.first, 0)
+        XCTAssertEqual(captureSession.stopRunningCount, 1)
+    }
+
+    func test_cleanUp_calledTwiceInParallel_doesNotOverlapStops() async {
+        let captureSession = OverlapDetectingCaptureSession()
+        let provider = await subject.videoCaptureSessionProvider
+        provider.captureSession = captureSession
+
+        async let first: Void = subject.cleanUp()
+        async let second: Void = subject.cleanUp()
+        _ = await (first, second)
+
+        XCTAssertEqual(captureSession.stopRunningCount.wrappedValue, 2)
+        XCTAssertFalse(captureSession.didOverlap.wrappedValue)
+    }
+
     func test_cleanUp_shouldResetProperties() async throws {
         let sfuStack = MockSFUStack()
         try await prepare(sfuStack: sfuStack)
@@ -2583,3 +2651,24 @@ extension OwnCapability: Comparable {
     }
 }
 #endif
+
+/// Holds each stop open briefly, so that a parallel one can be seen.
+private final class OverlapDetectingCaptureSession: AVCaptureSession,
+    @unchecked Sendable {
+    let stopRunningCount = Atomic<Int>(wrappedValue: 0)
+    let didOverlap = Atomic<Bool>(wrappedValue: false)
+    private let activeStops = Atomic<Int>(wrappedValue: 0)
+    private let anotherStopStarted = DispatchSemaphore(value: 0)
+
+    override nonisolated func stopRunning() {
+        stopRunningCount.mutate { $0 + 1 }
+        activeStops.mutate { $0 + 1 }
+        if activeStops.wrappedValue > 1 {
+            didOverlap.wrappedValue = true
+            anotherStopStarted.signal()
+        } else {
+            _ = anotherStopStarted.wait(timeout: .now() + 0.2)
+        }
+        activeStops.mutate { $0 - 1 }
+    }
+}

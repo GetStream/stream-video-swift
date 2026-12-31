@@ -248,6 +248,8 @@ extension WebRTCCoordinator.StateMachine.Stage {
                     /// playback stage.
                     guard let sfuAdapter = grantedSFUAdapter else {
                         try await configureHLSAudioSession(on: coordinator)
+                        await coordinator.stateAdapter.videoCaptureSessionProvider
+                            .stopCamera()
                         try Task.checkCancellation()
                         transitionOrError(.hlsPlayback(context))
                         return

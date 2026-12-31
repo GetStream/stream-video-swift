@@ -165,8 +165,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         self.ownCapabilities = ownCapabilities
 
         guard ownCapabilities.contains(.sendVideo), settings.videoOn else {
-            try await videoCaptureSessionProvider.activeSession?.capturer.stopCapture()
-            videoCaptureSessionProvider.activeSession = nil
+            await videoCaptureSessionProvider.stopCamera()
             log.debug("Active video capture session stopped because user has no capabilities for video.")
             return
         }

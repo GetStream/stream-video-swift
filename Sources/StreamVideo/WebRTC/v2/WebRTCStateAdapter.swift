@@ -652,7 +652,6 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
     /// with the peer connections.
     func cleanUp() async {
         screenShareSessionProvider.activeSession = nil
-        videoCaptureSessionProvider.activeSession = nil
         pendingPeerConnectionTracesDisposableBag.removeAll()
         peerConnectionsDisposableBag.removeAll()
         disposableBag.removeAll()
@@ -661,6 +660,7 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         await resetAudioBitrateProfile()
         await audioSession.deactivate()
         await hlsAudioSession.deactivate()
+        await videoCaptureSessionProvider.stopCamera()
         await publisher?.close()
         await subscriber?.close()
         self.publisher = nil
