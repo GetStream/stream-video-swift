@@ -31,6 +31,39 @@ final class AudioDeviceModule_Tests: XCTestCase, @unchecked Sendable {
         super.tearDown()
     }
 
+    // MARK: - Factory lifetime
+
+    func test_audioDeviceModule_outlivesPeerConnectionFactory_keepsNativeFactory() {
+        weak var nativeFactory: RTCPeerConnectionFactory?
+        var module: AudioDeviceModule?
+
+        autoreleasepool {
+            let factory = PeerConnectionFactory.build(
+                audioProcessingModule: MockAudioProcessingModule.shared,
+                audioDeviceModuleSource: MockRTCAudioDeviceModule()
+            )
+            nativeFactory = factory.factory
+            module = factory.audioDeviceModule
+        }
+
+        XCTAssertNotNil(module)
+        XCTAssertNotNil(nativeFactory)
+    }
+
+    func test_audioDeviceModule_released_releasesNativeFactory() {
+        weak var nativeFactory: RTCPeerConnectionFactory?
+        weak var module: AudioDeviceModule?
+
+        autoreleasepool {
+            let factory = PeerConnectionFactory.mock()
+            nativeFactory = factory.factory
+            module = factory.audioDeviceModule
+        }
+
+        XCTAssertNil(module)
+        XCTAssertNil(nativeFactory)
+    }
+
     // MARK: - setPlayout
 
     func test_setPlayout_whenActivatingInitialized_callsStartPlayout() throws {
