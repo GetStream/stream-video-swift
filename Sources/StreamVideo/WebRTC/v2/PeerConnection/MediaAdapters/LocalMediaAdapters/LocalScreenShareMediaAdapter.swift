@@ -408,6 +408,10 @@ final class LocalScreenShareMediaAdapter: LocalMediaAdapting, @unchecked Sendabl
             return
         }
 
+        // A closed connection must not start capture. It also must not stop a
+        // session a new publisher may now use.
+        guard !peerConnection.isClosed else { throw CancellationError() }
+
         try await configureActiveScreenShareSession(
             screenSharingType: type,
             track: primaryTrack,

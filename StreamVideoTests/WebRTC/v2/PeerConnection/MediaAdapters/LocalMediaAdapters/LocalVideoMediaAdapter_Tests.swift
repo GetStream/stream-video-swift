@@ -98,7 +98,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(videoCaptureSessionProvider.activeSession?.device)
     }
 
-    func test_didUpdateCallSettings_closedWithExistingTransceiver_stopsCapture() async throws {
+    func test_didUpdateCallSettings_closedWithExistingTransceiver_startsNoCapture() async throws {
         mockCaptureDeviceProvider.stub(for: .deviceForAVPosition, with: MockCaptureDevice())
         try mockPeerConnection.stub(
             for: .addTransceiver,
@@ -114,12 +114,28 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         }
 
         XCTAssertFalse(subject.primaryTrack.isEnabled)
-        XCTAssertEqual(mockVideoCapturer.timesCalled(.startCapture), 2)
-        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 2)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.startCapture), 1)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 1)
         XCTAssertNil(videoCaptureSessionProvider.activeSession?.device)
     }
 
-    func test_didUpdateCallSettings_closedPeerConnection_stopsCapture() async throws {
+    func test_publish_closedPeerConnection_leavesRunningCaptureSession() async throws {
+        // The session that a new publisher runs after a rejoin.
+        videoCaptureSessionProvider.activeSession = .init(
+            position: .front,
+            device: MockCaptureDevice(),
+            localTrack: peerConnectionFactory.mockVideoTrack(forScreenShare: false),
+            capturer: mockVideoCapturer
+        )
+        try await closePeerConnection()
+
+        await XCTAssertThrowsErrorAsync { try await subject.publish() }
+
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 0)
+        XCTAssertNotNil(videoCaptureSessionProvider.activeSession?.device)
+    }
+
+    func test_didUpdateCallSettings_closedPeerConnection_startsNoCapture() async throws {
         mockCaptureDeviceProvider.stub(for: .deviceForAVPosition, with: MockCaptureDevice())
         try await closePeerConnection()
         try await subject.setUp(
@@ -132,7 +148,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         }
 
         XCTAssertFalse(subject.primaryTrack.isEnabled)
-        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 1)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.startCapture), 0)
         XCTAssertNil(videoCaptureSessionProvider.activeSession?.device)
     }
 

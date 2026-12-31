@@ -247,6 +247,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         else {
             return
         }
+        // A publish queued before a leave must not start capture. Outside the
+        // `catch`, which would stop a session a new publisher may now use.
+        guard !peerConnection.isClosed else { throw CancellationError() }
         try await startVideoCapturingSession()
 
         primaryTrack.isEnabled = true
