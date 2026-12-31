@@ -655,12 +655,12 @@ actor WebRTCStateAdapter: ObservableObject, StreamAudioSessionAdapterDelegate, W
         pendingPeerConnectionTracesDisposableBag.removeAll()
         peerConnectionsDisposableBag.removeAll()
         disposableBag.removeAll()
-        await videoCaptureSessionProvider.stopCamera()
         // Restore VP/APM before deactivating so the next never-music
         // call does not inherit a music session.
         await resetAudioBitrateProfile()
         await audioSession.deactivate()
         await hlsAudioSession.deactivate()
+        await videoCaptureSessionProvider.stopCamera()
         await publisher?.close()
         await subscriber?.close()
         self.publisher = nil

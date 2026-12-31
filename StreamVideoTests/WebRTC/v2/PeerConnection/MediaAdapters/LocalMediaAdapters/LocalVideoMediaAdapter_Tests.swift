@@ -229,7 +229,9 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
             ownCapabilities: []
         )
 
-        await fulfillment { self.mockVideoCapturer.timesCalled(.stopCapture) > 1 }
+        // A second stop would run in its own task.
+        await wait(for: 0.5)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 1)
         XCTAssertNil(videoCaptureSessionProvider.activeSession)
     }
 

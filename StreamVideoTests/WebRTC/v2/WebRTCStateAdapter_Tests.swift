@@ -971,6 +971,28 @@ final class WebRTCStateAdapter_Tests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(state.activeSessionIdentifier, "")
     }
 
+    func test_cleanUp_deactivatesAudioBeforeStoppingCamera() async throws {
+        let capturer = MockStreamVideoCapturer()
+        let audioWasActive = Atomic<[Bool]>(wrappedValue: [])
+        let audioStore = mockAudioStore.audioStore
+        let work: @Sendable () async -> Void = {
+            audioWasActive.mutate { $0 + [audioStore.state.isActive] }
+        }
+        capturer.stub(for: .stopCapture, with: work)
+        let provider = await subject.videoCaptureSessionProvider
+        provider.activeSession = .init(
+            position: .front,
+            localTrack: PeerConnectionFactory.mock().mockVideoTrack(forScreenShare: false),
+            capturer: capturer
+        )
+        try await subject.hlsAudioSession.activate()
+        XCTAssertTrue(audioStore.state.isActive)
+
+        await subject.cleanUp()
+
+        XCTAssertEqual(audioWasActive.wrappedValue.first, false)
+    }
+
     func test_cleanUp_stopsCaptureSession() async {
         let captureSession = StopCountingCaptureSession()
         let provider = await subject.videoCaptureSessionProvider
