@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 # Upcoming
 
 ### ✅ Added
+- Add `Call.leaveAndWait(initiator:reason:)`, which returns when the SDK has released the call. [#1532](https://github.com/GetStream/stream-video-swift/pull/1532)
 - Add `CallNotification.leaveReasonUserInfoKey` and `CallNotification.activeCallReplacedReason` for `CallNotification.callEnded`. [#1503](https://github.com/GetStream/stream-video-swift/pull/1503)
 - Add `Call.setMaxConsecutiveNegotiationFailures(_:)` to set how many consecutive publish negotiation rejections end the call. [#1499](https://github.com/GetStream/stream-video-swift/pull/1499)
 - Add the `OwnCapability` values `sendClosedCaptionsCall`, `startFrameRecordCall`, `stopFrameRecordCall`, `startIndividualRecordCall`, `stopIndividualRecordCall`, `startRawRecordCall` and `stopRawRecordCall`. [#1387](https://github.com/GetStream/stream-video-swift/pull/1387)
@@ -24,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add the `OwnCapability` value `transcodeCall` and the `PlaybackResponseReason` values `aboveMax` and `platformCapacity`. [#1526](https://github.com/GetStream/stream-video-swift/pull/1526)
 
 ### 🐞 Fixed
+- Leaving a call while it joins no longer lets the join continue. [#1532](https://github.com/GetStream/stream-video-swift/pull/1532)
 - Video, call state and leaving now work after you leave a call and join the same `Call` object again. [#1538](https://github.com/GetStream/stream-video-swift/pull/1538)
 - Stopped audio no longer restarts, and a muted microphone stays muted, after the audio engine fails to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)
 - The audio session now deactivates at the end of a call when playout failed to start. [#1515](https://github.com/GetStream/stream-video-swift/pull/1515)

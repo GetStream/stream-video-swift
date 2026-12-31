@@ -208,7 +208,11 @@ class CallController: @unchecked Sendable {
             return try await relay
                 .nextValue(timeout: WebRTCConfiguration.timeout.join)
         } catch {
-            await webRTCCoordinator.cleanUp()
+            // A leave or a coordinator error cancels the join, and both clean
+            // up. Cleaning up here would race the SFU leave request.
+            if !Task.isCancelled {
+                await webRTCCoordinator.cleanUp()
+            }
             throw error
         }
     }
@@ -532,13 +536,21 @@ class CallController: @unchecked Sendable {
     }
 
     func leave(reason: String?, initiator: Call.LeaveInitiator = .unknown) {
-        guard call != nil else { return }
         resetPlaybackType(of: call)
         call = nil
         // The next join observes again. Until then the old observer would
         // leave the call on a failed attempt that the join retries.
         webRTCClientStateObserver = nil
         webRTCCoordinator.leave(reason: reason, initiator: initiator)
+    }
+
+    /// Waits until the WebRTC coordinator is idle.
+    func waitForLeave() async throws {
+        _ = try await webRTCCoordinator
+            .stateMachine
+            .publisher
+            .filter { $0.id == .idle }
+            .nextValue(timeout: CallConfiguration.timeout.leave)
     }
 
     /// Cleans up the call controller.

@@ -26,6 +26,14 @@ private func content() {
     }
 
     asyncContainer {
+        let call = streamVideo.call(callType: "default", callId: "123")
+        await call.leaveAndWait()
+
+        let nextCall = streamVideo.call(callType: "default", callId: "456")
+        try await nextCall.join()
+    }
+
+    asyncContainer {
         try await call.delete()
     }
 

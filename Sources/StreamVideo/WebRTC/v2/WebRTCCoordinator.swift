@@ -164,16 +164,26 @@ final class WebRTCCoordinator: @unchecked Sendable {
         stateMachine.currentStage.context.joinPolicy = policy
         stateMachine.currentStage.context.coordinatorJoinAttemptCount = coordinatorJoinAttemptCount
 
-        stateMachine.transition(
-            .connecting(
-                stateMachine.currentStage.context,
-                create: create,
-                options: options,
-                ring: ring,
-                notify: notify,
-                enableHLSPlayback: enableHLSPlayback
+        // A leave that arrived meanwhile has cancelled the join. The lock
+        // keeps another leave from arriving between the check and the
+        // transition.
+        let isCancelled = stateMachine.withLock { currentStage, transition in
+            guard !Task.isCancelled else { return true }
+            transition(
+                .connecting(
+                    currentStage.context,
+                    create: create,
+                    options: options,
+                    ring: ring,
+                    notify: notify,
+                    enableHLSPlayback: enableHLSPlayback
+                )
             )
-        )
+            return false
+        }
+        if isCancelled {
+            throw CancellationError()
+        }
     }
 
     /// Cleans up the state adapter resources after a call ends.
