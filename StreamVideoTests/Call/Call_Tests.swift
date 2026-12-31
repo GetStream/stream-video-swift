@@ -1485,10 +1485,12 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
     func test_leaveAndWait_mainActorBusy_waitsForTheRelease() {
         let subject = makeCall(coordinatorFactory: MockWebRTCCoordinatorFactory(videoConfig: .dummy()))
         let returned = DispatchSemaphore(value: 0)
+        let finished = expectation(description: "Returned")
 
         Task.detached {
             await subject.leaveAndWait()
             returned.signal()
+            finished.fulfill()
         }
 
         // The main actor is blocked here, so it cannot release the call yet.
@@ -1496,6 +1498,8 @@ final class Call_Tests: StreamVideoTestCase, @unchecked Sendable {
             returned.wait(timeout: .now() + defaultTimeoutForInversedExpecations),
             .timedOut
         )
+        // Releases the main actor, so that the task ends with the test.
+        wait(for: [finished], timeout: defaultTimeout)
     }
 
     func test_leaveAndWait_teardownBlocked_returnsAtTheLimit() async {
