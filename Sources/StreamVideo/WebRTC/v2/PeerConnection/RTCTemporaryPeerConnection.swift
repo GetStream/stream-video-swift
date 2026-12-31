@@ -86,13 +86,13 @@ final class RTCTemporaryPeerConnection {
     /// - Returns: An `RTCSessionDescription` representing the created offer.
     /// - Throws: An error if the offer creation fails.
     func createOffer() async throws -> RTCSessionDescription {
-        _ = peerConnection.addTransceiver(
+        _ = try peerConnection.addTransceiver(
             trackType: .audio,
             with: localAudioTrack,
             init: .temporary(trackType: .audio)
         )
 
-        _ = peerConnection.addTransceiver(
+        _ = try peerConnection.addTransceiver(
             trackType: .video,
             with: localVideoTrack,
             init: .temporary(trackType: .video)

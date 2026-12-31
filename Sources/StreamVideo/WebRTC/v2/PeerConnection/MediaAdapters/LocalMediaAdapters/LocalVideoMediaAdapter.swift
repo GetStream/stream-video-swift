@@ -833,7 +833,7 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         }
 
         guard
-            let transceiver = peerConnection.addTransceiver(
+            let transceiver = try peerConnection.addTransceiver(
                 trackType: .video,
                 with: track,
                 init: .init(

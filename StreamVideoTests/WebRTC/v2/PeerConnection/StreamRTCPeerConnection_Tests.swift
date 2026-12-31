@@ -72,6 +72,22 @@ final class StreamRTCPeerConnection_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_addTransceiver_afterClose_throwsCancellationError() async {
+        let factory = PeerConnectionFactory.mock()
+        let track = factory.makeVideoTrack(
+            source: factory.makeVideoSource(forScreenShare: false)
+        )
+        await subject.close()
+
+        XCTAssertThrowsError(
+            try subject.addTransceiver(
+                trackType: .video,
+                with: track,
+                init: .init()
+            )
+        ) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+    }
+
     func test_statistics_invokesWebRTCOutsideCooperativePool() async throws {
         let selector = NSSelectorFromString("statisticsWithCompletionHandler:")
         let method = try XCTUnwrap(class_getInstanceMethod(RTCPeerConnection.self, selector))

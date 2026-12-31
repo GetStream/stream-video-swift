@@ -80,11 +80,12 @@ protocol StreamRTCPeerConnectionProtocol: AnyObject, Sendable {
     ///   - track: The media track to add.
     ///   - transceiverInit: The initialization parameters for the transceiver.
     /// - Returns: The created RTCRtpTransceiver, or nil if creation fails.
+    /// - Throws: `CancellationError` if the connection is closed.
     func addTransceiver(
         trackType: TrackType,
         with track: RTCMediaStreamTrack,
         init transceiverInit: RTCRtpTransceiverInit
-    ) -> RTCRtpTransceiver?
+    ) throws -> RTCRtpTransceiver?
 
     func transceivers(for trackType: TrackType) -> [RTCRtpTransceiver]
 

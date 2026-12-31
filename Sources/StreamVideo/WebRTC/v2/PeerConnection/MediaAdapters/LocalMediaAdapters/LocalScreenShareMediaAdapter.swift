@@ -189,6 +189,7 @@ final class LocalScreenShareMediaAdapter: LocalMediaAdapting, @unchecked Sendabl
                 )
             } catch {
                 primaryTrack.isEnabled = false
+                _ = try? await stopScreenShareCapturingSession()
                 throw error
             }
         }
@@ -476,7 +477,7 @@ final class LocalScreenShareMediaAdapter: LocalMediaAdapting, @unchecked Sendabl
         }
 
         guard
-            let transceiver = peerConnection.addTransceiver(
+            let transceiver = try peerConnection.addTransceiver(
                 trackType: .screenshare,
                 with: track,
                 init: .init(

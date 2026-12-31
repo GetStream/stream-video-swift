@@ -190,11 +190,14 @@ final class StreamRTCPeerConnection: StreamRTCPeerConnectionProtocol, @unchecked
     ///   - track: The media track to add.
     ///   - transceiverInit: The initialization parameters for the transceiver.
     /// - Returns: The created RTCRtpTransceiver, or nil if creation fails.
+    /// - Throws: `CancellationError` if the connection is closed.
     func addTransceiver(
         trackType: TrackType,
         with track: RTCMediaStreamTrack,
         init transceiverInit: RTCRtpTransceiverInit
-    ) -> RTCRtpTransceiver? {
+    ) throws -> RTCRtpTransceiver? {
+        // WebRTC crashes when a transceiver is added after `close()`.
+        guard !isClosed else { throw CancellationError() }
         let result = source.addTransceiver(with: track, init: transceiverInit)
         storeTransceiver(result, trackType: trackType)
         return result

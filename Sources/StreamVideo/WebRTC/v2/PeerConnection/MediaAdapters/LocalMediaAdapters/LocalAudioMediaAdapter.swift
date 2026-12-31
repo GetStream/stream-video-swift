@@ -412,7 +412,7 @@ final class LocalAudioMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
         }
 
         guard
-            let transceiver = peerConnection.addTransceiver(
+            let transceiver = try peerConnection.addTransceiver(
                 trackType: .audio,
                 with: track,
                 init: .init(

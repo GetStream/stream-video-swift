@@ -13,6 +13,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     private lazy var publishOptions: [PublishOptions.VideoPublishOptions]! = [.dummy(codec: .h264)]
     private lazy var peerConnectionFactory: PeerConnectionFactory! = .mock()
     private lazy var mockPeerConnection: MockRTCPeerConnection! = .init()
+    private lazy var peerConnection: StreamRTCPeerConnectionProtocol! = mockPeerConnection
     private lazy var mockSFUStack: MockSFUStack! = MockSFUStack()
     private lazy var mockCapturerFactory: MockVideoCapturerFactory! = .init()
     private lazy var spySubject: PassthroughSubject<TrackEvent, Never>! = .init()
@@ -27,7 +28,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
     private lazy var mockAudioDeviceModule: MockRTCAudioDeviceModule! = .init()
     private lazy var subject: LocalVideoMediaAdapter! = .init(
         sessionID: sessionId,
-        peerConnection: mockPeerConnection,
+        peerConnection: peerConnection,
         peerConnectionFactory: peerConnectionFactory,
         sfuAdapter: mockSFUStack.adapter,
         videoOptions: .init(),
@@ -63,6 +64,7 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         mockCapturerFactory = nil
         mockSFUStack = nil
         mockPeerConnection = nil
+        peerConnection = nil
         peerConnectionFactory = nil
         temporaryPeerConnection = nil
         disposableBag = nil
@@ -71,6 +73,25 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         mockCaptureDeviceProvider = nil
         mockAudioDeviceModule = nil
         super.tearDown()
+    }
+
+    // MARK: - closed peer connection
+
+    func test_didUpdateCallSettings_closedPeerConnection_stopsCapture() async throws {
+        mockCaptureDeviceProvider.stub(for: .deviceForAVPosition, with: MockCaptureDevice())
+        try await closePeerConnection()
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: [.sendVideo]
+        )
+
+        await XCTAssertThrowsErrorAsync {
+            try await subject.didUpdateCallSettings(.init(videoOn: true))
+        }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 1)
+        XCTAssertNil(videoCaptureSessionProvider.activeSession?.device)
     }
 
     // MARK: - init
@@ -1396,5 +1417,14 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
                 videoOptions: videoOptions
             )
         )!
+    }
+
+    private func closePeerConnection() async throws {
+        let connection = try StreamRTCPeerConnection(
+            peerConnectionFactory,
+            configuration: .init()
+        )
+        await connection.close()
+        peerConnection = connection
     }
 }

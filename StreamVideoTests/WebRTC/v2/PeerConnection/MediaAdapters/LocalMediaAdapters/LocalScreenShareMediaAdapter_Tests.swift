@@ -13,6 +13,7 @@ final class LocalScreenShareMediaAdapter_Tests: XCTestCase, @unchecked Sendable 
     private lazy var sessionId: String! = .unique
     private lazy var peerConnectionFactory: PeerConnectionFactory! = .mock()
     private lazy var mockPeerConnection: MockRTCPeerConnection! = .init()
+    private lazy var peerConnection: StreamRTCPeerConnectionProtocol! = mockPeerConnection
     private lazy var mockSFUStack: MockSFUStack! = .init()
     private lazy var mockCapturerFactory: MockVideoCapturerFactory! = .init()
     private lazy var spySubject: PassthroughSubject<TrackEvent, Never>! = .init()
@@ -22,7 +23,7 @@ final class LocalScreenShareMediaAdapter_Tests: XCTestCase, @unchecked Sendable 
     private var temporaryPeerConnection: RTCPeerConnection?
     private lazy var subject: LocalScreenShareMediaAdapter! = .init(
         sessionID: sessionId,
-        peerConnection: mockPeerConnection,
+        peerConnection: peerConnection,
         peerConnectionFactory: peerConnectionFactory,
         sfuAdapter: mockSFUStack.adapter,
         publishOptions: publishOptions,
@@ -38,12 +39,34 @@ final class LocalScreenShareMediaAdapter_Tests: XCTestCase, @unchecked Sendable 
         mockCapturerFactory = nil
         mockSFUStack = nil
         mockPeerConnection = nil
+        peerConnection = nil
         peerConnectionFactory = nil
         screenShareSessionProvider = nil
         temporaryPeerConnection = nil
         disposableBag = nil
         mockAudioDeviceModule = nil
         super.tearDown()
+    }
+
+    // MARK: - closed peer connection
+
+    func test_beginScreenSharing_closedPeerConnection_stopsCapture() async throws {
+        let capturer = MockStreamVideoCapturer()
+        mockCapturerFactory.stub(for: .buildScreenCapturer, with: capturer)
+        try await closePeerConnection()
+
+        await XCTAssertThrowsErrorAsync {
+            try await subject.beginScreenSharing(
+                of: .inApp,
+                ownCapabilities: [.screenshare],
+                includeAudio: true
+            )
+        }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        // Clearing the session stops the capturer a second time.
+        XCTAssertGreaterThanOrEqual(capturer.timesCalled(.stopCapture), 1)
+        XCTAssertNil(screenShareSessionProvider.activeSession)
     }
 
     // MARK: - init
@@ -816,6 +839,15 @@ final class LocalScreenShareMediaAdapter_Tests: XCTestCase, @unchecked Sendable 
                 line: line
             )
         }
+    }
+
+    private func closePeerConnection() async throws {
+        let connection = try StreamRTCPeerConnection(
+            peerConnectionFactory,
+            configuration: .init()
+        )
+        await connection.close()
+        peerConnection = connection
     }
 }
 
