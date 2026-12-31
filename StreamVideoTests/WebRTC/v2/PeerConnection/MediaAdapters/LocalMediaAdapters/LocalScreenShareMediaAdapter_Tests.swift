@@ -86,6 +86,9 @@ final class LocalScreenShareMediaAdapter_Tests: XCTestCase, @unchecked Sendable 
         )
         try await subject.stopScreenSharing()
         mockPeerConnection.close()
+        // The first capturer is stopped from its own task too.
+        let secondCapturer = MockStreamVideoCapturer()
+        mockCapturerFactory.stub(for: .buildScreenCapturer, with: secondCapturer)
 
         await XCTAssertThrowsErrorAsync {
             try await subject.beginScreenSharing(
@@ -96,7 +99,7 @@ final class LocalScreenShareMediaAdapter_Tests: XCTestCase, @unchecked Sendable 
         }
 
         XCTAssertFalse(subject.primaryTrack.isEnabled)
-        XCTAssertEqual(capturer.timesCalled(.startCapture), 2)
+        XCTAssertEqual(secondCapturer.timesCalled(.startCapture), 1)
         XCTAssertNil(screenShareSessionProvider.activeSession)
     }
 
