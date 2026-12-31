@@ -50,6 +50,56 @@ final class LocalScreenShareMediaAdapter_Tests: XCTestCase, @unchecked Sendable 
 
     // MARK: - closed peer connection
 
+    func test_beginScreenSharing_closedDuringAdd_stopsCapture() async throws {
+        let capturer = MockStreamVideoCapturer()
+        mockCapturerFactory.stub(for: .buildScreenCapturer, with: capturer)
+        let transceiver = try makeTransceiver(of: .video)
+        mockPeerConnection.stub(
+            for: .addTransceiver,
+            with: StubVariantResultProvider { [mockPeerConnection] _ in
+                mockPeerConnection?.close()
+                return transceiver
+            }
+        )
+
+        await XCTAssertThrowsErrorAsync {
+            try await subject.beginScreenSharing(
+                of: .inApp,
+                ownCapabilities: [.screenshare],
+                includeAudio: true
+            )
+        }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        XCTAssertGreaterThanOrEqual(capturer.timesCalled(.stopCapture), 1)
+        XCTAssertNil(screenShareSessionProvider.activeSession)
+    }
+
+    func test_beginScreenSharing_closedWithExistingTransceiver_stopsCapture() async throws {
+        let capturer = MockStreamVideoCapturer()
+        mockCapturerFactory.stub(for: .buildScreenCapturer, with: capturer)
+        try mockPeerConnection.stub(for: .addTransceiver, with: makeTransceiver(of: .video))
+        try await subject.beginScreenSharing(
+            of: .inApp,
+            ownCapabilities: [.screenshare],
+            includeAudio: true
+        )
+        try await subject.stopScreenSharing()
+        mockPeerConnection.close()
+
+        await XCTAssertThrowsErrorAsync {
+            try await subject.beginScreenSharing(
+                of: .inApp,
+                ownCapabilities: [.screenshare],
+                includeAudio: true
+            )
+        }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        XCTAssertEqual(capturer.timesCalled(.startCapture), 2)
+        XCTAssertNil(screenShareSessionProvider.activeSession)
+    }
+
     func test_beginScreenSharing_closedPeerConnection_stopsCapture() async throws {
         let capturer = MockStreamVideoCapturer()
         mockCapturerFactory.stub(for: .buildScreenCapturer, with: capturer)

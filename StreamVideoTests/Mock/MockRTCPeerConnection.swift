@@ -230,5 +230,10 @@ final class MockRTCPeerConnection: StreamRTCPeerConnectionProtocol, Mockable, @u
 
     func restartIce() { stubbedFunctionInput[.restartICE]?.append(.restartICE) }
 
-    func close() { stubbedFunctionInput[.close]?.append(.close) }
+    private(set) var isClosed = false
+
+    func close() {
+        isClosed = true
+        stubbedFunctionInput[.close]?.append(.close)
+    }
 }

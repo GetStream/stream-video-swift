@@ -60,7 +60,7 @@ final class StreamRTCPeerConnection: StreamRTCPeerConnectionProtocol, @unchecked
     /// thread, only to be rejected there because the connection is closed.
     /// It is `@Atomic` because ``close()`` writes it on the caller's thread
     /// while ``operationQueue`` reads it.
-    @Atomic private var isClosed = false
+    @Atomic private(set) var isClosed = false
 
     /// A publisher for RTCPeerConnectionEvents.
     lazy var publisher: AnyPublisher<RTCPeerConnectionEvent, Never> = delegatePublisher

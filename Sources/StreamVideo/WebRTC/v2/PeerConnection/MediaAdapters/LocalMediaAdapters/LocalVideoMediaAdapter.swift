@@ -259,6 +259,9 @@ final class LocalVideoMediaAdapter: LocalMediaAdapting, @unchecked Sendable {
                 )
             }
 
+            // The connection can close while this runs, or before it.
+            guard !peerConnection.isClosed else { throw CancellationError() }
+
             let activePublishOptions = Set(self.publishOptions)
 
             transceiverStorage

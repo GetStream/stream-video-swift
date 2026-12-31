@@ -77,6 +77,48 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     // MARK: - closed peer connection
 
+    func test_didUpdateCallSettings_closedDuringAdd_stopsCapture() async throws {
+        mockCaptureDeviceProvider.stub(for: .deviceForAVPosition, with: MockCaptureDevice())
+        let transceiver = try makeTransceiver(of: .video, videoOptions: publishOptions[0])
+        mockPeerConnection.stub(
+            for: .addTransceiver,
+            with: StubVariantResultProvider { [mockPeerConnection] _ in
+                mockPeerConnection?.close()
+                return transceiver
+            }
+        )
+        try await subject.setUp(with: .init(videoOn: true), ownCapabilities: [.sendVideo])
+
+        await XCTAssertThrowsErrorAsync {
+            try await subject.didUpdateCallSettings(.init(videoOn: true))
+        }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 1)
+        XCTAssertNil(videoCaptureSessionProvider.activeSession?.device)
+    }
+
+    func test_didUpdateCallSettings_closedWithExistingTransceiver_stopsCapture() async throws {
+        mockCaptureDeviceProvider.stub(for: .deviceForAVPosition, with: MockCaptureDevice())
+        try mockPeerConnection.stub(
+            for: .addTransceiver,
+            with: makeTransceiver(of: .video, videoOptions: publishOptions[0])
+        )
+        try await subject.setUp(with: .init(videoOn: true), ownCapabilities: [.sendVideo])
+        try await subject.didUpdateCallSettings(.init(videoOn: true))
+        try await subject.didUpdateCallSettings(.init(videoOn: false))
+        mockPeerConnection.close()
+
+        await XCTAssertThrowsErrorAsync {
+            try await subject.didUpdateCallSettings(.init(videoOn: true))
+        }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.startCapture), 2)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 2)
+        XCTAssertNil(videoCaptureSessionProvider.activeSession?.device)
+    }
+
     func test_didUpdateCallSettings_closedPeerConnection_stopsCapture() async throws {
         mockCaptureDeviceProvider.stub(for: .deviceForAVPosition, with: MockCaptureDevice())
         try await closePeerConnection()

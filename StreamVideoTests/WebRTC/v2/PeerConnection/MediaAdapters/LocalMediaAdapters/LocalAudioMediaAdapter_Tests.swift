@@ -49,6 +49,33 @@ final class LocalAudioMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
 
     // MARK: - closed peer connection
 
+    func test_publish_closedDuringAdd_tracksOffAndRecorderNotStarted() async throws {
+        InjectedValues[\.callAudioRecorder] = mockAudioRecorder
+        publishOptions = [.dummy(codec: .opus)]
+        try closeDuringAddTransceiver()
+
+        await XCTAssertThrowsErrorAsync { try await subject.publish() }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        XCTAssertEqual(mockAudioRecorder.timesCalled(.startRecording), 0)
+    }
+
+    func test_publish_closedWithExistingTransceiver_tracksOffAndRecorderNotStarted() async throws {
+        InjectedValues[\.callAudioRecorder] = mockAudioRecorder
+        publishOptions = [.dummy(codec: .opus)]
+        let transceiver = try makeTransceiver(of: .audio, audioOptions: publishOptions[0])
+        mockPeerConnection.stub(for: .addTransceiver, with: transceiver)
+        try await subject.publish()
+        try await subject.unpublish()
+        mockPeerConnection.close()
+
+        await XCTAssertThrowsErrorAsync { try await subject.publish() }
+
+        XCTAssertFalse(subject.primaryTrack.isEnabled)
+        XCTAssertEqual(transceiver.sender.track?.isEnabled, false)
+        XCTAssertEqual(mockAudioRecorder.timesCalled(.startRecording), 1)
+    }
+
     func test_publish_closedPeerConnection_tracksOffAndRecorderNotStarted() async throws {
         InjectedValues[\.callAudioRecorder] = mockAudioRecorder
         publishOptions = [.dummy(codec: .opus)]
@@ -1033,6 +1060,17 @@ final class LocalAudioMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
                 audioOptions: audioOptions
             )
         )!
+    }
+
+    private func closeDuringAddTransceiver() throws {
+        let transceiver = try makeTransceiver(of: .audio, audioOptions: publishOptions[0])
+        mockPeerConnection.stub(
+            for: .addTransceiver,
+            with: StubVariantResultProvider { [mockPeerConnection] _ in
+                mockPeerConnection?.close()
+                return transceiver
+            }
+        )
     }
 
     private func closePeerConnection() async throws {

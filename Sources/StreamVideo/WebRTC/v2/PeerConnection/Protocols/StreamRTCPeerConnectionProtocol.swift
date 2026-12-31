@@ -104,6 +104,9 @@ protocol StreamRTCPeerConnectionProtocol: AnyObject, Sendable {
     /// Restarts the ICE gathering process.
     func restartIce()
 
+    /// Whether ``close()`` has been called.
+    var isClosed: Bool { get }
+
     /// Closes the peer connection.
     func close() async
 }
