@@ -112,6 +112,9 @@ final class MockStreamVideoCapturer: StreamVideoCapturing, Mockable, @unchecked 
 
     func stopCapture() async throws {
         stubbedFunctionInput[.stopCapture]?.append(.stopCapture)
+        if let work = stubbedFunction[.stopCapture] as? @Sendable () async -> Void {
+            await work()
+        }
     }
 
     func setCameraPosition(_ position: AVCaptureDevice.Position) async throws {

@@ -322,6 +322,27 @@ final class WebRTCCoordinatorStateMachine_ConnectingStageTests: XCTestCase, @unc
         }
     }
 
+    func test_transition_fromIdleHLSGrant_stopsCaptureSession() async throws {
+        let captureSession = StopCountingCaptureSession()
+        _ = prepareAudioStore()
+        mockCoordinatorStack.coordinator.setVideoCaptureSession(captureSession)
+        subject.context.coordinator = mockCoordinatorStack.coordinator
+        subject.context.authenticator = mockCoordinatorStack.webRTCAuthenticator
+        mockCoordinatorStack.webRTCAuthenticator.stub(
+            for: .authenticate,
+            with: Result<(SFUAdapter?, JoinCallResponse), Error>
+                .success((nil, .dummyHLSGrant()))
+        )
+
+        try await assertTransition(
+            from: .idle,
+            expectedTarget: .hlsPlayback,
+            subject: subject
+        ) { _ in
+            XCTAssertEqual(captureSession.stopRunningCount, 1)
+        }
+    }
+
     func test_transition_fromIdleHLSGrant_configuresTheHLSAudioSession() async throws {
         let mockAudioStore = prepareAudioStore()
         subject.context.coordinator = mockCoordinatorStack.coordinator

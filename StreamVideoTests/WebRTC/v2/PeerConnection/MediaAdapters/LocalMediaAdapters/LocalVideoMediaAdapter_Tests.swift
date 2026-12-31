@@ -181,6 +181,42 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func test_setUp_doesNotHaveVideoCapability_stopsCaptureSession() async throws {
+        let captureSession = StopCountingCaptureSession()
+        videoCaptureSessionProvider.captureSession = captureSession
+
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: []
+        )
+
+        XCTAssertEqual(captureSession.stopRunningCount, 1)
+    }
+
+    func test_setUp_videoIsOff_stopsCaptureSession() async throws {
+        let captureSession = StopCountingCaptureSession()
+        videoCaptureSessionProvider.captureSession = captureSession
+
+        try await subject.setUp(
+            with: .init(videoOn: false),
+            ownCapabilities: [.sendVideo]
+        )
+
+        XCTAssertEqual(captureSession.stopRunningCount, 1)
+    }
+
+    func test_setUp_hasVideoCapabilityAndVideoOn_doesNotStopCaptureSession() async throws {
+        let captureSession = StopCountingCaptureSession()
+        videoCaptureSessionProvider.captureSession = captureSession
+
+        try await subject.setUp(
+            with: .init(videoOn: true),
+            ownCapabilities: [.sendVideo]
+        )
+
+        XCTAssertEqual(captureSession.stopRunningCount, 0)
+    }
+
     func test_setUp_doesNotHaveVideoCapability_stopsCaptureOnActiveSession() async throws {
         videoCaptureSessionProvider.activeSession = .init(
             position: .front,
@@ -193,7 +229,9 @@ final class LocalVideoMediaAdapter_Tests: XCTestCase, @unchecked Sendable {
             ownCapabilities: []
         )
 
-        await fulfillment { self.mockVideoCapturer.timesCalled(.stopCapture) > 1 }
+        // A second stop would run in its own task.
+        await wait(for: 0.5)
+        XCTAssertEqual(mockVideoCapturer.timesCalled(.stopCapture), 1)
         XCTAssertNil(videoCaptureSessionProvider.activeSession)
     }
 
